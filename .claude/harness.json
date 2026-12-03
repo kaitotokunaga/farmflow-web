@@ -1,0 +1,6 @@
+{
+  "verify": { "steps": ["node --test .claude/hooks/"] },
+  "docOnly": "\\.md$",
+  "guard": { "commitPattern": null, "commitBranches": null, "protectedBranches": [], "removable": ["node_modules", ".next", ".open-next", ".wrangler"] },
+  "milestone": { "commits": 20 }
+}

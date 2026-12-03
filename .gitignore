@@ -1,0 +1,7 @@
+# nextgen の門
+.claude/.verified
+.claude/settings.local.json
+
+# 秘密
+.env*
+.dev.vars*

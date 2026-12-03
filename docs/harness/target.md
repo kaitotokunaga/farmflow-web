@@ -1,0 +1,53 @@
+# ハーネスの目標形
+
+最終見直し: 2026-12-03（12e0bff）
+
+## プロジェクトの特性
+
+- 目的: WinUI 版 FarmFlow（`../FarmFlow`）の Web への作り直し。業務仕様の正は WinUI 版 `docs/`
+- フェーズ: 立ち上げ（設計書 2 本が承認済み、ソース 0 ファイル）
+- アプリ 1 つ。開発者 1 人（依頼者が唯一の決定権者）。画面はマスタ・伝票・帳票などで 10 超の見込み
+- スタック: Next.js 16 + OpenNext on Cloudflare Workers、Supabase（Postgres・Auth・Storage）、Drizzle + Hyperdrive、Tailwind + shadcn/ui
+- 層: domain / server / db / app（設計書 §5.2 で決定済み、WinUI 版 ADR-0003 を踏襲）
+- UI あり（Web）。リモートは GitHub。開発機は Windows（Node 26）
+- 同じスタックの先行プロジェクト `../alba-works-site`（pnpm、Windows の手元から OpenNext でデプロイ済み）
+
+## 目標形
+
+- **P1 文脈は地図**: `AGENTS.md`（約 100 行）＋ `CLAUDE.md` は `@AGENTS.md`。業務仕様は WinUI 版 `docs/` への道案内だけ
+- **P2 完了の定義**: `node scripts/verify.mjs`（format:check → lint → typecheck → Vitest）＋ Stop の門（verify-gate）。今は手順がひな形のテストだけ。足場を作るときに埋める。CI は GitHub Actions で同じ検査（足場と同時）
+- **P3 危険な操作**: guard hook と `.env*`・`.dev.vars*` の deny。開発者 1 人で main で作業するため push 先は保護しない（`protectedBranches: []`）
+- **P4 規約**: 層ごとの短い規約（`docs/conventions/`）とお手本 1 つずつ（最初の実装で指定）。層の境界は ESLint `no-restricted-imports`（メッセージに直し方）で足場と同時に。構造の検査は作らない
+- **P5 決めていないこと**: `docs/findings.md` と `docs/decisions/`。決定権者は依頼者 1 人
+- **P6 昇格**: 指摘台帳の「出現の記録」。層の実装が始まったら `nextgen:harness-reviewer` を実装の後に回す
+- **P7 自分で確かめる**: domain は TDD（WinUI 版 `FarmFlow.Domain.Tests` 187 件の移植）。server は実 Postgres の結合テストで WinUI 版の保存結果（ゴールデン）と突き合わせ。画面は Playwright（MCP で自分で動かす＋E2E は本番ビルドに対して）
+- **P8 掃除**: `/nextgen:gc` を手で週 1 回目安
+
+## 今との差
+
+| 原則 | 今 | 目標 | 扱い |
+|---|---|---|---|
+| P1 | AGENTS.md・CLAUDE.md あり | 同じ | 済 |
+| P2 | verify はひな形のテストだけ、CI なし | lint・型・Vitest・E2E と CI | 次の区切り（技術基盤の計画の最初のタスク） |
+| P2 | 整形の hook なし | Prettier を入れて `format.mjs` を有効化 | 次の区切り（同上） |
+| P3 | guard・deny あり | 同じ | 済 |
+| P4 | 規約の文書あり、お手本なし | お手本 1 つずつ＋層の境界の lint | 次の区切り（各層の最初のファイル） |
+| P5 | 台帳・ADR あり | 同じ | 済 |
+| P7 | 方針のみ | Vitest の projects（unit / integration）＋Playwright | 次の区切り |
+| P8 | 手動 | 手動 | 済 |
+
+## フェーズごとの道筋
+
+- **足場（技術基盤の計画の最初）**: `package.json` の scripts（format:check / lint / typecheck / test / test:e2e）→ `harness.json` の `verify.steps` と `format` を埋め、`install-templates` で `format.mjs` を入れる。`.prettierignore` と ESLint の ignores に `.claude/hooks/`・`scripts/verify.mjs`。GitHub Actions で verify と同じ検査。`.mcp.json` に `next-devtools-mcp`
+- **最初のスパイク**: OpenNext 1.20.19 以上で `proxy.ts`（Supabase のトークン更新）が Workers 上で動くか（調査で公式の記述が食い違い）
+- **見直す条件**: 同じ指摘が 2 回出たら規約・lint へ。開発者が 2 人以上になったら `main` の保護と commitPattern を再検討。併用終了（約 1 か月後）でマイグレーションの方針（設計書 §7）
+
+## 判断の理由
+
+- 層を分ける: 設計書で決定済みの層を尊重（decision-guide §1「既存の層がある」）。アプリ 1 つでも業務ロジックの一か所化が目的そのもの（設計書のアンチゴール）
+- モノレポにしない: アプリ 1 つ（decision-guide §2）
+- 構造の検査を作らない: 1 人・ファイル 0（decision-guide §3）。層の境界だけは lint で（同 §3「層の境界がある」）
+- E2E 必須: Web UI（decision-guide §4）。domain は TDD（同 §4「業務ロジックがある」）
+- CI は足場と同時: 今は流すコマンドが無い（decision-guide §5、outputs「動くものだけ」）
+- `main` を保護しない・commitPattern なし: 開発者 1 人、依頼者の決定（ADR 001）
+- 道具の選定（ESLint+Prettier、TS 6 系、Vitest、Playwright、OpenNext のまま）: `research/2026-12-03-nextjs-cloudflare-stack.md`
