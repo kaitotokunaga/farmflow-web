@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // OpenNext（@opennextjs/cloudflare）が作る Worker。main と assets はビルドの出力先なので変えない
+  "main": ".open-next/worker.js",
+  "name": "farm-flow-web",
+  "compatibility_date": "2026-12-03",
+  "compatibility_flags": [
+    // Node.js の API を使う（postgres など）
+    "nodejs_compat",
+    // 外からの fetch は公開 URL だけにする
+    "global_fetch_strictly_public",
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS",
+  },
+  "services": [
+    {
+      // 自分自身への参照（name とそろえる）
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "farm-flow-web",
+    },
+  ],
+  // DB は Hyperdrive 経由（クエリキャッシュは無効で作る。設計書 §5.3）。
+  // 仮の id。デプロイ前に本物に替える。手元は環境変数 CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE で直結する
+  // 接続文字列はここに書かない（B4）
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "00000000000000000000000000000000",
+    },
+  ],
+  "observability": {
+    "enabled": true,
+  },
+}
