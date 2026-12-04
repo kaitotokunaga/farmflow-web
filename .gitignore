@@ -5,3 +5,18 @@
 # 秘密
 .env*
 .dev.vars*
+
+# Next.js・Cloudflare のビルド出力と依存
+/node_modules
+/.next/
+/.open-next/
+/.wrangler/
+*.tsbuildinfo
+next-env.d.ts
+
+# テストの出力
+/test-results/
+/playwright-report/
+
+# 実行計画の作業場（superpowers）
+/.superpowers/

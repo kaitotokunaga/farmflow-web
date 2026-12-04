@@ -1,0 +1,13 @@
+# nextgen のひな形（手で直さない・整形しない）
+.claude/hooks/
+scripts/verify.mjs
+# 生成物・文書
+pnpm-lock.yaml
+*.md
+.superpowers/
+.next/
+.open-next/
+.wrangler/
+cloudflare-env.d.ts
+src/db/schema.ts
+src/db/relations.ts

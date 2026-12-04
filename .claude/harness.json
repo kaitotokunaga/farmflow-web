@@ -1,6 +1,19 @@
 {
-  "verify": { "steps": ["node --test .claude/hooks/"] },
+  "verify": {
+    "steps": ["pnpm format:check", "pnpm lint", "pnpm typecheck", "pnpm test", "node --test .claude/hooks/"]
+  },
   "docOnly": "\\.md$",
-  "guard": { "commitPattern": null, "commitBranches": null, "protectedBranches": [], "removable": ["node_modules", ".next", ".open-next", ".wrangler"] },
-  "milestone": { "commits": 20 }
+  "guard": {
+    "commitPattern": null,
+    "commitBranches": null,
+    "protectedBranches": [],
+    "removable": ["node_modules", ".next", ".open-next", ".wrangler"]
+  },
+  "milestone": {
+    "commits": 20
+  },
+  "format": {
+    "command": "node_modules/prettier/bin/prettier.cjs",
+    "args": ["--write", "--ignore-unknown"]
+  }
 }
