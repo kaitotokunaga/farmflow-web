@@ -3,6 +3,11 @@ import { fileURLToPath } from "node:url";
 
 import { defineConfig } from "vitest/config";
 
+// TEST_DATABASE_URL を .env.local から読む（無ければ何もしない）
+try {
+  process.loadEnvFile(".env.local");
+} catch {}
+
 const alias = { "@": fileURLToPath(new URL("./src", import.meta.url)) };
 
 export default defineConfig({

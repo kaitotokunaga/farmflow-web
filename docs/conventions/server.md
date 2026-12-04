@@ -7,4 +7,6 @@
 - S4 結合テストは実 Postgres に対して書き、WinUI 版で保存した結果（ゴールデン）と突き合わせる。シナリオは WinUI 版 Infrastructure 結合テスト（S1〜S24 など）から移植
 - S5 スキーマを変える SQL（DDL）・マイグレーションを書かない
 
-お手本: （最初の実装で指定）
+書き込み（S1 の 1 トランザクション）のお手本は、最初の保存ユースケースで指定する。
+
+お手本: `src/server/masters/item-categories.ts`（`db: Db = getDb()` を引数で受け、テストでは `withRollback` の `tx` を渡す）。結合テストは `*.int.test.ts`、手元の DB は `TEST_DATABASE_URL`

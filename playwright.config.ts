@@ -16,5 +16,7 @@ export default defineConfig({
     url: "http://localhost:8787",
     timeout: 300_000,
     reuseExistingServer: true,
+    // worker のログ（console）を E2E の出力に出す
+    stdout: "pipe",
   },
 });

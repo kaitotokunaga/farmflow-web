@@ -15,8 +15,8 @@
 | 層 | 規約 | お手本 |
 |---|---|---|
 | domain | [domain.md](domain.md) | （最初の実装で指定） |
-| server | [server.md](server.md) | （最初の実装で指定） |
-| db | [db.md](db.md) | （最初の実装で指定） |
+| server | [server.md](server.md) | `src/server/masters/item-categories.ts`（テストは `item-categories.int.test.ts`、ロールバックは `src/server/test-db.ts`） |
+| db | [db.md](db.md) | `src/db/client.ts` |
 | app | [app.md](app.md) | `src/app/login/actions.ts`（Server Action）・`src/app/(app)/layout.tsx`（ログイン後の枠） |
 
 各層の最初のファイルを書いたら、この表にパスを書く。

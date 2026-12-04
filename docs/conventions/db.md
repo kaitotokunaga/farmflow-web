@@ -5,4 +5,4 @@
 - B3 接続は postgres.js（3.4.5 以上）を Hyperdrive 経由で。`max: 5`、`prepare: true`。Hyperdrive のクエリキャッシュは無効
 - B4 接続文字列は Workers のシークレット / Hyperdrive の設定にだけ置く。コードと `wrangler.jsonc` に書かない
 
-お手本: （最初の実装で指定）
+お手本: `src/db/client.ts`（`createDb`・`getDb`・`Db` 型）。`pnpm db:pull` の生成物は手直しなしで型検査が通る（2026-12-04 時点）。手直しが要るようになったら、その手順をここに書く

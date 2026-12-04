@@ -16,11 +16,18 @@ const SIGN_IN_FAILED = "メールアドレスかパスワードが違います";
 
 export async function signIn(_prev: { error?: string }, formData: FormData): Promise<{ error?: string }> {
   const input = SignInInput.safeParse({ email: formData.get("email"), password: formData.get("password") });
-  if (!input.success) return { error: SIGN_IN_FAILED };
+  if (!input.success) {
+    console.warn("signIn invalid input", { fields: input.error.issues.map((issue) => issue.path.join(".")) });
+    return { error: SIGN_IN_FAILED };
+  }
 
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.signInWithPassword(input.data);
-  if (error) return { error: SIGN_IN_FAILED };
+  if (error) {
+    // 画面には出さず、原因はサーバーのログで追う（メールアドレスは残さない）
+    console.warn("signIn failed", { code: error.code, status: error.status });
+    return { error: SIGN_IN_FAILED };
+  }
 
   redirect("/");
 }

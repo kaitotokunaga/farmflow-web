@@ -1,19 +1,9 @@
 // 責務: ログイン・ログアウト・未ログインの追い返し（設計書 §5.4）
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
-const email = process.env.E2E_EMAIL ?? "";
-const password = process.env.E2E_PASSWORD ?? "";
+import { e2ePassword, logIn, requireE2eUser } from "./log-in";
 
-async function logIn(page: Page, pw = password) {
-  await page.goto("/login");
-  await page.getByLabel("メールアドレス").fill(email);
-  await page.getByLabel("パスワード").fill(pw);
-  await page.getByRole("button", { name: "ログイン" }).click();
-}
-
-test.beforeAll(() => {
-  if (!email || !password) throw new Error("E2E_EMAIL と E2E_PASSWORD を設定する（開発用 Supabase のテストユーザー）");
-});
+test.beforeAll(requireE2eUser);
 
 test("未ログインで / を開くと /login に送られる", async ({ page }) => {
   await page.goto("/");
@@ -21,8 +11,9 @@ test("未ログインで / を開くと /login に送られる", async ({ page }
 });
 
 test("間違ったパスワードで「メールアドレスかパスワードが違います」が出る", async ({ page }) => {
-  await logIn(page, `${password}-wrong`);
-  await expect(page.getByRole("alert")).toHaveText("メールアドレスかパスワードが違います");
+  await logIn(page, `${e2ePassword}-wrong`);
+  // Next.js が置く route announcer も role="alert" なので、文言で絞る
+  await expect(page.getByRole("alert").filter({ hasText: "メールアドレスかパスワードが違います" })).toBeVisible();
   await expect(page).toHaveURL(/\/login$/);
 });
 
