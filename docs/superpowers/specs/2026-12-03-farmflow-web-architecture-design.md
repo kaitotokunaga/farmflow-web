@@ -163,7 +163,7 @@ flowchart LR
 
 ## 8. テスト方針
 
-- domain: WinUI 版 `FarmFlow.Domain.Tests`（187 件）を移植し、同じ入力で同じ結果になることを確かめる（計算の一致がアンチゴール回避の要）
+- domain: WinUI 版 `FarmFlow.Domain.Tests`（349 件 = Fact 305 + InlineData 44 行。domain 計画 1 が 81、計画 2 が 199、server UseCases が 14、印刷が 55。[台帳](../plans/2026-12-04-domain-port-test-ledger.md)）を移植し、同じ入力で同じ結果になることを確かめる（計算の一致がアンチゴール回避の要）
 - server: 実 Postgres に対する結合テスト。WinUI 版 Infrastructure 結合テスト（S1〜S24 など）のシナリオを移植。DB は WinUI リポジトリの `docker/`（ローカル Supabase 互換）を流用できる
 - 画面: 主要フローの E2E（Playwright）。詳細は環境整備スキルに合わせる
 

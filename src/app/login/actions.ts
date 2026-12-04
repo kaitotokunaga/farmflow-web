@@ -6,13 +6,12 @@ import { z } from "zod";
 
 import { createSupabaseServerClient } from "@/app/_auth/supabase-server";
 
+import { SIGN_IN_FAILED, signInErrorMessage } from "./sign-in-error";
+
 const SignInInput = z.object({
   email: z.email(),
   password: z.string().min(1),
 });
-
-// 入力不正と認証の失敗を区別しない（どちらが違うかを教えない）
-const SIGN_IN_FAILED = "メールアドレスかパスワードが違います";
 
 export async function signIn(_prev: { error?: string }, formData: FormData): Promise<{ error?: string }> {
   const input = SignInInput.safeParse({ email: formData.get("email"), password: formData.get("password") });
@@ -26,7 +25,7 @@ export async function signIn(_prev: { error?: string }, formData: FormData): Pro
   if (error) {
     // 画面には出さず、原因はサーバーのログで追う（メールアドレスは残さない）
     console.warn("signIn failed", { code: error.code, status: error.status });
-    return { error: SIGN_IN_FAILED };
+    return { error: signInErrorMessage(error) };
   }
 
   redirect("/");

@@ -3,11 +3,12 @@
 
 import { Button } from "@/components/ui/button";
 
-export default function AppError({ reset }: { error: Error & { digest?: string }; reset: () => void }) {
+// retry はサーバーからデータを取り直す（reset は取り直さないので、DB が戻っても回復しない）
+export default function AppError({ retry }: { error: Error & { digest?: string }; retry: () => void }) {
   return (
     <div role="alert" className="flex flex-col items-start gap-4">
       <p>データを読み込めませんでした。時間をおいて再読み込みしてください。</p>
-      <Button type="button" onClick={reset}>
+      <Button type="button" onClick={retry}>
         再読み込み
       </Button>
     </div>
