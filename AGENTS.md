@@ -12,7 +12,14 @@ WinUI 版 FarmFlow（`../FarmFlow`）を Web に作り直すアプリ。業務�
 
 ## コマンド
 - 検証: `node scripts/verify.mjs`（`.claude/harness.json` の `verify.steps` を順に流す。完了の定義）
-- 開発・ビルド・テスト・デプロイの各コマンドは、足場を作ったときにここへ書く
+- 開発: `pnpm dev`（next dev。Cloudflare の binding はエミュレート）
+- Workers での確認: `pnpm preview`（OpenNext でビルドして workerd で起動、http://localhost:8787）
+- デプロイ: `pnpm deploy`（手元から。ADR 001 / F-002）
+- テスト: `pnpm test`（unit と integration）、`pnpm test:unit`、`pnpm test:integration`、`pnpm test:e2e`（preview に向ける）
+- スキーマの取り込み: `pnpm db:pull`（手元の DB から `src/db/schema.ts`・`relations.ts` を生成）
+- binding の型: `pnpm cf-typegen`（`wrangler.jsonc` を変えたら流す）
+- 手元の DB は WinUI 版の `../FarmFlow/docker/up.ps1`（Postgres 17、EF 適用済み、ポート 5433）。共有 Supabase に向けない
+- 依頼者が入れる変数（値はここに書かない）: `.env.local` に `NEXT_PUBLIC_SUPABASE_URL`・`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`（開発用 Supabase）、`E2E_EMAIL`・`E2E_PASSWORD`（テストユーザー）、`CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE`・`DATABASE_URL`・`TEST_DATABASE_URL`（手元の DB）
 
 ## 業務仕様の正（WinUI 版）
 - 仕様・用語・業務の判断は `../FarmFlow/docs/` が正：`requirements/`（SPEC-001〜010）、`glossary.md`、`decisions/`（ADR-0001〜0008）、`requirements/open-questions.md`

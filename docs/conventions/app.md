@@ -7,4 +7,4 @@
 - A5 UI 部品は shadcn/ui を使う。WinUI 版の UI 共通規則（数値入力、検索付きコンボ、処理中オーバーレイ、警告ダイアログの約 3 秒無効化）は振る舞いとして引き継ぐ（`../FarmFlow/docs/requirements/` の non-functional）
 - A6 画面を変えたら Playwright で画面を動かして確かめ、主要フローの E2E を足す
 
-お手本: （最初の実装で指定）
+お手本: `src/app/login/actions.ts`（検証 → 呼び出し → 結果を返す。失敗は文言で返す）、`src/app/(app)/layout.tsx`（`requireUser()` を 1 行目に）。UI 部品は shadcn の既定どおり `src/components/ui/`、`cn` は `src/lib/utils.ts`（どちらも app と同じ import の禁止。ADR 002）

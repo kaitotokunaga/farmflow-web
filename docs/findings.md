@@ -25,7 +25,21 @@
 
 ## 未決定の指摘
 
-（なし）
+### F-007 CI で結合テスト・E2E を回すためのスキーマの入れ方
+- 状態: 未検討
+- 起票: 2026-12-04
+- 今: CI（`.github/workflows/ci.yml`）は format:check・lint・typecheck・unit だけ。結合テストと E2E は手元の `node scripts/verify.mjs`・`pnpm test:e2e` でだけ回る
+- ずれ: 目標形（`docs/harness/target.md` P2）は「CI は verify と同じ検査」。CI の Postgres に WinUI 版の EF スキーマを入れる手段が無い（Web の CI に .NET を入れない。設計書 §6）
+- 案: A WinUI 側で `dotnet ef migrations script --idempotent` の SQL を出し、Web リポジトリに置いて CI で流す（.NET 不要 / スキーマが変わるたびに出し直す）、B 開発用 Supabase から `pg_dump --schema-only`（取り込みが簡単 / 共有 DB に読み取りで触る）、C CI には載せず手元の verify だけで担保（手間なし / push 前に流し忘れると気づけない）
+- 決めるのに要ること: WinUI 側のスキーマ変更がどれくらいの頻度で起きるか。E2E 用の Supabase Auth を CI から使ってよいか
+
+### F-008 eslint-config-prettier が入れられない
+- 状態: 未検討
+- 起票: 2026-12-04
+- 今: ESLint（`eslint-config-next`）と Prettier を併用しているが、`eslint-config-prettier/flat` を入れていない
+- ずれ: ADR 001 と調査（`docs/harness/research/2026-12-03-nextjs-cloudflare-stack.md`）は ESLint + Prettier に `eslint-config-prettier/flat` を足す形。インストール時に nvm が「マルウェア（OpenSSF、NVM4602）」として止めた（2025 年に同パッケージの一部の版が乗っ取られた件の記録と思われる。未確認）
+- 案: A 入れないまま（`eslint-config-next` に整形と衝突するルールはほぼ無い / 衝突が出たら気づくまで遅れる）、B 安全と確認できた版を固定して入れる（標準の形 / nvm の判定を外す手続きと版の確認が要る）
+- 決めるのに要ること: nvm の判定が版に対してか名前に対してか。今の lint で整形と衝突が出るか
 
 ## 出現の記録
 

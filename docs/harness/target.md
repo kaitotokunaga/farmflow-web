@@ -28,12 +28,12 @@
 | 原則 | 今 | 目標 | 扱い |
 |---|---|---|---|
 | P1 | AGENTS.md・CLAUDE.md あり | 同じ | 済 |
-| P2 | verify はひな形のテストだけ、CI なし | lint・型・Vitest・E2E と CI | 次の区切り（技術基盤の計画の最初のタスク） |
-| P2 | 整形の hook なし | Prettier を入れて `format.mjs` を有効化 | 次の区切り（同上） |
+| P2 | verify は format:check・lint・typecheck・Vitest。CI は unit まで | lint・型・Vitest・E2E と CI | 一部済（結合テストと E2E の CI は F-007） |
+| P2 | Prettier と `format.mjs` あり | 同じ | 済（eslint-config-prettier は F-008） |
 | P3 | guard・deny あり | 同じ | 済 |
-| P4 | 規約の文書あり、お手本なし | お手本 1 つずつ＋層の境界の lint | 次の区切り（各層の最初のファイル） |
+| P4 | 層の境界の lint あり。お手本は app のみ | お手本 1 つずつ＋層の境界の lint | 一部済（db・server は P1 Task 5、domain は次の計画） |
 | P5 | 台帳・ADR あり | 同じ | 済 |
-| P7 | 方針のみ | Vitest の projects（unit / integration）＋Playwright | 次の区切り |
+| P7 | Vitest の projects と Playwright（preview に向ける）あり | 同じ | 済（E2E の実行は環境変数の用意後） |
 | P8 | 手動 | 手動 | 済 |
 
 ## フェーズごとの道筋
