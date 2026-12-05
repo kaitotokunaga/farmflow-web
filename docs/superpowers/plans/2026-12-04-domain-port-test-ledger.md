@@ -50,7 +50,7 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | SettlementQuery | 5 | 5 | 0 | 0 |  |
 | SettlementTaxService | 21 | 21 | 0 | 1 | Web 版のみ 1 は 0 に丸まる区分の符号 |
 | SettlementTransferDueDate | 7 | 5 | 2 | 1 | HTML 2 件は `it.todo`（印刷段階） |
-| SpecRules | 7 | 7 | 0 | 0 | describe は 3 ファイルに分かれる（`spec-rules`・`spec-rules-display`・`item-spec-display`） |
+| SpecRules | 7 | 7 | 0 | 0 | describe は 3 ファイルに分かれる（`spec-rules`・`spec-rules-display`・`item-spec-display`）。`EnsureBaseSpec`・`EnsureVisibleSpecIfUsesSpecs` の期待値は `features/masters/rules/spec-rules.test.ts`（`planVisibleSpec`）へ移した。`lineComboSpecs`・`hidesDisplayName` などは伝票で移すので legacy に残す |
 | UnitPriceResolution | 3 | 3 | 0 | 0 |  |
 | **合計** | **349** | **272** | **77** | **39** | |
 
