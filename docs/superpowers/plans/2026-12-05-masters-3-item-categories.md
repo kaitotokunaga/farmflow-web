@@ -88,7 +88,7 @@
   - `listItemCategories(db?) → ItemCategoryListItem[]`（`id, name, isSuspended, subtitle`。並びは `sortOrder, name`）
   - `getItemCategory(id, db?) → ItemCategoryDetailData | null`（区分の列すべて + `surcharges`（停止中も。`sortOrder, name` 順）+ `auxiliaries`（同じ。`unitName` 付き）+ `taxCategoryOptions`（停止していない税率区分 + 今の既定。並び順）+ `unitOptions`（停止していない単位 + 子が今使っている単位。並び順））
   - `createItemCategory(userId, CreateItemCategoryInput, db?) → { id }`（既定は `NEW_CATEGORY_DEFAULTS`）
-  - `updateItemCategory(userId, UpdateItemCategoryInput, db?) → void`: 1 トランザクションで `bumpVersion` → 旗を `normalizeCategoryFlags` → 区分を更新 → 正規化後の加算 ON なら加算の行を、付帯 ON なら付帯の行を、配列の順に `sortOrder` 0.. で更新（`id` あり）／追加（`id` なし）。`id` がこの区分の子でなければ `NotFoundError`。送られなかった既存の子は触らない。`updatePastNames` が true なら、名前（付帯は単位名も）が変わった子について `sales_lines.surcharge_name`、`purchase_line_auxiliaries`・`sales_line_auxiliaries`・`inventory_adjustment_auxiliaries` の `name`・`unit_name` を書き換える（金額・数量の列は触らない）
+  - `updateItemCategory(userId, UpdateItemCategoryInput, db?) → void`: 1 トランザクションで `bumpVersion` → 旗を `normalizeCategoryFlags` → 区分を更新 → 正規化後の加算 ON なら加算の行を、付帯 ON なら付帯の行を、配列の順に `sortOrder` 0.. で更新（`id` あり）／追加（`id` なし）。`id` がこの区分の子でなければ `BusinessError("rule_violation", "その行は見つかりません。開き直してください")`。送られなかった既存の子は触らない。`updatePastNames` が true なら、名前（付帯は単位名も）が変わった子について `sales_lines.surcharge_name`、`purchase_line_auxiliaries`・`sales_line_auxiliaries`・`inventory_adjustment_auxiliaries` の `name`・`unit_name` を書き換える（金額・数量の列は触らない）
   - `setItemCategorySuspended(userId, SetSuspendedInput, db?)`、`reorderItemCategories(userId, ids, db?)`（単位と同じ）
 
 - [ ] **Step 1: 失敗するテストを書く**（`withRollback`。明細の行は `src/platform/db/schema/transactions.int.test.ts` の作り方で最小限を入れる）

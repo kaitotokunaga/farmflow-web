@@ -8,11 +8,16 @@ export const CreateItemCategoryInput = z.object({ name: MasterName });
 export type CreateItemCategoryInput = z.infer<typeof CreateItemCategoryInput>;
 
 const INT32_MAX = 2_147_483_647;
+export const SURCHARGE_PRICE_MESSAGE = "加算単価は 0 以上の整数で入力してください。";
 
 export const SurchargeRowInput = z.object({
   id: MasterId.optional(),
   name: z.string().trim().min(1, "加算区分の名称を入力してください。"),
-  surchargeUnitPrice: z.number().int().min(0).max(INT32_MAX),
+  surchargeUnitPrice: z
+    .number({ error: SURCHARGE_PRICE_MESSAGE })
+    .int(SURCHARGE_PRICE_MESSAGE)
+    .min(0, SURCHARGE_PRICE_MESSAGE)
+    .max(INT32_MAX, SURCHARGE_PRICE_MESSAGE),
   isSuspended: z.boolean(),
 });
 export type SurchargeRowInput = z.infer<typeof SurchargeRowInput>;

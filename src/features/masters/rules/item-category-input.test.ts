@@ -1,7 +1,7 @@
 // 責務: 区分の入力の規則のテスト
 import { describe, expect, it } from "vitest";
 
-import { CreateItemCategoryInput, UpdateItemCategoryInput } from "./item-category-input";
+import { CreateItemCategoryInput, SURCHARGE_PRICE_MESSAGE, UpdateItemCategoryInput } from "./item-category-input";
 
 const id = "12121212-1212-1212-1212-121212121202";
 const valid = {
@@ -37,12 +37,12 @@ describe("UpdateItemCategoryInput", () => {
   it("正しい入力を通す", () => {
     expect(UpdateItemCategoryInput.safeParse(valid).success).toBe(true);
   });
-  it.each([-1, 1.5, 2147483648])("加算単価 %s を拒む", (p) => {
+  it.each([-1, 1.5, 2147483648, NaN])("加算単価 %s を拒む", (p) => {
     const r = UpdateItemCategoryInput.safeParse({
       ...valid,
       surcharges: [{ ...valid.surcharges[0], surchargeUnitPrice: p }],
     });
-    expect(r.success).toBe(false);
+    expect(messages(r)).toContain(SURCHARGE_PRICE_MESSAGE);
   });
   it("加算の名前が空白だけなら専用の誤り", () => {
     const r = UpdateItemCategoryInput.safeParse({ ...valid, surcharges: [{ ...valid.surcharges[0], name: "  " }] });

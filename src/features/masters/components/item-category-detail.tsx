@@ -92,7 +92,8 @@ export function ItemCategoryDetail({
         id,
         name,
         isSuspended,
-        surchargeUnitPrice: Number(surchargeUnitPrice),
+        // 空欄を 0 にしない（誤りとして見せる）
+        surchargeUnitPrice: String(surchargeUnitPrice).trim() === "" ? NaN : Number(surchargeUnitPrice),
       })),
       auxiliaries: auxiliaries.map(({ id, name, isSuspended, unitId }) => ({ id, name, isSuspended, unitId })),
       updatePastNames,
