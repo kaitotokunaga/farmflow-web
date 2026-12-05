@@ -81,3 +81,5 @@ export { TaxCategoryDetail } from "./components/tax-category-detail";
 export { RoundingDetail } from "./components/rounding-detail";
 export { ItemCategoryCreateDialog } from "./components/item-category-create-dialog";
 export { ItemCategoryDetail } from "./components/item-category-detail";
+export { ItemCategoryFilter } from "./components/item-category-filter";
+export { ItemDetail } from "./components/item-detail";
