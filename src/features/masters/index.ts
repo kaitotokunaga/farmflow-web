@@ -1,5 +1,27 @@
 // 責務: masters 機能の公開面。画面はここ経由でのみ読む
-export { listItemCategories, type ItemCategoryListItem } from "./server/item-categories";
+export {
+  createItemCategory,
+  getItemCategory,
+  listItemCategories,
+  reorderItemCategories,
+  setItemCategorySuspended,
+  updateItemCategory,
+  type ItemCategoryDetailData,
+  type ItemCategoryListItem,
+} from "./server/item-categories";
+export {
+  AuxiliaryRowInput,
+  CreateItemCategoryInput,
+  SurchargeRowInput,
+  UpdateItemCategoryInput,
+} from "./rules/item-category-input";
+export {
+  normalizeCategoryFlags,
+  PRICING_MODE_LABEL,
+  PRICING_MODES,
+  type CategoryFlags,
+  type PricingMode,
+} from "./rules/item-category-rules";
 export {
   createUnit,
   getUnit,

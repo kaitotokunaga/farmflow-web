@@ -1,24 +1,220 @@
-// 責務: 区分（品目区分）マスタの読み取り（用語は ../FarmFlow/docs/glossary.md）
+// 責務: 区分（品目区分）マスタと子（加算区分・付帯数量区分）の読み書き（一覧・詳細・作る・直す・停止／再開・並べ替え・過去の名前の更新）
 import "server-only";
-import { asc } from "drizzle-orm";
+
+import { asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import { getDb, type Db } from "@/platform/db/client";
-import { itemCategories } from "@/platform/db/schema";
+import {
+  auxiliaryQuantityTypes,
+  inventoryAdjustmentAuxiliaries,
+  itemCategories,
+  purchaseLineAuxiliaries,
+  salesLineAuxiliaries,
+  salesLines,
+  surchargeTypes,
+  taxCategories,
+  units,
+} from "@/platform/db/schema";
+import { BusinessError } from "@/platform/errors";
+import { runInTransaction } from "@/platform/tx/run-in-transaction";
+import { bumpVersion } from "@/platform/tx/version";
 
-export type ItemCategoryListItem = Pick<
-  typeof itemCategories.$inferSelect,
-  "id" | "name" | "sortOrder" | "isSuspended"
->;
+import type { CreateItemCategoryInput, UpdateItemCategoryInput } from "../rules/item-category-input";
+import { categorySubtitle, NEW_CATEGORY_DEFAULTS, normalizeCategoryFlags } from "../rules/item-category-rules";
+import type { SetSuspendedInput } from "../rules/master-input";
+import { duplicateName, guardUnique } from "./guard-unique";
+
+type CategoryRow = typeof itemCategories.$inferSelect;
+type SurchargeRow = typeof surchargeTypes.$inferSelect;
+type AuxiliaryRow = typeof auxiliaryQuantityTypes.$inferSelect;
+export type ItemCategoryListItem = Pick<CategoryRow, "id" | "name" | "isSuspended"> & { subtitle: string };
+export type ItemCategoryDetailData = Omit<
+  CategoryRow,
+  "sortOrder" | "memo" | "createdAt" | "createdBy" | "updatedAt" | "updatedBy"
+> & {
+  surcharges: Pick<SurchargeRow, "id" | "name" | "surchargeUnitPrice" | "isSuspended">[];
+  auxiliaries: (Pick<AuxiliaryRow, "id" | "name" | "unitId" | "isSuspended"> & { unitName: string })[];
+  taxCategoryOptions: { id: string; name: string }[];
+  unitOptions: { id: string; name: string }[];
+};
+
+const guardName = <T>(run: () => Promise<T>) => guardUnique(duplicateName("item_categories_name_key"), run);
+const notFound = () => new BusinessError("rule_violation", "その行は見つかりません。開き直してください");
 
 /** 停止中も返す（一覧で「停止中」と出すのは WinUI 版のマスタ画面と同じ） */
 export async function listItemCategories(db: Db = getDb()): Promise<ItemCategoryListItem[]> {
-  return db
-    .select({
-      id: itemCategories.id,
-      name: itemCategories.name,
-      sortOrder: itemCategories.sortOrder,
-      isSuspended: itemCategories.isSuspended,
-    })
-    .from(itemCategories)
-    .orderBy(asc(itemCategories.sortOrder), asc(itemCategories.name));
+  const rows = await db.select().from(itemCategories).orderBy(asc(itemCategories.sortOrder), asc(itemCategories.name));
+  return rows.map((c) => ({ id: c.id, name: c.name, isSuspended: c.isSuspended, subtitle: categorySubtitle(c) }));
+}
+
+export async function getItemCategory(id: string, db: Db = getDb()): Promise<ItemCategoryDetailData | null> {
+  const [c] = await db.select().from(itemCategories).where(eq(itemCategories.id, id));
+  if (!c) return null;
+  const [surcharges, auxiliaries] = await Promise.all([
+    db
+      .select({
+        id: surchargeTypes.id,
+        name: surchargeTypes.name,
+        surchargeUnitPrice: surchargeTypes.surchargeUnitPrice,
+        isSuspended: surchargeTypes.isSuspended,
+      })
+      .from(surchargeTypes)
+      .where(eq(surchargeTypes.itemCategoryId, id))
+      .orderBy(asc(surchargeTypes.sortOrder), asc(surchargeTypes.name)),
+    db
+      .select({
+        id: auxiliaryQuantityTypes.id,
+        name: auxiliaryQuantityTypes.name,
+        unitId: auxiliaryQuantityTypes.unitId,
+        unitName: units.name,
+        isSuspended: auxiliaryQuantityTypes.isSuspended,
+      })
+      .from(auxiliaryQuantityTypes)
+      .innerJoin(units, eq(units.id, auxiliaryQuantityTypes.unitId))
+      .where(eq(auxiliaryQuantityTypes.itemCategoryId, id))
+      .orderBy(asc(auxiliaryQuantityTypes.sortOrder), asc(auxiliaryQuantityTypes.name)),
+  ]);
+  const usedUnitIds = auxiliaries.map((a) => a.unitId);
+  const [taxCategoryOptions, unitOptions] = await Promise.all([
+    db
+      .select({ id: taxCategories.id, name: taxCategories.name })
+      .from(taxCategories)
+      .where(or(eq(taxCategories.isSuspended, false), eq(taxCategories.id, c.defaultTaxCategoryId)))
+      .orderBy(asc(taxCategories.sortOrder), asc(taxCategories.name)),
+    db
+      .select({ id: units.id, name: units.name })
+      .from(units)
+      .where(or(eq(units.isSuspended, false), usedUnitIds.length ? inArray(units.id, usedUnitIds) : undefined))
+      .orderBy(asc(units.sortOrder), asc(units.name)),
+  ]);
+  return { ...c, surcharges, auxiliaries, taxCategoryOptions, unitOptions };
+}
+
+/** 既定は WinUI 版の新規（在庫・規格 ON、軽減）。並び順は今の最大＋1（0 件なら 0） */
+export async function createItemCategory(
+  userId: string,
+  input: CreateItemCategoryInput,
+  db: Db = getDb(),
+): Promise<{ id: string }> {
+  return guardName(() =>
+    runInTransaction(db, userId, async (tx) => {
+      const [row] = await tx
+        .insert(itemCategories)
+        .values({
+          ...NEW_CATEGORY_DEFAULTS,
+          name: input.name,
+          sortOrder: sql`(select coalesce(max(${itemCategories.sortOrder}), -1) + 1 from ${itemCategories})`,
+        })
+        .returning({ id: itemCategories.id });
+      return row;
+    }),
+  );
+}
+
+/** 区分の version で子ごと止める。旗は拒まずに正規化。OFF の旗の子は送られても触らず、既存の子も消さない */
+export async function updateItemCategory(
+  userId: string,
+  input: UpdateItemCategoryInput,
+  db: Db = getDb(),
+): Promise<void> {
+  await guardName(() =>
+    runInTransaction(db, userId, async (tx) => {
+      await bumpVersion(tx, itemCategories, input.id, input.version);
+      const flags = normalizeCategoryFlags(input);
+      await tx
+        .update(itemCategories)
+        .set({ name: input.name, defaultTaxCategoryId: input.defaultTaxCategoryId, ...flags })
+        .where(eq(itemCategories.id, input.id));
+
+      if (flags.allowsSurcharge) {
+        const existing = new Map(
+          (await tx.select().from(surchargeTypes).where(eq(surchargeTypes.itemCategoryId, input.id))).map((r) => [
+            r.id,
+            r,
+          ]),
+        );
+        for (const [i, r] of input.surcharges.entries()) {
+          const values = {
+            name: r.name,
+            surchargeUnitPrice: r.surchargeUnitPrice,
+            isSuspended: r.isSuspended,
+            sortOrder: i,
+          };
+          if (!r.id) {
+            await tx.insert(surchargeTypes).values({ ...values, itemCategoryId: input.id });
+            continue;
+          }
+          const old = existing.get(r.id);
+          if (!old) throw notFound();
+          await tx.update(surchargeTypes).set(values).where(eq(surchargeTypes.id, r.id));
+          if (input.updatePastNames && old.name !== r.name)
+            await tx.update(salesLines).set({ surchargeName: r.name }).where(eq(salesLines.surchargeTypeId, r.id));
+        }
+      }
+
+      if (flags.allowsAuxiliaryQuantity) {
+        const existing = new Map(
+          (
+            await tx
+              .select({ row: auxiliaryQuantityTypes, unitName: units.name })
+              .from(auxiliaryQuantityTypes)
+              .innerJoin(units, eq(units.id, auxiliaryQuantityTypes.unitId))
+              .where(eq(auxiliaryQuantityTypes.itemCategoryId, input.id))
+          ).map((r) => [r.row.id, r]),
+        );
+        const unitNames = new Map(
+          (await tx.select({ id: units.id, name: units.name }).from(units)).map((u) => [u.id, u.name]),
+        );
+        for (const [i, r] of input.auxiliaries.entries()) {
+          const values = { name: r.name, unitId: r.unitId, isSuspended: r.isSuspended, sortOrder: i };
+          if (!r.id) {
+            await tx.insert(auxiliaryQuantityTypes).values({ ...values, itemCategoryId: input.id });
+            continue;
+          }
+          const old = existing.get(r.id);
+          if (!old) throw notFound();
+          await tx.update(auxiliaryQuantityTypes).set(values).where(eq(auxiliaryQuantityTypes.id, r.id));
+          const unitName = unitNames.get(r.unitId);
+          if (
+            input.updatePastNames &&
+            unitName !== undefined &&
+            (old.row.name !== r.name || old.unitName !== unitName)
+          ) {
+            const snapshot = { name: r.name, unitName };
+            await tx
+              .update(purchaseLineAuxiliaries)
+              .set(snapshot)
+              .where(eq(purchaseLineAuxiliaries.auxiliaryQuantityTypeId, r.id));
+            await tx
+              .update(salesLineAuxiliaries)
+              .set(snapshot)
+              .where(eq(salesLineAuxiliaries.auxiliaryQuantityTypeId, r.id));
+            await tx
+              .update(inventoryAdjustmentAuxiliaries)
+              .set(snapshot)
+              .where(eq(inventoryAdjustmentAuxiliaries.auxiliaryQuantityTypeId, r.id));
+          }
+        }
+      }
+    }),
+  );
+}
+
+export async function setItemCategorySuspended(
+  userId: string,
+  input: SetSuspendedInput,
+  db: Db = getDb(),
+): Promise<void> {
+  await runInTransaction(db, userId, async (tx) => {
+    await bumpVersion(tx, itemCategories, input.id, input.version);
+    await tx.update(itemCategories).set({ isSuspended: input.isSuspended }).where(eq(itemCategories.id, input.id));
+  });
+}
+
+/** 渡した順に並び順を 0 から振り直す。version は見ず上げない（設計 §4.3） */
+export async function reorderItemCategories(userId: string, ids: string[], db: Db = getDb()): Promise<void> {
+  await runInTransaction(db, userId, async (tx) => {
+    for (const [i, id] of ids.entries())
+      await tx.update(itemCategories).set({ sortOrder: i }).where(eq(itemCategories.id, id));
+  });
 }

@@ -14,7 +14,7 @@ export default async function ItemCategoriesPage() {
           <TableHeader className="bg-muted">
             <TableRow>
               <TableHead>区分</TableHead>
-              <TableHead className="text-right">並び順</TableHead>
+              <TableHead>内容</TableHead>
               <TableHead>状態</TableHead>
             </TableRow>
           </TableHeader>
@@ -22,7 +22,7 @@ export default async function ItemCategoriesPage() {
             {categories.map((c) => (
               <TableRow key={c.id}>
                 <TableCell>{c.name}</TableCell>
-                <TableCell className="text-right tabular-nums">{c.sortOrder}</TableCell>
+                <TableCell>{c.subtitle}</TableCell>
                 <TableCell>{c.isSuspended ? "停止中" : ""}</TableCell>
               </TableRow>
             ))}
