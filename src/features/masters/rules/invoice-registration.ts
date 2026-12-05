@@ -1,4 +1,4 @@
-// 責務: 適格請求書発行事業者番号の検証と正規化。WinUI 版 InvoiceRegistration（FarmFlow.Domain/Services/InvoiceRegistration.cs）
+// 責務: 適格請求書発行事業者の登録番号（T + 数字 13 桁）の検証と正規化。WinUI 版 InvoiceRegistration を移した
 import { isNullOrWhiteSpace } from "@/core/strings";
 
 // C# の char.IsDigit（Unicode の Nd）を UTF-16 コード単位ごとに見る

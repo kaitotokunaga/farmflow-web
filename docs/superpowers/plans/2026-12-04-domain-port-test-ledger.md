@@ -60,6 +60,8 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 
 上の表の「Web 版のみ」列は C# のクラスに結びつくもの（39）。C# のクラスに対応しないもの: `decimal.test.ts` 15（Decimal 13・formatN0／formatN1 2）、`date-only.test.ts` 4、`formatting/item-spec-display.test.ts`（`ItemSpecDisplay`）3、`formatting/list-order.test.ts` 2、`services/invoice-registration.test.ts` 3、`services/seal-image-rules.test.ts` 4、`services/purchase-document-rules.test.ts` 3、`services/settlement-document-lookup.test.ts` 1、`store/in-memory-app-data-store.test.ts` 8、`strings.test.ts` 5。合計 48。Web 版のみは全体で 87。
 
+2026-12-06 `services/invoice-registration.test.ts`（3）は `src/features/masters/rules/invoice-registration.test.ts` へ移した（`isValidDigits`・`digitsOnly` の確認を足した）。実装も同じ場所へ移し、legacy は削除。郵便番号・電話の分割と結合は `rules/partner-input.test.ts`（WinUI 版 `SplitPostal`/`JoinPostal`/`SplitPhone`/`JoinPhone` を写した新規）。
+
 `src/domain` の実測: 359 件が PASS（移植済み 272＋Web 版のみ 87）＋`it.todo` 2。`pnpm test:unit` は app 配下の 6 件を足して 365 件、`pnpm test` は server の結合 1 件も足して 366 件 PASS。
 
 ## server・印刷の段階への申し送り
