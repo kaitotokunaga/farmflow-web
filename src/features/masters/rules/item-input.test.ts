@@ -93,6 +93,18 @@ describe("UpdateItemInput / CreateItemInput / ReorderSpecsInput", () => {
     });
     expect(UpdateItemInput.safeParse({ ...item, stockLow: "3", stockMax: "2" }).success).toBe(false);
     expect(UpdateItemInput.safeParse({ ...item, specs: [{ ...row, name: "__BASE__" }] }).success).toBe(false);
+  });
+  it("同じ規格の id が 2 回あれば拒む", () => {
+    const id = "11111111-1111-1111-1111-111111111111";
+    expect(
+      UpdateItemInput.safeParse({
+        ...item,
+        specs: [
+          { ...row, id },
+          { ...row, id, name: "別" },
+        ],
+      }).success,
+    ).toBe(false);
     expect(UpdateItemInput.safeParse({ ...item, basePurchaseUnitPrice: -1 }).success).toBe(false);
   });
   it("作成は名称・区分・単位", () => {

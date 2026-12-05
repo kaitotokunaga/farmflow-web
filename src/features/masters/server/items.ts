@@ -177,6 +177,14 @@ export async function updateItem(userId: string, input: UpdateItemInput, db: Db 
               .where(and(eq(specs.itemId, input.id), eq(specs.isBase, false)))
           ).map((s) => [s.id, s]),
         );
+        const updatedIds = input.specs.flatMap((r) => (r.id ? [r.id] : []));
+        if (updatedIds.some((id) => !existing.has(id))) throw notFound();
+        // 名前の入れ替え（A↔B）で一意制約に途中で当たらないよう、先に仮の名前（id で一意）にする
+        if (updatedIds.length > 0)
+          await tx
+            .update(specs)
+            .set({ name: sql`'__tmp__' || ${specs.id}::text` })
+            .where(inArray(specs.id, updatedIds));
         for (const [i, r] of input.specs.entries()) {
           const values = {
             name: r.name,

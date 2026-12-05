@@ -78,7 +78,10 @@ export const UpdateItemInput = z
     memo: z.string(),
     basePurchaseUnitPrice: UnitPrice,
     baseSalesUnitPrice: UnitPrice,
-    specs: z.array(SpecRowInput),
+    specs: z.array(SpecRowInput).refine((rows) => {
+      const ids = rows.flatMap((r) => (r.id ? [r.id] : []));
+      return new Set(ids).size === ids.length;
+    }, "並びに同じ行が 2 回あります"),
     ...thresholdFields,
   })
   .transform((v, ctx) => ({ ...v, ...normalizeThreshold(v, ctx) }));

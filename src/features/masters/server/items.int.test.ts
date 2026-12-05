@@ -208,3 +208,17 @@ test("reorderSpecs: 並びが入れ替わり、品目の version は変わらな
     });
   });
 });
+
+test("2 件の規格の名前を 1 回の保存で入れ替えられる", async () => {
+  await withRollback(async (db) => {
+    const s = await setup(db);
+    await updateItem(USER, s.input({ specs: [row("A", { id: s.first }), row("B")] }), db);
+    const [a, b] = (await getItem(s.id, db))!.specs;
+    const v = (await getItem(s.id, db))!.version;
+    await updateItem(USER, s.input({ version: v, specs: [row("B", { id: a.id }), row("A", { id: b.id })] }), db);
+    expect((await specsOf(db, s.id)).filter((x) => !x.isBase).map((x) => [x.id, x.name])).toEqual([
+      [a.id, "B"],
+      [b.id, "A"],
+    ]);
+  });
+});
