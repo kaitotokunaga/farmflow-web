@@ -111,6 +111,7 @@
 | E2E のログイン手順の重複（`e2e/log-in.ts` に出して解消） | 1 | 2026-12-04 | P1 の harness-reviewer | |
 | 「行が見つからない」の誤りが `BusinessError("rule_violation", …)` で、単位・税率区分・区分で文言が揺れている（`NotFoundError` か共通のヘルパーが無い） | 1 | 2026-12-05 | マスタ 3 の harness-reviewer | |
 | 数値の欄（文字列→数値）の変換と誤りの文言の決まりが規約に無い（加算単価の空欄が 0 になっていたのを直した） | 1 | 2026-12-05 | マスタ 3 の harness-reviewer | |
+| マスタの詳細フォームの誤りの持ち方（`{message, name}` と `{message, fields}`）と `Field` を使うかが画面ごとに揺れている | 1 | 2026-12-06 | マスタ 5 の harness-reviewer | |
 
 ## クローズ済み
 

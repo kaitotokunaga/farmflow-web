@@ -2,6 +2,7 @@
 
 // 責務: 取引先の詳細。仕入先・得意先、連絡先、メモ、インボイスをその場で直して保存、利用停止／再開（WinUI 版の取引先の詳細と同じ項目）
 import { useState, useTransition } from "react";
+import type { z } from "zod";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import type { ActionResult } from "@/platform/action-result";
 
 import type { SetSuspendedInput } from "../rules/master-input";
 
-import { splitPhone, splitPostal } from "../rules/partner-input";
+import { splitPhone, splitPostal, type UpdatePartnerInput } from "../rules/partner-input";
 import { BusyOverlay } from "./busy-overlay";
 import { Field } from "./field";
 import { SuspendButton } from "./suspend-button";
@@ -31,7 +32,7 @@ type Partner = {
   isSuspended: boolean;
   version: number;
 };
-type PartnerFormInput = Record<string, string | number | boolean>;
+type PartnerFormInput = z.input<typeof UpdatePartnerInput>;
 type Errors = { message?: string; fields: Record<string, string[] | undefined> };
 
 export function PartnerDetail({

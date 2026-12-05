@@ -1,13 +1,8 @@
 // 責務: 設定 › 取引先の枠。左に一覧＋新規、右に詳細（子のページ）
-import { listPartners, MasterList, MasterSplit, PartnerCreateDialog } from "@/features/masters";
+import { listPartners, MasterList, MasterSplit, PartnerCreateDialog, partnerRoles } from "@/features/masters";
 import { requireUser } from "@/platform/auth/require-user";
 
 import { createPartnerAction } from "./actions";
-
-// WinUI 版 DisplayLabels.PartnerRoles
-function roleLabel(p: { isSupplier: boolean; isCustomer: boolean }): string {
-  return p.isSupplier && p.isCustomer ? "仕入先/得意先" : p.isSupplier ? "仕入先" : "得意先";
-}
 
 export default async function PartnersLayout({ children }: LayoutProps<"/settings/partners">) {
   await requireUser();
@@ -16,7 +11,7 @@ export default async function PartnersLayout({ children }: LayoutProps<"/setting
     <MasterSplit
       list={
         <MasterList
-          items={partners.map((p) => ({ ...p, subtitle: roleLabel(p) }))}
+          items={partners.map((p) => ({ ...p, subtitle: partnerRoles(p) }))}
           basePath="/settings/partners"
           createButton={<PartnerCreateDialog create={createPartnerAction} />}
         />

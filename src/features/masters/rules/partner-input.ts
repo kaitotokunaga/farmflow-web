@@ -108,3 +108,9 @@ export const UpdatePartnerInput = z
     };
   });
 export type UpdatePartnerInput = z.infer<typeof UpdatePartnerInput>;
+
+/** 一覧の行の下の役割（WinUI 版 DisplayLabels.PartnerRoles） */
+export function partnerRoles(p: { isSupplier: boolean; isCustomer: boolean }): string {
+  const roles = [p.isSupplier && "仕入先", p.isCustomer && "得意先"].filter(Boolean);
+  return roles.length === 0 ? "(なし)" : roles.join("/");
+}

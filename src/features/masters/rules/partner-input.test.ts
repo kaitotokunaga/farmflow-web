@@ -12,6 +12,7 @@ import {
   joinPostal,
   splitPhone,
   splitPostal,
+  partnerRoles,
 } from "./partner-input";
 
 describe("郵便番号", () => {
@@ -173,5 +174,13 @@ describe("UpdatePartnerInput", () => {
     expect(issues({ ...on, invoiceEffectiveFrom: "2023-02-30" })).toEqual([
       ["invoiceEffectiveFrom", INVOICE_DATE_MESSAGE],
     ]);
+  });
+});
+
+describe("partnerRoles", () => {
+  it("WinUI 版 PartnerRoles と同じ", () => {
+    expect(partnerRoles({ isSupplier: true, isCustomer: true })).toBe("仕入先/得意先");
+    expect(partnerRoles({ isSupplier: true, isCustomer: false })).toBe("仕入先");
+    expect(partnerRoles({ isSupplier: false, isCustomer: true })).toBe("得意先");
   });
 });

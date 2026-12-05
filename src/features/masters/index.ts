@@ -92,6 +92,6 @@ export {
   type PartnerDetailData,
   type PartnerListItem,
 } from "./server/partners";
-export { CreatePartnerInput, UpdatePartnerInput } from "./rules/partner-input";
+export { CreatePartnerInput, partnerRoles, UpdatePartnerInput } from "./rules/partner-input";
 export { PartnerCreateDialog } from "./components/partner-create-dialog";
 export { PartnerDetail } from "./components/partner-detail";
