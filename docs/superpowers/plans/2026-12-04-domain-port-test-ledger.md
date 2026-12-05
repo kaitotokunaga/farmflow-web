@@ -29,7 +29,7 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | HarvestDocumentUseCase | 3 | 0 | 3 | 0 |  |
 | InventoryBalance | 6 | 0 | 6 | 0 | server の結合テスト・MATVIEW（`aggregates.inventoryBalances` で受ける。ADR 003） |
 | InventoryChangeLog | 2 | 2 | 0 | 2 | Web 版のみ 2 は棚卸ログの要約と、集計なしの在庫カード |
-| ItemCategoryRules | 2 | 2 | 0 | 0 |  |
+| ItemCategoryRules | 2 | 2 | 0 | 0 | 2026-12-05 `src/features/masters/rules/item-category-rules.test.ts` へ移した（旗の依存の正規化。入力は依存を満たす形）。legacy は削除 |
 | MasterCatalogUseCase | 2 | 0 | 2 | 0 |  |
 | MoneyRoundingHistory | 3 | 3 | 0 | 0 |  |
 | MoneyRounding | 7 | 7 | 0 | 4 |  |
