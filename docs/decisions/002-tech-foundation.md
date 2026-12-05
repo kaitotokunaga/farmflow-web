@@ -1,6 +1,6 @@
 # 002 技術基盤の構成
 
-- 状態: 採用（2026-12。P1 計画 `docs/superpowers/plans/2026-12-03-p1-tech-foundation.md` の承認による。デプロイの記録は Task 7 で追記）
+- 状態: 採用（2026-12。P1 計画 `docs/superpowers/plans/2026-12-03-p1-tech-foundation.md` の承認による。デプロイの記録は Task 7 で追記）。認証の置き場所は ADR 008 で `src/platform/auth/` に移った
 
 ## 状況
 

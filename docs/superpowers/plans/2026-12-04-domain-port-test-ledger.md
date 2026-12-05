@@ -1,80 +1,108 @@
-# domain 移植の台帳（計画 1 の完了時点）
+# domain 移植の台帳（計画 2 の完了時点）
 
-WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScript に移るかの一覧。計画 2（store と store に頼るサービス）はこの表の「計画 2」列を残りとして進める。
+WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScript に移ったかの一覧。計画 1（十進値・型・store に頼らない処理）と計画 2（store と store に頼るサービス）で domain に移せるものはすべて移した。残りは server・印刷の段階。
+
+> 2026-12-05: `src/domain` は `src/core`（機能をまたぐ計算）と `src/legacy-port`（残り）に分かれた（ADR 008）。以下のパスと件数は当時の記録。`legacy-port` の期待値を新しい機能のテストへ移したら、この台帳に移し先か落とした理由を書く（`feature-rules` スキル）。
 
 ## 数え方
 
-- C# の件数 = `[Fact]` の数 + `InlineData(` の行数（`[Theory]` は行数で数える）。`*Tests.cs` 36 ファイルすべて。数え直した実数は Fact 305・InlineData 44 行で、合計 349（目安どおり）。
+- C# の件数 = `[Fact]` の数 + `InlineData(` の行数（`[Theory]` は行数で数える）。`*Tests.cs` 36 ファイルすべて。Fact 305・InlineData 44 行で、合計 349。
 - 移植済み = `src/domain/**/*.test.ts` のうち、`describe` が C# のクラス名、`it` が C# のメソッド名のもの（`it.each` は行ごと）。C# にない名前（Web 版のみ）は含めず、右端の列に別に数える。`it.todo` は移植済みに含めない。
-- 計画 2 = `TestCatalog.Create()`／store を使うもの、store を使わなくても計画 2 のサービス・ReadModels を呼ぶもの。
-- 他段階 = UseCase テスト（server 段階）、`SettlementPrint*`（印刷段階）。
-- 各行で「移植済み + 計画 2 + 他段階 = C# の件数」が成り立つ。
+- 他段階 = UseCase・Presence・`GetInventoryBalances`（server 段階）、`SettlementPrint*`（印刷段階）。
+- 各行で「移植済み + 他段階 = C# の件数」が成り立つ。
 
 ## 件数
 
-| C# のテストクラス | C# | 移植済み | 計画 2 | 他段階 | Web 版のみ | 備考 |
-|---|---|---|---|---|---|---|
-| BackupUseCase | 3 | 0 | 0 | 3 | 0 |  |
-| CashDisplayAndNotification | 15 | 0 | 15 | 0 | 0 | store 7 件＋ToCashDisplayStatus の 8 行（SettlementBalanceService 側） |
-| DashboardCashService | 5 | 0 | 5 | 0 | 0 |  |
-| DashboardPeriodRules | 1 | 1 | 0 | 0 | 0 |  |
-| DecimalInputParsing | 11 | 11 | 0 | 0 | 4（it.each の 2 行＋it 2 件） | TS 15 行のうち移植 11、Web 版のみ 4 |
-| DeliveryStatusRules | 8 | 8 | 0 | 0 | 0 |  |
-| DocumentAmountService | 9 | 5 | 4 | 0 | 0 | ApplyPurchase 系 4 件は計画 2 |
-| DocumentLineDetailDisplay | 10 | 10 | 0 | 0 | 0 |  |
-| DocumentNumbering | 19 | 5 | 14 | 0 | 0 | store を使う 14 件は計画 2 |
-| DocumentQuery | 3 | 0 | 3 | 0 | 0 |  |
-| DocumentTotalsDisplay | 10 | 10 | 0 | 0 | 1 |  |
-| HarvestDocumentUseCase | 3 | 0 | 0 | 3 | 0 |  |
-| InventoryBalance | 6 | 0 | 6 | 0 | 0 |  |
-| InventoryChangeLog | 2 | 0 | 2 | 0 | 0 |  |
-| ItemCategoryRules | 2 | 2 | 0 | 0 | 0 |  |
-| MasterCatalogUseCase | 2 | 0 | 0 | 2 | 0 |  |
-| MoneyRoundingHistory | 3 | 3 | 0 | 0 | 0 |  |
-| MoneyRounding | 7 | 7 | 0 | 0 | 0 |  |
-| OperationalWorkingSet | 1 | 0 | 1 | 0 | 0 |  |
-| PartnerActivityService | 12 | 0 | 12 | 0 | 0 |  |
-| PresenceService | 2 | 0 | 2 | 0 | 0 |  |
-| PurchaseDocumentUseCase | 2 | 0 | 0 | 2 | 0 |  |
-| PurchaseWeightService | 10 | 0 | 10 | 0 | 0 | store 9 件＋Weight_settlement_without_strict_inbound_copies_gross_to_inbound |
-| SalesDocumentUseCase | 4 | 0 | 0 | 4 | 0 |  |
-| SettlementAutoCreate | 11 | 0 | 11 | 0 | 0 |  |
-| SettlementBalance | 54 | 0 | 54 | 0 | 0 | store 48 件＋DeriveCashProgress の 6 行 |
-| SettlementPrintAssembler | 21 | 0 | 21 | 0 | 0 |  |
-| SettlementPrintHtml | 18 | 0 | 0 | 18 | 0 | 印刷段階 |
-| SettlementPrintMerge | 8 | 8 | 0 | 0 | 0 |  |
-| SettlementPrintSeal | 9 | 0 | 9 | 0 | 0 | store 8 件＋`Settlement_unit_defaults_seal_choice_to_round`（store 不要なのに計画 1 で拾い漏れ。`SettlementUnit.sealChoice` の既定値は実装済みなので、計画 2 の冒頭で 1 件足せばよい） |
-| SettlementPrintTaxDisplay | 10 | 0 | 0 | 10 | 0 | SettlementPrintText（FarmFlowPrinting）を呼ぶ。印刷段階に置いた |
-| SettlementPrintText | 25 | 0 | 0 | 25 | 0 | 印刷段階 |
-| SettlementQuery | 5 | 0 | 5 | 0 | 0 |  |
-| SettlementTaxService | 21 | 0 | 21 | 0 | 0 |  |
-| SettlementTransferDueDate | 7 | 4 | 1 | 2 | 1 | HTML 2 件は it.todo（印刷段階）。Assembler の 1 件は計画 2 |
-| SpecRules | 7 | 5 | 2 | 0 | 0 | DisplayTitle（ReadModels が要る）と UpsertItem（store）の 2 件が計画 2。describe は 2 ファイルに分かれる |
-| UnitPriceResolution | 3 | 2 | 1 | 0 | 0 | 例外履歴の 1 件は store |
-| **合計** | **349** | **81** | **199** | **69** | | |
+| C# のテストクラス | C# | 移植済み | 他段階 | Web 版のみ | 備考 |
+|---|---|---|---|---|---|
+| BackupUseCase | 3 | 0 | 3 | 0 |  |
+| CashDisplayAndNotification | 15 | 15 | 0 | 6 | store 7 件＋ToCashDisplayStatus の 8 行（`settlement-balance-service.test.ts`）。Web 版のみ 6 は NotificationCenterService（JST の日付と符号付き数量 3、グループ化 3） |
+| DashboardCashService | 5 | 5 | 0 | 0 |  |
+| DashboardPeriodRules | 1 | 1 | 0 | 0 |  |
+| DecimalInputParsing | 11 | 11 | 0 | 4 | TS 15 行のうち移植 11、Web 版のみ 4 |
+| DeliveryStatusRules | 8 | 8 | 0 | 0 |  |
+| DocumentAmountService | 9 | 9 | 0 | 1 |  |
+| DocumentLineDetailDisplay | 10 | 10 | 0 | 0 |  |
+| DocumentNumbering | 19 | 19 | 0 | 9 | `NeedsRenumber_*` の 5 行は `document-number-rules.test.ts`（関数）と `store/document-numbering.test.ts`（store 経由）の 2 か所にある。移植済みには 1 回だけ数え、store 側の 5 を Web 版のみに入れた。ほかの Web 版のみ 4 は `allocateSequence` 2・リビジョンと作成日時・範囲外の削除 |
+| DocumentQuery | 3 | 3 | 0 | 1 | Web 版のみ 1 は取引先の絞り込み |
+| DocumentTotalsDisplay | 10 | 10 | 0 | 1 |  |
+| HarvestDocumentUseCase | 3 | 0 | 3 | 0 |  |
+| InventoryBalance | 6 | 0 | 6 | 0 | server の結合テスト・MATVIEW（`aggregates.inventoryBalances` で受ける。ADR 003） |
+| InventoryChangeLog | 2 | 2 | 0 | 2 | Web 版のみ 2 は棚卸ログの要約と、集計なしの在庫カード |
+| ItemCategoryRules | 2 | 2 | 0 | 0 |  |
+| MasterCatalogUseCase | 2 | 0 | 2 | 0 |  |
+| MoneyRoundingHistory | 3 | 3 | 0 | 0 |  |
+| MoneyRounding | 7 | 7 | 0 | 4 |  |
+| OperationalWorkingSet | 1 | 1 | 0 | 0 |  |
+| PartnerActivityService | 12 | 12 | 0 | 3 |  |
+| PresenceService | 2 | 0 | 2 | 0 | server（Presence は domain に移さない。ADR 003） |
+| PurchaseDocumentUseCase | 2 | 0 | 2 | 0 |  |
+| PurchaseWeightService | 10 | 10 | 0 | 1 | Web 版のみ 1 は `queryWeightUnconfirmedPurchaseIds` |
+| SalesDocumentUseCase | 4 | 0 | 4 | 0 |  |
+| SettlementAutoCreate | 11 | 11 | 0 | 0 |  |
+| SettlementBalance | 54 | 54 | 0 | 5 | store 48 件＋DeriveCashProgress の 6 行。Web 版のみ 5 は内訳の整形・連鎖で触れた清算単位の記録・FK の伝票の規則（F-015）・同じ操作で外した伝票を FK で足し戻さない・範囲を絞った表で消した伝票が再計算を壊さない |
+| SettlementPrintAssembler | 21 | 21 | 0 | 0 | うち 8 件は印刷層（`SettlementPrintText`・`Html`）の検証を省いた（`// 印刷段階:`）。`Receipt_over_target_is_absorbed_on_save` の `GetNotifications` の検証も未移植。どちらも印刷段階・server の段階で補う |
+| SettlementPrintHtml | 18 | 0 | 18 | 0 | 印刷段階 |
+| SettlementPrintMerge | 8 | 8 | 0 | 0 |  |
+| SettlementPrintSeal | 9 | 9 | 0 | 0 | `Settlement_unit_defaults_seal_choice_to_round` を含む |
+| SettlementPrintTaxDisplay | 10 | 0 | 10 | 0 | SettlementPrintText（FarmFlowPrinting）を呼ぶので印刷段階 |
+| SettlementPrintText | 25 | 0 | 25 | 0 | 印刷段階 |
+| SettlementQuery | 5 | 5 | 0 | 0 |  |
+| SettlementTaxService | 21 | 21 | 0 | 1 | Web 版のみ 1 は 0 に丸まる区分の符号 |
+| SettlementTransferDueDate | 7 | 5 | 2 | 1 | HTML 2 件は `it.todo`（印刷段階） |
+| SpecRules | 7 | 7 | 0 | 0 | describe は 3 ファイルに分かれる（`spec-rules`・`spec-rules-display`・`item-spec-display`） |
+| UnitPriceResolution | 3 | 3 | 0 | 0 |  |
+| **合計** | **349** | **272** | **77** | **39** | |
 
-内訳（合計 349）: 移植済み 81、計画 2 が 199、他段階 69（server の UseCase 14、印刷 55 = Html 18・Text 25・TaxDisplay 10・TransferDueDate の HTML `it.todo` 2）。
-
-## 行が合わない・拾い漏れ
-
-- 合わない行はない。ただし次の 1 件は計画 1 で拾い漏れた（コードは直していない）。
-  - `SettlementPrintSealTests.Settlement_unit_defaults_seal_choice_to_round`（1 件）。store を使わないので計画 1 の対象だった。計画 2 の冒頭で 1 件足す。
-- 判断を入れた分類（要確認ならここ）:
-  - `SettlementPrintTaxDisplayTests` 10 件は、C# 側が `FarmFlowPrinting.SettlementPrintText` を呼ぶので印刷段階に置いた（指示では Html・Text のみ明記）。うち `Resolve_mode_*`・`Header_and_base_amount_follow_mode` の 4 件は HTML を使わないので、計画 2 で先に移すのも可。
-  - `CashDisplayAndNotificationTests.Cash_display_prefers_needs_settlement_then_carryover`（8 行）と `SettlementBalanceTests.DeriveCashProgress_respects_amount_unconfirmed`（6 行）は store を使わないが、呼ぶ先の `SettlementBalanceService` が計画 2 なので計画 2 に置いた。
+内訳（合計 349）: 移植済み 272、他段階 77（server の UseCase 14・Presence 2・InventoryBalance 6 の 22、印刷 55 = Html 18・Text 25・TaxDisplay 10・TransferDueDate の HTML `it.todo` 2）。計画 2 の列は 0 になった。
 
 ## Web 版のみのテスト（C# にないので移植済みに数えない）
 
-`decimal.test.ts` 13、`date-only.test.ts` 4、`formatting/decimal-input-parsing.test.ts` 4、`formatting/item-spec-display.test.ts`（`ItemSpecDisplay`）3、`formatting/list-order.test.ts` 2、`services/invoice-registration.test.ts` 3、`services/seal-image-rules.test.ts` 4、`services/money-rounding.test.ts`（Web 版のみ）4、`services/document-amount-service.test.ts`（Web 版のみ）1、`services/document-totals-display.test.ts` 1、`entities/settlement-transfer-due-date.test.ts` 1、`strings.test.ts` 5。合計 45。
+上の表の「Web 版のみ」列は C# のクラスに結びつくもの（39）。C# のクラスに対応しないもの: `decimal.test.ts` 15（Decimal 13・formatN0／formatN1 2）、`date-only.test.ts` 4、`formatting/item-spec-display.test.ts`（`ItemSpecDisplay`）3、`formatting/list-order.test.ts` 2、`services/invoice-registration.test.ts` 3、`services/seal-image-rules.test.ts` 4、`services/purchase-document-rules.test.ts` 3、`services/settlement-document-lookup.test.ts` 1、`store/in-memory-app-data-store.test.ts` 8、`strings.test.ts` 5。合計 48。Web 版のみは全体で 87。
 
-## 計画 2 への申し送り
+`src/domain` の実測: 359 件が PASS（移植済み 272＋Web 版のみ 87）＋`it.todo` 2。`pnpm test:unit` は app 配下の 6 件を足して 365 件、`pnpm test` は server の結合 1 件も足して 366 件 PASS。
+
+## server・印刷の段階への申し送り
+
+> ADR 007（DB を正にする）で、store の作りに由来する項目は不要になった。印刷・期待値の引き継ぎに関わる項目は残る。
+
+### server の段階
+
+- 採番は `allocateSequence`（scope `P`/`H`/`S`/`INV`/`PAY`、period `yyyyMM`）で受け渡す。省略するとメモリ版（読み込んだ行の最大 + 1）になる。
+- `fkLinkedDocumentIds` は、server が DB の FK で紐づく伝票の ID（操作の前の生の値）を渡し、この操作での変更（外した・消した伝票、単位を指すように保存した伝票）は store が重ねる。省略すると空（メモリ版）になる。
+- 集計は `aggregates`（`inventoryBalances`・`partnerActivitySummaries`）で渡す。受けていないのに `getInventoryBalances` を呼ぶと例外になる。
+- 保存済みの行は先に読み込んでから直す。`all` 以外の範囲の表（伝票・清算単位）で、読み込んでいない行をリビジョン 2 以上で保存すると例外になる（新規は C# の既定のリビジョン 1）。リビジョン 1 の既存行と、リビジョンを持たない清算入出金は見分けられないので、読み込みを守る。
+- 清算の再計算は `settlements`・`allocations`・`refundAllocations`・`offsetGenerations` を `all` の範囲で読み込んでいる前提（全件を引くので読み込みの重さに注意）。
+- `changes()` の `removed` を書き戻し、清算は DB 側で void にする（domain は行を消すだけ）。`removed` には保存していない ID（この操作で新規に Upsert してから消したもの）も入るので、void の処理は DB に行が無くても失敗しないようにする。
+- 再計算だけで変わった清算単位は `changes()` に載らない。書き戻すかは [F-013](../../findings.md)。
+- 集計の組み立てで `taxCategoryId` を生の文字列でキーにしている。C# の `Guid` 比較は大文字小文字を区別しないが、DB の uuid は小文字なのでそろう。
+- `Date` はミリ秒精度（timestamptz はマイクロ秒、C# は 100 ナノ秒）。`createdAt` を並び順に使う箇所で同じミリ秒だと ID 順になる。
+- `store.today` は JST の日付。`DateOnly` → `Date` の変換は JST の 0 時（`src/domain/date-only.ts` の `toJstMidnight`）。`createdAt` は UTC の瞬間なので、表示するときに JST へ直す。
+- `Presence`・`GetDashboard`・`GetNotifications`・`QueryDocumentDailyTotals` は domain に移さない（ADR 003）。`Receipt_over_target_is_absorbed_on_save` の `GetNotifications` の検証は未移植なので、server の結合テストで補う。
+
+### 印刷の段階
+
+- `SettlementPrintAssemblerTests` の 8 件は、印刷層（`SettlementPrintText`・`Html`）の検証を省いた。該当箇所に `// 印刷段階:` と書いてある。印刷の段階で足す。
+- `SettlementPrintTaxDisplayTests` 10 件のうち `Resolve_mode_*`・`Header_and_base_amount_follow_mode` の 4 件は HTML を使わない。先に移してもよい。
+- `SettlementTransferDueDate` の HTML 2 件は `it.todo`。
+
+### 計画 1 から続くもの
 
 - `createPartner` の `createdAt` は `UtcNow` の既定値を持たない。呼ぶ側が渡す。
-- `normalizeTransferDueDate(unit, today)`: 今日の日付を引数で受ける（C# の `DateTime.Today` の代わり）。
-- `resolveTaxRatePercent` には直接のテストがない。`SettlementTaxService`・`SettlementPrintAssembler` のテストで確かめる。
-- `DocumentAmountService.applyPurchase` は未移植（計画 2）。
+- `normalizeTransferDueDate(unit, today)` は今日の日付を引数で受ける（C# の `DateTime.Today` の代わり）。
 - `tryParseDecimalInput` は `"12.-"`・`"5 -"` を拒むが、.NET は受ける。差は保留（要判断）。
-- `NotificationCenterService` の数量 N0 は Decimal 用の N0 書式が要る（未実装）。
 - C# の `int` の `/` は切り捨て（0 方向）。TS では `Math.trunc` を使う。
-- `DateTime` → `Date` はミリ秒精度（timestamptz はマイクロ秒）。比較に使うなら server で注意。
 - Decimal を集計キー・重複除去に使うときは `toKey()`（10 と 10.00 を同じキーにする）。
+
+### 決めが要るもの（`docs/findings.md`）
+
+- 入出金の内訳の改行コードは `\r\n`（WinUI 版と同じ）のまま。画面での出し方で決める: [F-015](../../findings.md)。
+- C# の署名に合わせた使わない引数が lint 警告になる（10 件）: [F-014](../../findings.md)。
+
+### 保留（軽微）
+
+- `isNullOrWhiteSpace` は型ガード（`s is null | undefined | ""`）で、`"  "` では真の枝が正しくない。呼ぶ側は偽の枝しか使っていない。
+- `read-models` の算出関数（Delta・UsageMeter の閾値）にテストがない。
+- `SettlementDocumentLookup` の入金側（Receivable）の経路にテストがない。`inventoryContribution` の `_category` は C# に合わせた未使用引数。
+- 割合の計算は double（C# は decimal）で、最後の 1 ビットが違い得る。
+

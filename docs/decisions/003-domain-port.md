@@ -1,6 +1,6 @@
 # 003 domain の移植（数の表し方・store の置き方）
 
-- 状態: 採用（2026-12。設計書 `docs/superpowers/specs/2026-12-04-domain-port-design.md` の承認による）
+- 状態: 採用（2026-12。設計書 `docs/superpowers/specs/2026-12-04-domain-port-design.md` の承認による）。規約 D3（C# と 1 対 1）と store の置き方（案 W）は ADR 007 で置き換え
 
 ## 背景
 
@@ -46,3 +46,5 @@ WinUI 版 `FarmFlow.Domain` の業務ロジックを `src/domain/` に移す。�
 - `tsconfig.json` の `target` を `ES2020` にした（`bigint` リテラルのため）
 - 規約 `docs/conventions/domain.md` の D1 を書き換えた。D5 のお手本は `src/domain/services/money-rounding.ts`（十進値の型は `src/domain/decimal.ts`）
 - store に頼る処理の画面ごとの読み込み範囲は server で決める。採番の受け渡しは請求／支払の段階で決める
+- store の決めごと（メモリ版と EF 版の違いと、どちらを写したか）は計画 2 の表にまとめた: [`docs/superpowers/plans/2026-12-04-domain-port-2-store.md`](../superpowers/plans/2026-12-04-domain-port-2-store.md)「store の決めごと」
+- Presence・`GetDashboard`・`GetNotifications`・`QueryDocumentDailyTotals` は domain に移さない（server が DB から組み立てる）。domain に移したのは、それらが使う計算（`DashboardCashService`・`NotificationCenterService`・`PartnerActivityService` など）

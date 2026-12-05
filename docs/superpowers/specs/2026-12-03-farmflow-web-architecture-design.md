@@ -76,18 +76,12 @@ flowchart LR
   WinUI[WinUI 版<br/>併用 1 か月] -->|EF Core| PG
 ```
 
-### 5.2 レイヤ（WinUI 版 ADR-0003 の考え方を踏襲）
+### 5.2 フォルダと依存
 
-| 層 | 置き場（例） | 責務 | 依存してよいもの |
-|---|---|---|---|
-| domain | `src/domain/` | 金額・税・端数・単価解決・在庫式・清算・通知条件・採番規則・帳票 DTO 組み立て。**純粋関数のみ、I/O なし** | なし |
-| server（ユースケース＋データアクセス） | `src/server/` | 伝票保存などのユースケース（トランザクション、リビジョン規則、MATVIEW Refresh、採番消費）。Drizzle クエリ | domain, db |
-| db | `src/db/` | Drizzle スキーマ（既存 DB から生成）・接続 | なし |
-| app（画面） | `src/app/` | App Router のページ・Server Actions（入力検証→ユースケース呼び出しのみ）・UI 部品 | server, domain（表示用の整形のみ） |
+機能で縦に切る（純粋な芯＋I/O の殻）。フォルダと依存の決まりは [ADR 008](../../decisions/008-feature-first-structure.md) と [サーバー土台の設計書](2026-12-05-server-foundation-design.md) §5.1 が正（WinUI 版 ADR-0003 の層分けは踏襲しない。ADR 006）。
 
-- 画面から Drizzle を直接呼ばない。書き込みは必ず server のユースケースを通す
-- 業務ロジックは domain に寄せ、WinUI 版 `FarmFlow.Domain` と 1 対 1 で対応が追えるファイル分けにする
-- 入力検証はサーバー境界（Server Action）で必ず行う（スキーマ検証ライブラリは builder の判断）
+- 画面から Drizzle を直接呼ばない。書き込みは必ず機能の server のユースケースを通す
+- 入力検証はサーバー境界（Server Action）で必ず行う
 
 ### 5.3 DB アクセス
 

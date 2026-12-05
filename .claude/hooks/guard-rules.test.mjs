@@ -1,5 +1,5 @@
 // 責務: guard-rules の代表例。止めるもの・通すものを、設定ありと設定なし（既定値）で確かめる
-// nextgen: guard-rules.test@0.1.0 sha=2966b44deb6e
+// nextgen: guard-rules.test@0.1.3 sha=a0ba5d48d77e
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkCommand } from "./guard-rules.mjs";
@@ -112,4 +112,75 @@ test("commitPattern が不正な正規表現ならコミットを止め、続く
   assert.equal(r.ok, false);
   assert.match(r.reason, /commitPattern/);
   assert.equal(checkCommand("git status && git push --force origin main", { branch: "develop", guard }).ok, false);
+});
+
+// 別のリポジトリへ cd・git -C したら、そのリポジトリの設定で判定する（ctx.at が dir → { branch, guard } を返す）
+const OUTSIDE = { commitPattern: null, commitBranches: null, protectedBranches: [], removable: ["node_modules"] };
+const elsewhere = (seen = []) => ({
+  branch: "develop",
+  guard: STRICT,
+  cwd: "C:\\work\\app",
+  at: (dir) => {
+    seen.push(dir);
+    return { branch: "main", guard: OUTSIDE };
+  },
+});
+
+test("cd した先のリポジトリの設定でコミットと push を判定する", () => {
+  assert.deepEqual(checkCommand('cd C:/work/other && git commit -m "feat: x"', elsewhere()), { ok: true });
+  assert.deepEqual(checkCommand("cd C:/work/other && git push -u origin main", elsewhere()), { ok: true });
+});
+
+test("cd しなければ自分のプロジェクトの設定で判定する", () => {
+  assert.equal(checkCommand('git commit -m "feat: x"', elsewhere()).ok, false);
+});
+
+test("git -C の先のリポジトリの設定で判定する", () => {
+  assert.deepEqual(checkCommand("git -C ../other push origin main", elsewhere()), { ok: true });
+});
+
+test("別のリポジトリでも危険なコマンドは止める", () => {
+  assert.equal(checkCommand("cd C:/work/other && git reset --hard", elsewhere()).ok, false);
+  assert.equal(checkCommand("cd C:/work/other && git push --force", elsewhere()).ok, false);
+});
+
+test("cd の先は今のフォルダから解決し、bash の /c/ 形式も読む", () => {
+  const seen = [];
+  checkCommand("cd ../other && git status", elsewhere(seen));
+  checkCommand("cd /c/work/x && git status", elsewhere(seen));
+  checkCommand('Set-Location -Path "C:\\work\\y"; git status', elsewhere(seen));
+  assert.deepEqual(seen, ["C:\\work\\other", "C:\\work\\x", "C:\\work\\y"]);
+});
+
+test("別のリポジトリの設定で、消してよいフォルダは広がらない", () => {
+  const loose = { ...elsewhere(), at: () => ({ branch: "x", guard: { ...OUTSIDE, removable: ["src"] } }) };
+  assert.equal(checkCommand("cd C:/work/other && rm -rf ../app/src", loose).ok, false);
+});
+
+test("popd・サブシェルの後は自分のプロジェクトの設定に戻す", () => {
+  assert.equal(checkCommand("pushd C:/work/other && popd && git push origin main", elsewhere()).ok, false);
+  assert.equal(checkCommand("Push-Location C:/work/other; Pop-Location; git push origin main", elsewhere()).ok, false);
+  assert.equal(checkCommand("(cd C:/work/other) && git push origin main", elsewhere()).ok, false);
+});
+
+test("--git-dir・--work-tree・GIT_DIR があれば自分のプロジェクトの設定で判定する", () => {
+  assert.equal(checkCommand("cd C:/work/other && git --git-dir=C:/work/app/.git push origin main", elsewhere()).ok, false);
+  assert.equal(checkCommand("cd C:/work/other && GIT_DIR=C:/work/app/.git git push origin main", elsewhere()).ok, false);
+  assert.equal(checkCommand("cd C:/work/other && git --work-tree C:/work/app push origin main", elsewhere()).ok, false);
+});
+
+test("GIT_DIR・GIT_WORK_TREE・core.worktree がコマンドのどこかにあれば自分のプロジェクトの設定で判定する", () => {
+  assert.equal(checkCommand("cd C:/work/other && export GIT_DIR=C:/work/app/.git && git push origin main", elsewhere()).ok, false);
+  assert.equal(checkCommand('cd C:/work/other; $env:GIT_WORK_TREE="C:/work/app"; git push origin main', elsewhere()).ok, false);
+  assert.equal(checkCommand("cd C:/work/other && git -c core.worktree=C:/work/app push origin main", elsewhere()).ok, false);
+});
+
+test("git -C が複数あれば順に解決する", () => {
+  const seen = [];
+  checkCommand("git -C C:/work -C other status", elsewhere(seen));
+  assert.deepEqual(seen, ["C:\\work\\other"]);
+});
+
+test("解決できない cd（変数など）は自分のプロジェクトの設定のまま", () => {
+  assert.equal(checkCommand('cd $REPO && git commit -m "feat: x"', elsewhere()).ok, false);
 });

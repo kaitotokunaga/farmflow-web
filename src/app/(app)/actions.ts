@@ -3,8 +3,8 @@
 
 import { redirect } from "next/navigation";
 
-import { requireUser } from "@/app/_auth/require-user";
-import { createSupabaseServerClient } from "@/app/_auth/supabase-server";
+import { requireUser } from "@/platform/auth/require-user";
+import { createSupabaseServerClient } from "@/platform/auth/supabase-server";
 
 export async function signOut(): Promise<void> {
   await requireUser();

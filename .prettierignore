@@ -1,4 +1,4 @@
-# nextgen のひな形（手で直さない・整形しない）
+# harness のひな形（手で直さない・整形しない）
 .claude/hooks/
 scripts/verify.mjs
 # 生成物・文書
@@ -9,5 +9,5 @@ pnpm-lock.yaml
 .open-next/
 .wrangler/
 cloudflare-env.d.ts
-src/db/schema.ts
-src/db/relations.ts
+src/platform/db/schema.ts
+src/platform/db/relations.ts

@@ -8,7 +8,9 @@ try {
   process.loadEnvFile(".env.local");
 } catch {}
 
-const alias = { "@": fileURLToPath(new URL("./src", import.meta.url)) };
+const src = fileURLToPath(new URL("./src", import.meta.url));
+// server-only は node で import すると例外になるので空モジュールに差し替える
+const alias = { "server-only": `${src}/testing/empty-module.ts`, "@": src };
 
 export default defineConfig({
   test: {

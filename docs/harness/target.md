@@ -1,14 +1,14 @@
 # ハーネスの目標形
 
-最終見直し: 2026-12-03（e0a59b8）
+最終見直し: 2026-12-04（afac797）
 
 ## プロジェクトの特性
 
 - 目的: WinUI 版 FarmFlow（`../FarmFlow`）の Web への作り直し。業務仕様の正は WinUI 版 `docs/`
-- フェーズ: 立ち上げ（設計書 2 本が承認済み、ソース 0 ファイル）
+- フェーズ: 機能開発の入口（データモデル再設計の土台（スキーマ・版・採番）を新しいスキーマに合わせた。技術基盤 P1 済み。server の土台と機能で縦に切る構成（ADR 008）に移した。次は機能ごとの縦の計画。移植した domain は `src/legacy-port/` に置き、機能ごとに作り直して消す。画面 3）
 - アプリ 1 つ。開発者 1 人（依頼者が唯一の決定権者）。画面はマスタ・伝票・帳票などで 10 超の見込み
 - スタック: Next.js 16 + OpenNext on Cloudflare Workers、Supabase（Postgres・Auth・Storage）、Drizzle + Hyperdrive、Tailwind + shadcn/ui
-- 層: domain / server / db / app（設計書 §5.2 で決定済み、WinUI 版 ADR-0003 を踏襲）
+- 層: core / features（rules・server・components）/ platform / app。移行中は legacy-port も（ADR 008）
 - UI あり（Web）。リモートは GitHub。開発機は Windows（Node 26）
 - 同じスタックの先行プロジェクト `../alba-works-site`（pnpm、Windows の手元から OpenNext でデプロイ済み）
 
@@ -17,11 +17,11 @@
 - **P1 文脈は地図**: `AGENTS.md`（約 100 行）＋ `CLAUDE.md` は `@AGENTS.md`。業務仕様は WinUI 版 `docs/` への道案内だけ
 - **P2 完了の定義**: `node scripts/verify.mjs`（format:check → lint → typecheck → Vitest）＋ Stop の門（verify-gate）。今は手順がひな形のテストだけ。足場を作るときに埋める。CI は GitHub Actions で同じ検査（足場と同時）
 - **P3 危険な操作**: guard hook と `.env*`・`.dev.vars*` の deny。開発者 1 人で main で作業するため push 先は保護しない（`protectedBranches: []`）
-- **P4 規約**: 層ごとの短い規約（`docs/conventions/`）とお手本 1 つずつ（最初の実装で指定）。層の境界は ESLint `no-restricted-imports`（メッセージに直し方）で足場と同時に。構造の検査は作らない
+- **P4 規約**: 層ごとの短い規約（`docs/conventions/`）とお手本 1 つずつ（`docs/conventions/README.md` の表）。層の境界は ESLint `no-restricted-imports`（メッセージに直し方）で足場と同時に。構造の検査は作らない
 - **P5 決めていないこと**: `docs/findings.md` と `docs/decisions/`。決定権者は依頼者 1 人
-- **P6 昇格**: 指摘台帳の「出現の記録」。層の実装が始まったら `nextgen:harness-reviewer` を実装の後に回す
+- **P6 昇格**: 指摘台帳の「出現の記録」。層の実装が始まったら `harness:harness-reviewer` を実装の後に回す
 - **P7 自分で確かめる**: domain は TDD（WinUI 版 `FarmFlow.Domain.Tests` 187 件の移植）。server は実 Postgres の結合テストで WinUI 版の保存結果（ゴールデン）と突き合わせ。画面は Playwright（MCP で自分で動かす＋E2E は本番ビルドに対して）
-- **P8 掃除**: `/nextgen:gc` を手で週 1 回目安
+- **P8 掃除**: `/harness:gc` を手で週 1 回目安
 
 ## 今との差
 
@@ -31,7 +31,7 @@
 | P2 | verify は format:check・lint・typecheck・Vitest。CI は unit まで | lint・型・Vitest・E2E と CI | 一部済（結合テストと E2E の CI は F-007） |
 | P2 | Prettier と `format.mjs` あり | 同じ | 済（eslint-config-prettier は F-008） |
 | P3 | guard・deny あり | 同じ | 済 |
-| P4 | 層の境界の lint あり。お手本は app のみ | お手本 1 つずつ＋層の境界の lint | 一部済（db・server は P1 Task 5、domain は次の計画） |
+| P4 | 層の境界の lint あり。お手本は app のみ | お手本 1 つずつ＋層の境界の lint | 新しい構成の境界は lint で守る（サーバー土台の計画 Task 2）。お手本は conventions/README.md |
 | P5 | 台帳・ADR あり | 同じ | 済 |
 | P7 | Vitest の projects と Playwright（preview に向ける）あり | 同じ | 済（E2E の実行は環境変数の用意後） |
 | P8 | 手動 | 手動 | 済 |
@@ -42,9 +42,24 @@
 - **最初のスパイク**: OpenNext 1.20.19 以上で `proxy.ts`（Supabase のトークン更新）が Workers 上で動くか（調査で公式の記述が食い違い）
 - **見直す条件**: 同じ指摘が 2 回出たら規約・lint へ。開発者が 2 人以上になったら `main` の保護と commitPattern を再検討。併用終了（約 1 か月後）でマイグレーションの方針（設計書 §7）
 
+## プラグイン
+
+記録: 2026-12-04（公式マーケットプレイスの一覧 不明）
+
+| 区分 | プラグイン | 版 | 理由 |
+|---|---|---|---|
+| 依存 | superpowers など 6 つ | superpowers 7.0.2 ほか | harness と一緒に入る |
+| 推奨 | cloudflare（`cloudflare@cloudflare`、settings に記載） | 1.0.4 | Workers・wrangler・Hyperdrive |
+| 推奨（ユーザー単位） | typescript-lsp | 1.0.0 | TypeScript の型エラーを編集の直後に捕まえる |
+| 推奨（ユーザー単位） | playwright | 7d7dbbd9bc87 | 画面を自分で動かす（P7）・E2E |
+| 推奨（ユーザー単位） | frontend-design | 1.1.1 | 画面が 10 を超える見込み |
+| 推奨（ユーザー単位） | supabase | 0.1.17 | Auth・Storage。MCP の書き込み（`apply_migration` など）は使わない（共有 DB） |
+| 無効（このプロジェクト） | vercel・canva・figma・design・design-superpowers・data・engineering・github・code-review-anthropics・skill-creator・gsap-skills・lemo-opuscar | — | スタック外・PR を使わない |
+| 無効（このプロジェクト） | anthropic-plugin-directory 版の superpowers・context7・security-guidance・claude-code-setup | — | claude-plugins-official 版と二重 |
+
 ## 判断の理由
 
-- 層を分ける: 設計書で決定済みの層を尊重（decision-guide §1「既存の層がある」）。アプリ 1 つでも業務ロジックの一か所化が目的そのもの（設計書のアンチゴール）
+- 層を分ける: 決定済みの分け方（ADR 008 の機能で縦に切る形）を尊重（decision-guide §1「既存の層がある」）。アプリ 1 つでも業務ロジックの一か所化が目的そのもの（設計書のアンチゴール）
 - モノレポにしない: アプリ 1 つ（decision-guide §2）
 - 構造の検査を作らない: 1 人・ファイル 0（decision-guide §3）。層の境界だけは lint で（同 §3「層の境界がある」）
 - E2E 必須: Web UI（decision-guide §4）。domain は TDD（同 §4「業務ロジックがある」）

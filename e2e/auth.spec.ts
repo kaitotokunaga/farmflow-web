@@ -1,7 +1,7 @@
 // 責務: ログイン・ログアウト・未ログインの追い返し（設計書 §5.4）
 import { expect, test } from "@playwright/test";
 
-import { e2ePassword, logIn, requireE2eUser } from "./log-in";
+import { e2eEmail, e2ePassword, logIn, requireE2eUser } from "./log-in";
 
 test.beforeAll(requireE2eUser);
 
@@ -19,14 +19,16 @@ test("間違ったパスワードで「メールアドレスかパスワード�
 
 test("正しくログインすると / が開き、リロードしてもログインのまま", async ({ page }) => {
   await logIn(page);
-  await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible();
+  await expect(page.getByRole("button", { name: e2eEmail })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("button", { name: "ログアウト" })).toBeVisible();
+  await expect(page.getByRole("button", { name: e2eEmail })).toBeVisible();
 });
 
 test("ログアウトすると /login に戻り、/ を開くと /login に送られる", async ({ page }) => {
   await logIn(page);
-  await page.getByRole("button", { name: "ログアウト" }).click();
+  // ログアウトはサイドバーの下の利用者メニューの中
+  await page.getByRole("button", { name: e2eEmail }).click();
+  await page.getByRole("menuitem", { name: "ログアウト" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/);

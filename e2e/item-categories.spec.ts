@@ -7,7 +7,7 @@ test.beforeAll(requireE2eUser);
 
 test("ログインして設定を開くと区分の表が出る", async ({ page }) => {
   await logIn(page);
-  await page.getByRole("link", { name: "設定" }).click();
+  await page.getByRole("link", { name: "区分" }).click();
 
   await expect(page.getByRole("columnheader", { name: "区分" })).toBeVisible();
   expect(await page.getByRole("row").count()).toBeGreaterThan(1);

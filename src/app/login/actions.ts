@@ -4,7 +4,7 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { createSupabaseServerClient } from "@/app/_auth/supabase-server";
+import { createSupabaseServerClient } from "@/platform/auth/supabase-server";
 
 import { SIGN_IN_FAILED, signInErrorMessage } from "./sign-in-error";
 

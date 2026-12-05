@@ -1,0 +1,376 @@
+// 責務: 集計ビュー（設計 §5）の式が旧 MV と同じ結果を返すかを、最小のデータで確かめる（ロールバックで後片付け）
+import { eq, inArray, sql } from "drizzle-orm";
+import { expect, test } from "vitest";
+
+import { withRollback } from "@/testing/with-rollback";
+
+import type { Db } from "../client";
+import {
+  cashEntryBalances,
+  documentDailyTotals,
+  inventoryBalanceAuxiliaries,
+  inventoryBalances,
+  offsetAmounts,
+  partnerActivitySummaries,
+} from "./views";
+
+// 種まきの行
+const TAX = "12121212-1212-1212-1212-121212121203";
+const UNIT = "11111111-1111-1111-1111-111111111116";
+const SELF = "00000000-0000-0000-0000-000000000001";
+
+// このテストの行
+const PA = "00000000-0000-0000-0000-00000000a001";
+const PB = "00000000-0000-0000-0000-00000000a002";
+const PS = "00000000-0000-0000-0000-00000000a003"; // 利用停止
+const C_SPLIT = "00000000-0000-0000-0000-00000000c001";
+const C_NOSPLIT = "00000000-0000-0000-0000-00000000c002";
+const C_OFF = "00000000-0000-0000-0000-00000000c003";
+const S_SPLIT = "00000000-0000-0000-0000-00000000e001";
+const S_NOSPLIT = "00000000-0000-0000-0000-00000000e002";
+const S_OFF = "00000000-0000-0000-0000-00000000e003";
+const AUX = "00000000-0000-0000-0000-00000000f001";
+
+const run = (db: Db, q: string) => db.execute(sql.raw(q));
+const v = (x: string | null) => (x === null ? "NULL" : `'${x}'`);
+let seq = 0;
+const nextId = () => `00000000-0000-0000-0000-${(++seq).toString(16).padStart(12, "0")}`;
+
+async function masters(db: Db) {
+  await run(
+    db,
+    `insert into partners (id, name, is_supplier, is_customer, is_suspended) values
+      ('${PA}', 'a', true, true, false), ('${PB}', 'b', true, true, false), ('${PS}', 's', true, true, true)`,
+  );
+  const cats: [string, boolean, boolean][] = [
+    [C_SPLIT, true, true],
+    [C_NOSPLIT, true, false],
+    [C_OFF, false, false],
+  ];
+  for (const [id, tracks, split] of cats) {
+    await run(
+      db,
+      `insert into item_categories (id, name, default_tax_category_id, tracks_inventory, split_inventory_by_supplier, allows_auxiliary_quantity)
+       values ('${id}', 'c-${id}', '${TAX}', ${tracks}, ${split}, true)`,
+    );
+  }
+  for (const [spec, cat] of [
+    [S_SPLIT, C_SPLIT],
+    [S_NOSPLIT, C_NOSPLIT],
+    [S_OFF, C_OFF],
+  ]) {
+    await run(
+      db,
+      `insert into items (id, category_id, name, unit_id) values ('${spec}', '${cat}', 'i-${spec}', '${UNIT}')`,
+    );
+    await run(
+      db,
+      `insert into specs (id, item_id, name, is_base, purchase_unit_price, sales_unit_price) values ('${spec}', '${spec}', '__BASE__', true, 0, 0)`,
+    );
+  }
+  await run(
+    db,
+    `insert into auxiliary_quantity_types (id, item_category_id, name, unit_id) values ('${AUX}', '${C_SPLIT}', 'コンテナ', '${UNIT}')`,
+  );
+}
+
+type Line = { spec: string; partner: string | null; qty: string | null; amount?: number; mode?: string; id?: string };
+
+async function purchase(
+  db: Db,
+  o: { kind?: string; partner: string | null; date?: string; unit?: string; voided?: boolean },
+  lines: Line[],
+) {
+  const id = nextId();
+  await run(
+    db,
+    `insert into purchase_documents (id, kind, document_number, purchase_date, partner_id, rounding_method, settlement_unit_id, voided_at)
+     values ('${id}', '${o.kind ?? "purchase"}', 'P-${id}', '${o.date ?? "2026-12-01"}', ${v(o.partner)}, 'floor', ${v(o.unit ?? null)}, ${o.voided ? "now()" : "NULL"})`,
+  );
+  let no = 0;
+  for (const l of lines) {
+    const amount = l.qty === null ? "NULL" : (l.amount ?? 0);
+    await run(
+      db,
+      `insert into purchase_lines (id, document_id, line_no, spec_id, partner_id, inbound_quantity, quantity, unit_price, unit_price_tax_mode, tax_category_id, line_amount)
+       values ('${l.id ?? nextId()}', '${id}', ${++no}, '${l.spec}', '${l.partner}', ${l.qty ?? 1}, ${l.qty ?? "NULL"}, 100, '${l.mode ?? "exclusive"}', '${TAX}', ${amount})`,
+    );
+  }
+  return id;
+}
+
+async function sales(db: Db, o: { customer: string; date?: string; unit?: string; voided?: boolean }, lines: Line[]) {
+  const id = nextId();
+  await run(
+    db,
+    `insert into sales_documents (id, document_number, sales_date, customer_id, rounding_method, settlement_unit_id, voided_at)
+     values ('${id}', 'S-${id}', '${o.date ?? "2026-12-01"}', '${o.customer}', 'floor', ${v(o.unit ?? null)}, ${o.voided ? "now()" : "NULL"})`,
+  );
+  let no = 0;
+  for (const l of lines) {
+    await run(
+      db,
+      `insert into sales_lines (id, document_id, line_no, spec_id, source_partner_id, quantity, unit_price, unit_price_tax_mode, tax_category_id, line_amount)
+       values ('${l.id ?? nextId()}', '${id}', ${++no}, '${l.spec}', ${v(l.partner)}, ${l.qty}, 100, '${l.mode ?? "exclusive"}', '${TAX}', ${l.amount ?? 0})`,
+    );
+  }
+  return id;
+}
+
+async function adjust(db: Db, spec: string, partner: string | null, delta: number) {
+  const id = nextId();
+  await run(
+    db,
+    `insert into inventory_adjustments (id, spec_id, partner_id, reason, quantity_before, quantity_after, quantity_delta, occurred_at)
+     values ('${id}', '${spec}', ${v(partner)}, 'stocktake', 0, ${delta}, ${delta}, now())`,
+  );
+  return id;
+}
+
+async function unit(db: Db, side: "receivable" | "payable", partner: string, target: number, allocated = 0) {
+  const id = nextId();
+  await run(
+    db,
+    `insert into settlement_units (id, side, unit_number, partner_id, name, issue_date, transfer_due_date, target_amount, allocated_total)
+     values ('${id}', '${side}', 'U-${id}', '${partner}', 'n', '2026-12-01', ${side === "receivable" ? "'2026-12-31'" : "NULL"}, ${target}, ${allocated})`,
+  );
+  return id;
+}
+
+async function cash(db: Db, side: string, partner: string, amount: number, cancelled = false) {
+  const id = nextId();
+  await run(
+    db,
+    `insert into cash_entries (id, side, partner_id, entry_date, amount, cancelled) values ('${id}', '${side}', '${partner}', '2026-12-01', ${amount}, ${cancelled})`,
+  );
+  return id;
+}
+
+const allocate = (db: Db, side: string, entry: string, unitId: string, amount: number) =>
+  run(
+    db,
+    `insert into cash_allocations (side, cash_entry_id, settlement_unit_id, amount, allocation_date) values ('${side}', '${entry}', '${unitId}', ${amount}, '2026-12-01')`,
+  );
+const refund = (db: Db, side: string, source: string, refundEntry: string, amount: number) =>
+  run(
+    db,
+    `insert into cash_refund_allocations (side, source_entry_id, refund_entry_id, amount) values ('${side}', '${source}', '${refundEntry}', ${amount})`,
+  );
+
+const byKey = <T extends { specId: string; partnerId: string | null }>(rows: T[]) =>
+  Object.fromEntries(rows.map((r) => [`${r.specId}/${r.partnerId}`, r]));
+
+test("inventory_balances: 仕入先で分けない区分は NULL の 1 行、分ける区分は仕入先ごと。取消と在庫管理 OFF は数えない", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    await purchase(db, { partner: PA }, [
+      { spec: S_NOSPLIT, partner: PA, qty: "10" },
+      { spec: S_NOSPLIT, partner: PB, qty: "5" },
+      { spec: S_SPLIT, partner: PA, qty: "7" },
+      { spec: S_SPLIT, partner: PB, qty: "3" },
+      { spec: S_OFF, partner: PA, qty: "4" },
+    ]);
+    await purchase(db, { kind: "harvest", partner: SELF }, [
+      { spec: S_SPLIT, partner: SELF, qty: "2" },
+      { spec: S_NOSPLIT, partner: SELF, qty: "1" },
+    ]);
+    await purchase(db, { partner: PA, voided: true }, [{ spec: S_NOSPLIT, partner: PA, qty: "100" }]);
+    await sales(db, { customer: PB }, [
+      { spec: S_SPLIT, partner: PA, qty: "1" },
+      { spec: S_NOSPLIT, partner: PA, qty: "2" },
+    ]);
+    await sales(db, { customer: PB, voided: true }, [{ spec: S_NOSPLIT, partner: PA, qty: "50" }]);
+    await adjust(db, S_SPLIT, PB, 1);
+    await adjust(db, S_NOSPLIT, null, -1);
+
+    const rows = await db
+      .select()
+      .from(inventoryBalances)
+      .where(inArray(inventoryBalances.specId, [S_SPLIT, S_NOSPLIT, S_OFF]));
+    const got = Object.fromEntries(Object.entries(byKey(rows)).map(([k, r]) => [k, Number(r.quantity)]));
+    expect(got).toEqual({
+      [`${S_NOSPLIT}/null`]: 13,
+      [`${S_SPLIT}/${PA}`]: 6,
+      [`${S_SPLIT}/${PB}`]: 4,
+      [`${S_SPLIT}/${SELF}`]: 2,
+    });
+  });
+});
+
+test("inventory_balance_auxiliaries: 残が 0 の行は出さない", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const [L1, L2, L3] = [nextId(), nextId(), nextId()];
+    await purchase(db, { partner: PA }, [
+      { spec: S_SPLIT, partner: PA, qty: "5", id: L1 },
+      { spec: S_SPLIT, partner: PB, qty: "5", id: L2 },
+    ]);
+    await sales(db, { customer: PB }, [{ spec: S_SPLIT, partner: PB, qty: "1", id: L3 }]);
+    const aux = (table: string, line: string, q: number) =>
+      run(
+        db,
+        `insert into ${table} (line_id, auxiliary_quantity_type_id, name, unit_name, quantity) values ('${line}', '${AUX}', 'コンテナ', '個', ${q})`,
+      );
+    await aux("purchase_line_auxiliaries", L1, 2);
+    await aux("purchase_line_auxiliaries", L2, 3);
+    await aux("sales_line_auxiliaries", L3, 3); // PB は 3 − 3 = 0
+    const adj = await adjust(db, S_SPLIT, PA, 1);
+    await run(
+      db,
+      `insert into inventory_adjustment_auxiliaries (adjustment_id, auxiliary_quantity_type_id, name, unit_name, before, after, delta) values ('${adj}', '${AUX}', 'コンテナ', '個', 0, 1, 1)`,
+    );
+
+    const rows = await db
+      .select()
+      .from(inventoryBalanceAuxiliaries)
+      .where(eq(inventoryBalanceAuxiliaries.specId, S_SPLIT));
+    expect(rows.map((r) => ({ ...r, quantity: Number(r.quantity) }))).toEqual([
+      { specId: S_SPLIT, partnerId: PA, auxiliaryQuantityTypeId: AUX, name: "コンテナ", unitName: "個", quantity: 3 },
+    ]);
+  });
+});
+
+test("offset_amounts: 今の額は世代番号のいちばん大きい行", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const r = await unit(db, "receivable", PA, 0);
+    const p = await unit(db, "payable", PA, 0);
+    const o = nextId();
+    await run(
+      db,
+      `insert into offsets (id, partner_id, receivable_unit_id, payable_unit_id, offset_date) values ('${o}', '${PA}', '${r}', '${p}', '2026-12-01')`,
+    );
+    await run(
+      db,
+      `insert into offset_generations (offset_id, generation, amount) values ('${o}', 1, 500), ('${o}', 3, 300), ('${o}', 2, 700)`,
+    );
+    expect(await db.select().from(offsetAmounts).where(eq(offsetAmounts.offsetId, o))).toEqual([
+      { offsetId: o, generation: 3, amount: 300 },
+    ]);
+  });
+});
+
+test("未充当: 返金を返金充当でリンクすれば TX ごと、リンクしない返金があれば「符号付き合計 − 請求充当」", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    // PA: 入金 10000、請求充当 6000、返金 −1000 を返金充当でリンク → 3000
+    const ua = await unit(db, "receivable", PA, 10000);
+    const e1 = await cash(db, "receivable", PA, 10000);
+    const e2 = await cash(db, "receivable", PA, -1000);
+    await allocate(db, "receivable", e1, ua, 6000);
+    await refund(db, "receivable", e1, e2, 1000);
+    await cash(db, "receivable", PA, 999, true); // 取消は数えない
+    // PB: 同じ額で返金をリンクしない → 9000 − 6000 = 3000（TX ごとの和なら 4000）
+    const ub = await unit(db, "receivable", PB, 10000);
+    const e3 = await cash(db, "receivable", PB, 10000);
+    await cash(db, "receivable", PB, -1000);
+    await allocate(db, "receivable", e3, ub, 6000);
+
+    const [b1] = await db.select().from(cashEntryBalances).where(eq(cashEntryBalances.cashEntryId, e1));
+    expect(b1).toMatchObject({ allocatedAmount: 6000, refundSourceAmount: 1000, unallocatedAmount: 3000 });
+    const [b2] = await db.select().from(cashEntryBalances).where(eq(cashEntryBalances.cashEntryId, e2));
+    expect(b2).toMatchObject({ refundTargetAmount: 1000, unlinkedRefundAmount: 0 });
+
+    const sums = await db
+      .select({ partnerId: partnerActivitySummaries.partnerId, deposit: partnerActivitySummaries.depositBalance })
+      .from(partnerActivitySummaries)
+      .where(inArray(partnerActivitySummaries.partnerId, [PA, PB]))
+      .orderBy(partnerActivitySummaries.partnerName);
+    expect(sums).toEqual([
+      { partnerId: PA, deposit: 3000 },
+      { partnerId: PB, deposit: 3000 },
+    ]);
+  });
+});
+
+test("partner_activity_summaries: 支払総額から未確定の支払を除く。仕入の件数と未算入はヘッダの仕入先がある仕入だけ。自社と利用停止は出ない", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const up1 = await unit(db, "payable", PA, 5000);
+    await unit(db, "payable", PA, 2000);
+    await unit(db, "receivable", PA, 8000, 6000);
+    await purchase(db, { partner: PA, unit: up1 }, [{ spec: S_NOSPLIT, partner: PA, qty: null }]); // 未確定
+    await purchase(db, { partner: PA }, [
+      { spec: S_NOSPLIT, partner: PA, qty: "1", amount: 1000 },
+      { spec: S_NOSPLIT, partner: PA, qty: "1", amount: 500, mode: "inclusive" },
+    ]);
+    await purchase(db, { partner: null }, [{ spec: S_NOSPLIT, partner: PA, qty: "1", amount: 70 }]);
+    await purchase(db, { kind: "harvest", partner: PA }, [{ spec: S_NOSPLIT, partner: PA, qty: "1", amount: 80 }]);
+    await purchase(db, { partner: PA, voided: true }, [{ spec: S_NOSPLIT, partner: PA, qty: "1", amount: 90 }]);
+    await sales(db, { customer: PA }, [{ spec: S_NOSPLIT, partner: null, qty: "1", amount: 300 }]);
+    await sales(db, { customer: SELF }, [{ spec: S_NOSPLIT, partner: null, qty: "1", amount: 300 }]);
+    await sales(db, { customer: PS }, [{ spec: S_NOSPLIT, partner: null, qty: "1", amount: 300 }]);
+
+    const rows = await db
+      .select()
+      .from(partnerActivitySummaries)
+      .where(inArray(partnerActivitySummaries.partnerId, [PA, SELF, PS]));
+    expect(rows).toEqual([
+      {
+        partnerId: PA,
+        partnerName: "a",
+        isSupplier: true,
+        isCustomer: true,
+        receivableOpen: 2000,
+        payableOpen: 7000,
+        unassignedReceivableTaxExcluded: 300,
+        unassignedReceivableTaxIncluded: 0,
+        unassignedPayableTaxExcluded: 1000,
+        unassignedPayableTaxIncluded: 500,
+        depositBalance: 0,
+        prepaidBalance: 0,
+        purchaseCount: 2,
+        payableTargetTotal: 2000,
+        salesCount: 1,
+        receivableTargetTotal: 8000,
+      },
+    ]);
+  });
+});
+
+test("document_daily_totals: 外税と内税を別の列に出す。収穫は仕入に入れ、取消は数えない", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const date = "1999-01-02";
+    await purchase(db, { partner: PA, date }, [
+      { spec: S_NOSPLIT, partner: PA, qty: "1", amount: 1000 },
+      { spec: S_NOSPLIT, partner: PA, qty: "1", amount: 500, mode: "inclusive" },
+      { spec: S_NOSPLIT, partner: PA, qty: null }, // 未確定
+    ]);
+    await purchase(db, { kind: "harvest", partner: SELF, date }, [
+      { spec: S_NOSPLIT, partner: SELF, qty: "1", amount: 200 },
+    ]);
+    await purchase(db, { partner: PA, date }, []); // 明細の無い伝票も 1 件
+    await purchase(db, { partner: PA, date, voided: true }, [{ spec: S_NOSPLIT, partner: PA, qty: "1", amount: 9 }]);
+    await sales(db, { customer: PB, date }, [{ spec: S_NOSPLIT, partner: null, qty: "1", amount: 300 }]);
+
+    const rows = await db
+      .select()
+      .from(documentDailyTotals)
+      .where(eq(documentDailyTotals.bizDate, date))
+      .orderBy(documentDailyTotals.stream);
+    expect(rows).toEqual([
+      { bizDate: date, stream: "purchase", docCount: 3, amountTaxExcluded: 1200, amountTaxIncluded: 500 },
+      { bizDate: date, stream: "sales", docCount: 1, amountTaxExcluded: 300, amountTaxIncluded: 0 },
+    ]);
+  });
+});
+
+test("ビューは呼び出した人の権限で読む（anon と authenticated は表の権限が無いので読めない）", async () => {
+  await withRollback(async (db) => {
+    const rows = await db.execute<{ relname: string; invoker: boolean; anon: boolean }>(sql`
+      select c.relname, coalesce('security_invoker=true' = any(c.reloptions), false) as invoker,
+             has_table_privilege('anon', c.oid, 'select') or has_table_privilege('authenticated', c.oid, 'select') as anon
+      from pg_class c join pg_namespace n on n.oid = c.relnamespace
+      where n.nspname = 'public' and c.relkind = 'v' order by c.relname`);
+    expect(rows.map((r) => r.relname)).toEqual([
+      "cash_entry_balances",
+      "document_daily_totals",
+      "inventory_balance_auxiliaries",
+      "inventory_balances",
+      "offset_amounts",
+      "partner_activity_summaries",
+    ]);
+    expect(rows.every((r) => r.invoker && !r.anon)).toBe(true);
+  });
+});

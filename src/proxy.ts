@@ -2,8 +2,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { decideAuthRedirect } from "@/app/_auth/auth-redirect";
-import { supabaseEnv } from "@/app/_auth/supabase-env";
+import { decideAuthRedirect } from "@/platform/auth/auth-redirect";
+import { supabaseEnv } from "@/platform/auth/supabase-env";
 
 export async function proxy(request: NextRequest) {
   const { url, publishableKey } = supabaseEnv();

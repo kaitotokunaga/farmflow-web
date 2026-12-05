@@ -10,6 +10,10 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.mjs\""
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/data-guard.mjs\""
           }
         ]
       }
@@ -36,15 +40,37 @@
       }
     ]
   },
+  "enabledPlugins": {
+    "harness@nextgen-plugins": true,
+    "cloudflare@cloudflare": true,
+    "canva@anthropic-plugin-directory": false,
+    "code-review-anthropics@anthropic-plugin-directory": false,
+    "data@anthropic-plugin-directory": false,
+    "design@anthropic-plugin-directory": false,
+    "design-superpowers@anthropic-plugin-directory": false,
+    "engineering@anthropic-plugin-directory": false,
+    "figma@anthropic-plugin-directory": false,
+    "github@anthropic-plugin-directory": false,
+    "skill-creator@anthropic-plugin-directory": false,
+    "vercel@anthropic-plugin-directory": false,
+    "claude-code-setup@anthropic-plugin-directory": false,
+    "context7@anthropic-plugin-directory": false,
+    "security-guidance@anthropic-plugin-directory": false,
+    "superpowers@anthropic-plugin-directory": false,
+    "gsap-skills@gsap-skills": false
+  },
   "extraKnownMarketplaces": {
-    "nextgen": {
+    "nextgen-plugins": {
       "source": {
         "source": "github",
-        "repo": "TokunagaKaito/plugins"
+        "repo": "HyperSoft-SalondeNet/nextgen-plugins"
+      }
+    },
+    "cloudflare": {
+      "source": {
+        "source": "github",
+        "repo": "cloudflare/skills"
       }
     }
-  },
-  "enabledPlugins": {
-    "nextgen@nextgen": true
   }
 }

@@ -1,0 +1,134 @@
+// 責務: 販売の伝票 4 表（設計 §4.3）。仕入と同じ形
+import { sql } from "drizzle-orm";
+import {
+  check,
+  date,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+import { roundingMethod, shippingStatus, unitPriceTaxMode, versionChange } from "./enums";
+import { auxiliaryQuantityTypes, partners, specs, surchargeTypes, taxCategories, unitPriceExceptions } from "./masters";
+import { settlementUnits } from "./settlements";
+import { auditColumns, fk } from "./system";
+
+const id = () => uuid("id").primaryKey().defaultRandom();
+const qty = (name: string) => numeric(name, { precision: 18, scale: 4 });
+
+export const salesDocuments = pgTable(
+  "sales_documents",
+  {
+    id: id(),
+    documentNumber: text("document_number").notNull(),
+    salesDate: date("sales_date").notNull(),
+    customerId: uuid("customer_id").notNull(),
+    roundingMethod: roundingMethod("rounding_method").notNull(),
+    shippingStatus: shippingStatus("shipping_status").notNull().default("pending"),
+    memo: text("memo"),
+    internalMemo: text("internal_memo"),
+    settlementUnitId: uuid("settlement_unit_id"),
+    voidedAt: timestamp("voided_at", { withTimezone: true }),
+    version: integer("version").notNull().default(1),
+    ...auditColumns(),
+  },
+  (t) => [
+    fk("sales_documents", t.customerId, partners.id),
+    fk("sales_documents", t.settlementUnitId, settlementUnits.id),
+    unique("sales_documents_document_number_key").on(t.documentNumber),
+    index("sales_documents_sales_date_idx")
+      .on(t.salesDate)
+      .where(sql`${t.voidedAt} IS NULL`),
+    index("sales_documents_customer_id_sales_date_idx").on(t.customerId, t.salesDate),
+    index("sales_documents_settlement_unit_id_idx").on(t.settlementUnitId),
+    index("sales_documents_unshipped_idx")
+      .on(t.salesDate)
+      .where(sql`${t.shippingStatus} = 'pending' AND ${t.voidedAt} IS NULL`),
+    index("sales_documents_unsettled_idx")
+      .on(t.customerId)
+      .where(sql`${t.settlementUnitId} IS NULL AND ${t.voidedAt} IS NULL`),
+  ],
+);
+
+export const salesLines = pgTable(
+  "sales_lines",
+  {
+    id: id(),
+    documentId: uuid("document_id").notNull(),
+    lineNo: integer("line_no").notNull(),
+    specId: uuid("spec_id").notNull(),
+    sourcePartnerId: uuid("source_partner_id"),
+    quantity: qty("quantity").notNull(),
+    unitPrice: qty("unit_price").notNull(),
+    unitPriceTaxMode: unitPriceTaxMode("unit_price_tax_mode").notNull(),
+    appliedUnitPriceId: uuid("applied_unit_price_id"),
+    taxCategoryId: uuid("tax_category_id").notNull(),
+    surchargeTypeId: uuid("surcharge_type_id"),
+    surchargeName: text("surcharge_name"),
+    surchargeUnitPrice: integer("surcharge_unit_price"),
+    lineAmount: integer("line_amount").notNull(),
+    memo: text("memo"),
+    internalMemo: text("internal_memo"),
+  },
+  (t) => [
+    fk("sales_lines", t.documentId, salesDocuments.id, "cascade"),
+    fk("sales_lines", t.specId, specs.id),
+    fk("sales_lines", t.sourcePartnerId, partners.id),
+    fk("sales_lines", t.appliedUnitPriceId, unitPriceExceptions.id),
+    fk("sales_lines", t.taxCategoryId, taxCategories.id),
+    fk("sales_lines", t.surchargeTypeId, surchargeTypes.id),
+    unique("sales_lines_document_id_line_no_key").on(t.documentId, t.lineNo),
+    index("sales_lines_spec_id_source_partner_id_idx").on(t.specId, t.sourcePartnerId),
+    index("sales_lines_source_partner_id_idx").on(t.sourcePartnerId),
+    index("sales_lines_applied_unit_price_id_idx").on(t.appliedUnitPriceId),
+    index("sales_lines_tax_category_id_idx").on(t.taxCategoryId),
+    index("sales_lines_surcharge_type_id_idx").on(t.surchargeTypeId),
+    check("sales_lines_quantity_check", sql`${t.quantity} <> 0`),
+    // 加算の 3 列は全部 NULL か、全部そろっている
+    check(
+      "sales_lines_surcharge_check",
+      sql`(${t.surchargeTypeId} IS NULL) = (${t.surchargeName} IS NULL) AND (${t.surchargeTypeId} IS NULL) = (${t.surchargeUnitPrice} IS NULL)`,
+    ),
+  ],
+);
+
+export const salesLineAuxiliaries = pgTable(
+  "sales_line_auxiliaries",
+  {
+    id: id(),
+    lineId: uuid("line_id").notNull(),
+    auxiliaryQuantityTypeId: uuid("auxiliary_quantity_type_id").notNull(),
+    name: text("name").notNull(),
+    unitName: text("unit_name").notNull(),
+    quantity: qty("quantity").notNull(),
+  },
+  (t) => [
+    fk("sales_line_auxiliaries", t.lineId, salesLines.id, "cascade"),
+    fk("sales_line_auxiliaries", t.auxiliaryQuantityTypeId, auxiliaryQuantityTypes.id),
+    unique("sales_line_auxiliaries_line_id_type_id_key").on(t.lineId, t.auxiliaryQuantityTypeId),
+    index("sales_line_auxiliaries_auxiliary_quantity_type_id_idx").on(t.auxiliaryQuantityTypeId),
+  ],
+);
+
+export const salesDocumentVersions = pgTable(
+  "sales_document_versions",
+  {
+    id: id(),
+    documentId: uuid("document_id").notNull(),
+    version: integer("version").notNull(),
+    change: versionChange("change").notNull(),
+    snapshot: jsonb("snapshot").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdBy: uuid("created_by"),
+  },
+  (t) => [
+    fk("sales_document_versions", t.documentId, salesDocuments.id),
+    unique("sales_document_versions_document_id_version_key").on(t.documentId, t.version),
+  ],
+);

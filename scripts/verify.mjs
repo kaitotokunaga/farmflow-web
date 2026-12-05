@@ -1,12 +1,16 @@
 // 責務: 完了の定義（.claude/harness.json の verify.steps）を順に流し、全部通ったら作業ツリーの指紋を記録する
-// nextgen: verify@0.1.0 sha=a0ff8a75a97c
+// harness: verify@0.3.1 sha=8a14a06f85b7
 // 指紋は Stop hook（.claude/hooks/verify-gate.mjs）が「検証済みか」を判断するのに使う
 import { spawnSync } from "node:child_process";
 import { loadConfig } from "../.claude/hooks/config.mjs";
 import { currentTree, writeStamp } from "../.claude/hooks/verify-state.mjs";
 
 const cwd = process.cwd();
-const { steps } = loadConfig(cwd).verify;
+const { verify, errors } = loadConfig(cwd);
+const { steps } = verify;
+// 設定が壊れていると手順が既定値（空）になり、原因と違う「手順が無い」に見えるので先に伝える
+for (const e of errors) console.error(`✖ ${e}`);
+if (errors.length > 0 && steps.length === 0) process.exit(1);
 if (steps.length === 0) {
   console.error("✖ 検証の手順の設定が無い：.claude/harness.json の verify.steps に書いてください");
   process.exit(1);

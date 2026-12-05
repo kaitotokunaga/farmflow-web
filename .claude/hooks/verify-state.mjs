@@ -1,5 +1,5 @@
 // 責務: 検証の門の状態。作業ツリーの指紋（tree ハッシュ）と、Stop で差し戻すかの判定
-// nextgen: verify-state@0.1.0 sha=20fae0149594
+// harness: verify-state@0.3.1 sha=8fdd3270b4d5
 // scripts/verify.mjs が通ったときの指紋を記録し、Stop hook（verify-gate.mjs）が今の指紋と比べる
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -77,6 +77,29 @@ export function changedFiles(cwd, base, tree) {
   // 日本語のパスが "\344..." と引用符付きで出ないよう quotePath を切り、区切りは NUL にする
   const out = git(cwd, ["-c", "core.quotePath=false", "diff", "--name-only", "-z", base, tree]);
   return out.split("\0").filter((f) => f !== "");
+}
+
+const headTree = (cwd) => (head(cwd) === "-" ? EMPTY_TREE : git(cwd, ["rev-parse", "HEAD^{tree}"]));
+
+/**
+ * 検証が通った後に変わったファイル（verify-gate が使う）。
+ * 記録の後に HEAD が変わったら、「記録の時点から変わった」かつ「HEAD から変わった（コミットされていない）」ものだけ。
+ * HEAD だけを基準にすると、検証の時点から置いてある未追跡のファイルが、コミットのたびに未検証に数えられるため
+ */
+export function unverifiedFiles(cwd, tree) {
+  const stamp = join(cwd, STAMP);
+  if (!existsSync(stamp)) return changedFiles(cwd, headTree(cwd), tree);
+  const [stampedTree, stampedHead] = readFileSync(stamp, "utf8").trim().split(/\s+/);
+  let sinceStamp;
+  try {
+    sinceStamp = changedFiles(cwd, stampedTree, tree);
+  } catch {
+    // 記録の tree が gc で消えたなど。HEAD を基準にする
+    return changedFiles(cwd, headTree(cwd), tree);
+  }
+  if (stampedHead === head(cwd)) return sinceStamp;
+  const sinceHead = new Set(changedFiles(cwd, headTree(cwd), tree));
+  return sinceStamp.filter((f) => sinceHead.has(f));
 }
 
 export function writeStamp(cwd, tree) {

@@ -1,10 +1,10 @@
 # コーディング規約
 
-書く前に、触る層のファイルと、そこにあるお手本を読む。規約は「ルール」より「お手本を見よ」を優先する。レビューや指摘では番号（`D1`・`S1`・`B1`・`A1`）を使う。
+書く前に、触る場所のファイルと、そこにあるお手本を読む。規約は「ルール」より「お手本を見よ」を優先する。レビューや指摘では番号（`C1`・`F1`・`P1`・`A1`）を使う。
 
 ## 全体の規約
 
-- G1 ファイルの冒頭に 1 行の責務コメント（`// 責務: …`）。何をするファイルかを書く
+- G1 ファイルの冒頭に 1 行の責務コメント（`// 責務: …`）。何をするファイルかを書く。shadcn の生成物は除く（範囲は [ADR 011](../decisions/011-shadcn-generated-files.md)。lint と整形は当てる）
 - G2 命名: ファイルは kebab-case、型・コンポーネントは PascalCase、関数・変数は camelCase。業務用語は WinUI 版 `../FarmFlow/docs/glossary.md` の英語名に揃える
 - G3 コメントはコードで分からない「なぜ」だけ。WinUI 版の仕様に由来するものは `SPEC-00N` や `Q-NNN` を書く
 - G4 TODO は `// TODO(F-NNN): …` か `// TODO(Q-NNN): …`。番号の無い TODO は書かない
@@ -12,17 +12,17 @@
 
 ## お手本
 
-| 層 | 規約 | お手本 |
+| 場所 | 規約 | お手本 |
 |---|---|---|
-| domain | [domain.md](domain.md) | （最初の実装で指定） |
-| server | [server.md](server.md) | `src/server/masters/item-categories.ts`（テストは `item-categories.int.test.ts`、ロールバックは `src/server/test-db.ts`） |
-| db | [db.md](db.md) | `src/db/client.ts` |
-| app | [app.md](app.md) | `src/app/login/actions.ts`（Server Action）・`src/app/(app)/layout.tsx`（ログイン後の枠） |
+| core・rules | [core.md](core.md) | `src/core/decimal.ts`（テストは `decimal.test.ts`）。機能の rules は `src/features/masters/rules/master-input.ts`（入力の zod。テストは `master-input.test.ts`） |
+| features | [features.md](features.md) | 読み書き: `src/features/masters/server/units.ts`（テストは `units.int.test.ts`、ロールバックは `src/testing/with-rollback.ts`）。画面部品: `src/features/masters/components/`（マスタの一覧・詳細・停止・作業中の確認） |
+| platform | [platform.md](platform.md) | `src/platform/tx/run-in-transaction.ts` |
+| app | [app.md](app.md) | `src/app/(app)/settings/units/actions.ts`（Server Action: requireUser → handleAction → ユースケース → refresh）・`src/app/(app)/settings/units/`（一覧と詳細のルート）・`src/app/(app)/layout.tsx`（ログイン後の枠） |
 
-各層の最初のファイルを書いたら、この表にパスを書く。
+`rules/` と書き込みのユースケースの最初のファイルを書いたら、この表にパスを書く。
 
 ## 移行中
 
 決めたがまだ直していない既存の違反。
 
-（なし）
+- `src/legacy-port/`: 旧 domain の写し。機能の規則を作るときに期待値を移して消す（`feature-rules` スキル）。規約の対象外

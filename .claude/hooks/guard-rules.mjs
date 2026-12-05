@@ -1,5 +1,25 @@
 // 責務: guard hook の判定ロジック（純粋関数）。プロジェクトごとの値は ctx.guard（.claude/harness.json の guard）で受け取る
-// nextgen: guard-rules@0.1.0 sha=be53a7a7082f
+// nextgen: guard-rules@0.1.3 sha=fd1e1ab92cc2
+import { posix, win32 } from "node:path";
+
+const CD = new Set(["cd", "chdir", "pushd", "set-location", "sl"]);
+const DRIVE = /^[a-z]:/i;
+
+/**
+ * cd・git -C の先を base から解決する。変数・~ を含むものや、base が無いのに相対のものは null。
+ * @param {string | undefined} base
+ * @param {string | undefined} arg
+ */
+export function resolveDir(base, arg) {
+  if (!arg || /[$%~`]/.test(arg)) return null;
+  const windows = DRIVE.test(base ?? "") || DRIVE.test(arg);
+  // Git Bash の /c/Users/... を C:\Users\... に読み替える（Windows のときだけ）
+  const msys = windows && /^\/([a-z])(\/|$)/i.exec(arg);
+  const target = msys ? `${msys[1].toUpperCase()}:\\${arg.slice(3)}` : arg;
+  const p = windows ? win32 : posix;
+  if (!p.isAbsolute(target) && !base) return null;
+  return base ? p.resolve(base, target) : p.resolve(target);
+}
 
 const ENV_FILE = /(^|[\\/])\.env(\.(?!example$|sample$)[\w.-]+)?$/i;
 const READERS = new Set(["cat", "type", "get-content", "gc", "head", "tail", "less", "more", "bat"]);
@@ -50,6 +70,10 @@ function tokenize(segment) {
 
 const ng = (reason) => ({ ok: false, reason });
 
+// 値を次のトークンに取る git の前置オプション（-C x・--git-dir x など）
+const GIT_VALUE_OPTS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace"]);
+const optWidth = (t) => (GIT_VALUE_OPTS.has(t) ? 2 : 1);
+
 function commitMessage(args, segment) {
   const i = args.findIndex((t) => /^-[a-zA-Z]*m$/.test(t) || t === "--message");
   if (i < 0 || args[i + 1] === undefined) return null;
@@ -64,7 +88,7 @@ function commitMessage(args, segment) {
 
 function checkGit(tokens, segment, ctx) {
   let i = 1;
-  while (i < tokens.length && tokens[i].startsWith("-")) i += tokens[i] === "-C" || tokens[i] === "-c" ? 2 : 1;
+  while (i < tokens.length && tokens[i].startsWith("-")) i += optWidth(tokens[i]);
   const sub = tokens[i];
   const args = tokens.slice(i + 1);
   const has = (re) => args.some((a) => re.test(a));
@@ -131,25 +155,70 @@ function checkRemove(name, args, removable) {
 }
 
 /**
+ * git の前置オプションから、動く先を決める。-C は順に解決する。
+ * --git-dir・--work-tree や解決できない -C は先が読めないので "own"、-C が無ければ "here"。
+ */
+function gitTarget(tokens, dir) {
+  let d = dir;
+  let moved = false;
+  for (let i = 1; i < tokens.length && tokens[i].startsWith("-"); i += optWidth(tokens[i])) {
+    if (/^--(git-dir|work-tree)(=|$)/.test(tokens[i])) return "own";
+    if (tokens[i] === "-C") {
+      d = resolveDir(d, tokens[i + 1]);
+      if (!d) return "own";
+      moved = true;
+    }
+  }
+  return moved ? d : "here";
+}
+
+/**
+ * @typedef {ReturnType<typeof import("./config.mjs").loadConfig>["guard"]} Guard
  * @param {string} command
- * @param {{ branch: string, guard: ReturnType<typeof import("./config.mjs").loadConfig>["guard"] }} ctx
+ * @param {{ branch: string, guard: Guard, cwd?: string, at?: (dir: string) => { branch: string, guard: Guard } }} ctx
+ *   at があれば、cd・git -C の先のリポジトリの branch と guard を引く（別のリポジトリに自分の決まりを当てないため）
  * @returns {{ ok: true } | { ok: false, reason: string }}
  */
 export function checkCommand(command, ctx) {
+  const own = { branch: ctx.branch, guard: ctx.guard };
+  // 環境変数や設定で git の動く先を変えられると追えないので、コマンド全体を自分のプロジェクトの決まりで判定する
+  if (ctx.at && /GIT_(DIR|WORK_TREE)|core\.worktree/i.test(command)) return checkCommand(command, own);
+  let dir = ctx.cwd;
+  let here = own;
   for (const segment of splitSegments(command)) {
     const tokens = tokenize(segment);
     while (tokens.length && /^\w+=/.test(tokens[0])) tokens.shift(); // 環境変数の前置
     if (!tokens.length) continue;
     const name = tokens[0];
     const args = tokens.slice(1);
+    const lower = name.toLowerCase();
+
+    // 先が読めない移動（サブシェル・popd）の後は、自分のプロジェクトの決まりに戻す（緩める方に倒さない）
+    if (name.startsWith("(") || lower === "popd" || lower === "pop-location") {
+      dir = undefined;
+      here = own;
+      if (lower === "popd" || lower === "pop-location") continue;
+    }
+    if (ctx.at && (CD.has(lower) || lower === "push-location")) {
+      dir = resolveDir(dir, args.find((a) => !a.startsWith("-"))) ?? undefined;
+      here = dir ? ctx.at(dir) : own;
+      continue;
+    }
 
     let r = null;
-    if (name === "git") r = checkGit(tokens, segment, ctx);
+    if (name === "git") {
+      const target = gitTarget(tokens, dir);
+      let use = here;
+      if (target === "own" || (target !== "here" && !ctx.at)) use = own;
+      else if (target !== "here") use = ctx.at(target);
+      r = checkGit(tokens, segment, use);
+    }
     else if (name === "npm" && args[0] === "audit" && args.includes("fix") && args.includes("--force"))
       r = ng("npm audit fix --force は禁止です");
     else if (READERS.has(name.toLowerCase()) && args.some((a) => ENV_FILE.test(a)))
       r = ng(".env ファイルの内容は表示できません");
-    else r = checkRemove(name, args, ctx.guard.removable);
+    // 消してよいフォルダは、別のリポジトリの設定で広げない
+    else r = checkRemove(name, args, own.guard.removable);
     if (r) return r;
   }
   return { ok: true };

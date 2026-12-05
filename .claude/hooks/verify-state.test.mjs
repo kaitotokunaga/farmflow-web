@@ -1,5 +1,5 @@
 // 責務: verify-state の判定と、作業ツリーの指紋（一時 git repo で確かめる）
-// nextgen: verify-state.test@0.1.0 sha=cb371fa2dfe0
+// harness: verify-state.test@0.3.1 sha=399a1e7caf3d
 import { test, beforeEach, afterEach, describe } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { baseTree, changedFiles, currentTree, decideStop, writeStamp } from "./verify-state.mjs";
+import { baseTree, changedFiles, currentTree, decideStop, unverifiedFiles, writeStamp } from "./verify-state.mjs";
 
 const STEPS = ["npm run lint", "npm test"];
 const DOC = "\\.md$";
@@ -106,6 +106,37 @@ describe("作業ツリーの指紋", () => {
     assert.deepEqual(changedFiles(dir, baseTree(dir), currentTree(dir)), []);
   });
 
+  test("検証の後にコミットしても、検証の時点からある未追跡のファイルは未検証にしない", () => {
+    writeFileSync(join(dir, "a.ts"), "2\n");
+    writeFileSync(join(dir, "x.sql"), "keep\n");
+    writeStamp(dir, currentTree(dir));
+    git("add", "a.ts");
+    git("commit", "-qm", "a");
+    assert.deepEqual(unverifiedFiles(dir, currentTree(dir)), []);
+  });
+
+  test("検証とコミットの後に変えたファイルは未検証になる", () => {
+    writeFileSync(join(dir, "x.sql"), "keep\n");
+    writeStamp(dir, currentTree(dir));
+    git("commit", "--allow-empty", "-qm", "e");
+    writeFileSync(join(dir, "x.sql"), "changed\n");
+    writeFileSync(join(dir, "b.ts"), "new\n");
+    assert.deepEqual(unverifiedFiles(dir, currentTree(dir)).sort(), ["b.ts", "x.sql"]);
+  });
+
+  test("検証の後に pull で入ったファイルは未検証にしない", () => {
+    writeStamp(dir, currentTree(dir));
+    writeFileSync(join(dir, "z.ts"), "pulled\n");
+    git("add", "-A");
+    git("commit", "-qm", "pulled");
+    assert.deepEqual(unverifiedFiles(dir, currentTree(dir)), []);
+  });
+
+  test("記録が無ければ HEAD からの変更が未検証", () => {
+    writeFileSync(join(dir, "b.ts"), "new\n");
+    assert.deepEqual(unverifiedFiles(dir, currentTree(dir)), ["b.ts"]);
+  });
+
   test("実の index を変えない", () => {
     writeFileSync(join(dir, "b.ts"), "new\n");
     currentTree(dir);
@@ -135,6 +166,25 @@ describe("作業ツリーの指紋", () => {
       encoding: "utf8",
     });
     assert.equal(JSON.parse(r.stdout).decision, "block");
+  });
+
+  test("検証の後にコミットしても、未追跡のファイルが残るだけなら verify-gate は差し戻さない", () => {
+    mkdirSync(join(dir, ".claude"), { recursive: true });
+    writeFileSync(join(dir, ".claude", "harness.json"), JSON.stringify({ verify: { steps: STEPS } }));
+    git("add", "-A");
+    git("commit", "-qm", "config");
+    writeFileSync(join(dir, "x.sql"), "keep\n");
+    writeFileSync(join(dir, "a.ts"), "2\n");
+    writeStamp(dir, currentTree(dir));
+    git("add", "a.ts");
+    git("commit", "-qm", "a");
+    const gate = fileURLToPath(new URL("./verify-gate.mjs", import.meta.url));
+    const r = spawnSync(process.execPath, [gate], {
+      input: JSON.stringify({ stop_hook_active: false }),
+      env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
+      encoding: "utf8",
+    });
+    assert.equal(r.stdout.trim(), "");
   });
 });
 
@@ -176,4 +226,14 @@ test("harness.json が壊れていれば verify-gate は差し戻して知らせ
   const out = JSON.parse(r.stdout);
   assert.equal(out.decision, "block");
   assert.match(out.reason, /harness\.json/);
+});
+
+test("harness.json が壊れていれば verify は手順の不足ではなく設定の誤りを伝える", () => {
+  const dir = mkdtempSync(join(tmpdir(), "verify-broken-script-"));
+  mkdirSync(join(dir, ".claude"));
+  // 手で書いたときに起きやすい壊れ方（\\ が \ に潰れた不正なエスケープ）
+  writeFileSync(join(dir, ".claude", "harness.json"), String.raw`{"docOnly": "\.md$"}`);
+  const r = spawnSync(process.execPath, [verifyScript], { cwd: dir, encoding: "utf8" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /JSON として読めません/);
 });
