@@ -8,6 +8,7 @@ import {
   auxiliaryQuantityTypes,
   inventoryAdjustmentAuxiliaries,
   itemCategories,
+  items,
   purchaseLineAuxiliaries,
   salesLineAuxiliaries,
   salesLines,
@@ -23,6 +24,7 @@ import type { CreateItemCategoryInput, UpdateItemCategoryInput } from "../rules/
 import { categorySubtitle, NEW_CATEGORY_DEFAULTS, normalizeCategoryFlags } from "../rules/item-category-rules";
 import type { SetSuspendedInput } from "../rules/master-input";
 import { duplicateName, guardUnique } from "./guard-unique";
+import { ensureVisibleSpecs } from "./visible-spec";
 
 type CategoryRow = typeof itemCategories.$inferSelect;
 type SurchargeRow = typeof surchargeTypes.$inferSelect;
@@ -195,6 +197,15 @@ export async function updateItemCategory(
               .where(eq(inventoryAdjustmentAuxiliaries.auxiliaryQuantityTypeId, r.id));
           }
         }
+      }
+
+      if (flags.usesSpecs) {
+        const rows = await tx.select({ id: items.id }).from(items).where(eq(items.categoryId, input.id));
+        await ensureVisibleSpecs(
+          tx,
+          rows.map((r) => r.id),
+          true,
+        );
       }
     }),
   );

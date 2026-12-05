@@ -32,6 +32,21 @@ export {
   type UnitDetail,
   type UnitListItem,
 } from "./server/units";
+export {
+  createItem,
+  getItem,
+  listItemCategoryChoices,
+  listItems,
+  reorderItems,
+  reorderSpecs,
+  setItemSuspended,
+  updateItem,
+  type ItemCategoryChoice,
+  type ItemDetailData,
+  type ItemListItem,
+} from "./server/items";
+export { CreateItemInput, ReorderSpecsInput, SpecRowInput, UpdateItemInput } from "./rules/item-input";
+export { BASE_SPEC_NAME, DEFAULT_VISIBLE_SPEC_NAME, NEW_SPEC_NAME } from "./rules/spec-rules";
 export { MasterId, ReorderInput, SetSuspendedInput } from "./rules/master-input";
 export { CreateUnitInput, UpdateUnitInput } from "./rules/unit-input";
 export { EditPresence } from "./components/edit-presence";
