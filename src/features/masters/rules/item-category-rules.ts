@@ -18,7 +18,7 @@ export type CategoryFlags = {
   printSpecOnDocuments: boolean;
 };
 
-/** 依存を満たす形にして返す（拒まずに直す。WinUI 版と同じ）。入力は書き換えない */
+/** 依存を満たす形にして返す（拒まずに直す。WinUI 版と同じ）。入力は書き換えない。返すのは旗の列だけ（入力に id・version などが混ざっていても持ち込まない） */
 export function normalizeCategoryFlags(f: CategoryFlags): CategoryFlags {
   if (f.allowsSettlementAdjustment) {
     return {
@@ -35,7 +35,13 @@ export function normalizeCategoryFlags(f: CategoryFlags): CategoryFlags {
     };
   }
   return {
-    ...f,
+    pricingMode: f.pricingMode,
+    tracksInventory: f.tracksInventory,
+    allowsSurcharge: f.allowsSurcharge,
+    allowsAuxiliaryQuantity: f.allowsAuxiliaryQuantity,
+    allowsOwnHarvest: f.allowsOwnHarvest,
+    allowsSettlementAdjustment: f.allowsSettlementAdjustment,
+    usesSpecs: f.usesSpecs,
     splitInventoryBySupplier: f.tracksInventory && f.splitInventoryBySupplier,
     requiresStrictInboundQuantity:
       f.tracksInventory && f.pricingMode === "weight_settlement" && f.requiresStrictInboundQuantity,

@@ -38,6 +38,13 @@ describe("ItemCategoryRulesTests", () => {
     expect(normalizeCategoryFlags(input)).toEqual(input);
   });
 
+  it("旗の列以外（id・version など）は返さない", () => {
+    const out = normalizeCategoryFlags({ ...NEW_CATEGORY_DEFAULTS, id: "x", version: 3 } as CategoryFlags);
+    expect(out).not.toHaveProperty("version");
+    expect(out).not.toHaveProperty("id");
+    expect(out).not.toHaveProperty("defaultTaxCategoryId");
+  });
+
   it("ApplySettlementAdjustmentExclusive_when_on_forces_standard_and_other_options_off", () => {
     const out = normalizeCategoryFlags({
       pricingMode: "weight_settlement",

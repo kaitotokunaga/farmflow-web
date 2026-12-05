@@ -64,3 +64,5 @@ export { ROUNDING_PRESENCE_ID, ROUNDING_TARGETS, type RoundingTarget } from "./r
 export { TaxCategoryCreateDialog } from "./components/tax-category-create-dialog";
 export { TaxCategoryDetail } from "./components/tax-category-detail";
 export { RoundingDetail } from "./components/rounding-detail";
+export { ItemCategoryCreateDialog } from "./components/item-category-create-dialog";
+export { ItemCategoryDetail } from "./components/item-category-detail";
