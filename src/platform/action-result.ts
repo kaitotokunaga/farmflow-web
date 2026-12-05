@@ -21,12 +21,14 @@ export async function handleAction<I, T>(
 ): Promise<ActionResult<T>> {
   const parsed = schema.safeParse(input);
   if (!parsed.success) {
+    const { fieldErrors, formErrors } = z.flattenError(parsed.error);
     return {
       ok: false,
       error: {
         code: "invalid_input",
         message: "入力を確かめてください",
-        fieldErrors: z.flattenError(parsed.error).fieldErrors as Record<string, string[]>,
+        // 全体の誤り（path []）は "" のキーで返す
+        fieldErrors: { ...(formErrors.length ? { "": formErrors } : {}), ...fieldErrors } as Record<string, string[]>,
       },
     };
   }

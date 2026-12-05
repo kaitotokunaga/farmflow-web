@@ -8,6 +8,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: "settings",
     // WinUI 版の設定のカテゴリの順。できた画面だけ
     children: [
+      { href: "/settings/company", label: "組織情報" },
       { href: "/settings/partners", label: "取引先" },
       { href: "/settings/item-categories", label: "区分" },
       { href: "/settings/items", label: "品目" },

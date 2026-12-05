@@ -1,0 +1,13 @@
+// 責務: 組織情報の Server Action（セッション → 入力の検証 → masters のユースケース → 画面の読み直し）
+"use server";
+
+import { updateCompanyProfile, UpdateCompanyInput } from "@/features/masters";
+import { handleAction, type ActionResult } from "@/platform/action-result";
+import { requireUser } from "@/platform/auth/require-user";
+
+import { refreshOnOk } from "../refresh-on-ok";
+
+export async function updateCompanyProfileAction(input: unknown): Promise<ActionResult<void>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(await handleAction(UpdateCompanyInput, input, (i) => updateCompanyProfile(userId, i)));
+}
