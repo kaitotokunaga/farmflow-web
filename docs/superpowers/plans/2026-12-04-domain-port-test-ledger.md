@@ -21,11 +21,11 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | DashboardPeriodRules | 1 | 1 | 0 | 0 |  |
 | DecimalInputParsing | 11 | 11 | 0 | 4 | TS 15 行のうち移植 11、Web 版のみ 4 |
 | DeliveryStatusRules | 8 | 8 | 0 | 0 |  |
-| DocumentAmountService | 9 | 9 | 0 | 1 |  |
+| DocumentAmountService | 9 | 9 | 0 | 1 | 2026-12-06 仕入の部分（Compute 2・ApplyPurchase 4・多桁の 1）の期待値を `src/features/purchases/rules/purchase-amounts.test.ts` へ移した（「数量 0 = 未確定」は「null = 未確定」。未確定の行の金額は 0 でなく null）。販売の部分（ApplySales 3）は販売の計画で移す。legacy は他の legacy が import するので残し、テストも残す |
 | DocumentLineDetailDisplay | 10 | 10 | 0 | 0 |  |
-| DocumentNumbering | 19 | 19 | 0 | 9 | `NeedsRenumber_*` の 5 行は `document-number-rules.test.ts`（関数）と `store/document-numbering.test.ts`（store 経由）の 2 か所にある。移植済みには 1 回だけ数え、store 側の 5 を Web 版のみに入れた。ほかの Web 版のみ 4 は `allocateSequence` 2・リビジョンと作成日時・範囲外の削除 |
+| DocumentNumbering | 19 | 19 | 0 | 9 | `NeedsRenumber_*` の 5 行は `document-number-rules.test.ts`（関数）と `store/document-numbering.test.ts`（store 経由）の 2 か所にある。移植済みには 1 回だけ数え、store 側の 5 を Web 版のみに入れた。ほかの Web 版のみ 4 は `allocateSequence` 2・リビジョンと作成日時・範囲外の削除 2026-12-06 `NeedsRenumber_*` の 5 行は `src/features/purchases/rules/purchase-number.test.ts` へ移した（採番の store 側は残す） |
 | DocumentQuery | 3 | 3 | 0 | 1 | Web 版のみ 1 は取引先の絞り込み |
-| DocumentTotalsDisplay | 10 | 10 | 0 | 1 |  |
+| DocumentTotalsDisplay | 10 | 10 | 0 | 1 | 2026-12-06 `purchase-amounts.test.ts` の `totalLines`・`formatLineAmount` へ移した（`format`・`isMixed` などは使わないので移さない。未確定の表示を足した）。legacy は残す |
 | HarvestDocumentUseCase | 3 | 0 | 3 | 0 |  |
 | InventoryBalance | 6 | 0 | 6 | 0 | server の結合テスト・MATVIEW（`aggregates.inventoryBalances` で受ける。ADR 003） |
 | InventoryChangeLog | 2 | 2 | 0 | 2 | Web 版のみ 2 は棚卸ログの要約と、集計なしの在庫カード |
@@ -37,7 +37,7 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | PartnerActivityService | 12 | 12 | 0 | 3 |  |
 | PresenceService | 2 | 0 | 2 | 0 | server（Presence は domain に移さない。ADR 003） |
 | PurchaseDocumentUseCase | 2 | 0 | 2 | 0 |  |
-| PurchaseWeightService | 10 | 10 | 0 | 1 | Web 版のみ 1 は `queryWeightUnconfirmedPurchaseIds` |
+| PurchaseWeightService | 10 | 10 | 0 | 1 | Web 版のみ 1 は `queryWeightUnconfirmedPurchaseIds` 2026-12-06 `purchase-amounts.test.ts` の `normalizeQuantities`・`weightStatus` へ移した（0 = 未確定は null = 未確定。在庫寄与・`showsGrossAndSettlementInDetail` は仕入の server・画面で扱う）。legacy は残す |
 | SalesDocumentUseCase | 4 | 0 | 4 | 0 |  |
 | SettlementAutoCreate | 11 | 11 | 0 | 0 |  |
 | SettlementBalance | 54 | 54 | 0 | 5 | store 48 件＋DeriveCashProgress の 6 行。Web 版のみ 5 は内訳の整形・連鎖で触れた清算単位の記録・FK の伝票の規則（F-015）・同じ操作で外した伝票を FK で足し戻さない・範囲を絞った表で消した伝票が再計算を壊さない |
