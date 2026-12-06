@@ -41,7 +41,7 @@ export function carriedPrices(values: readonly (number | null)[]): (number | nul
   });
 }
 
-const EffectiveFrom = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "改定日を入力してください。");
+const EffectiveFrom = z.iso.date("改定日を入力してください。");
 const Version = z.number().int().min(1);
 
 export const PriceRevisionHeader = z.object({ effectiveFrom: EffectiveFrom, memo: z.string() });

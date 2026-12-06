@@ -56,6 +56,19 @@ describe("入力", () => {
     expect(r.error?.issues[0].message).toBe("改定日を入力してください。");
   });
 
+  it("存在しない日付は拒む", () => {
+    const r = CreatePriceRevisionInput.safeParse({ effectiveFrom: "2026-02-30", memo: "" });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0].message).toBe("改定日を入力してください。");
+  });
+
+  it("同じ改定が 2 回あれば拒む", () => {
+    const rv = { id: R, version: 1, cells: [] };
+    const r = SavePriceCellsInput.safeParse({ revisions: [rv, rv] });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0].message).toBe("並びに同じ行が 2 回あります");
+  });
+
   const save = (cells: unknown[]) => SavePriceCellsInput.safeParse({ revisions: [{ id: R, version: 1, cells }] });
 
   it.each([-1, 1.5, NaN])("単価 %s は拒む", (v) => {
