@@ -82,7 +82,7 @@ test("標準: 新規 → インボイス未登録は非課税 → 登録で区�
   await card.getByLabel("品目").selectOption({ label: `${item}：規格1` });
   // インボイス未登録の仕入先は非課税
   await expect(page.getByText("この仕入先はインボイス未登録です。")).toBeVisible();
-  await expect(card.getByLabel("税率").locator("option:checked")).toHaveText("非課税");
+  await expect(card.getByLabel("税率").locator("option:checked")).toHaveText("非課税（0%）");
 
   // その場で登録すると、区分の既定（新しい区分は軽減税率）に入れ直す
   await page.getByRole("button", { name: "インボイス登録を確認" }).click();
@@ -91,7 +91,7 @@ test("標準: 新規 → インボイス未登録は非課税 → 登録で区�
   await invoice.getByLabel("適用開始日").fill("2023-10-01");
   await invoice.getByRole("button", { name: "保存" }).click();
   await expect(page.getByText("この仕入先はインボイス未登録です。")).toHaveCount(0);
-  await expect(card.getByLabel("税率").locator("option:checked")).toHaveText("8%");
+  await expect(card.getByLabel("税率").locator("option:checked")).toHaveText("軽減税率（8%）");
 
   await card.getByLabel(/^数量/).fill("12.5");
   await card.getByLabel("単価(円)").fill("80");
@@ -126,7 +126,7 @@ test("標準: 新規 → インボイス未登録は非課税 → 登録で区�
   await expect(page.getByText(documentNumber)).toHaveCount(0);
 });
 
-test("重量清算: 清算重量が空なら合計は未確定 → 入れて保存すると金額が出る", async ({ page }) => {
+test("重量清算: 清算重量が 0（空と同じ）なら合計は未確定 → 入れて保存すると金額が出る", async ({ page }) => {
   test.setTimeout(180_000);
   await logIn(page);
   const { category, item, partner } = await seed(page, "重量清算");
@@ -137,7 +137,11 @@ test("重量清算: 清算重量が空なら合計は未確定 → 入れて保�
   await card.getByLabel("品目").selectOption({ label: `${item}：規格1` });
   await card.getByLabel(/^総重量/).fill("50");
   await card.getByLabel("単価(円)").fill("10");
+  // 0 は WinUI と同じく未確定（空と同じ）。保存でき、清算重量は空で戻る
+  await card.getByLabel(/^清算重量/).fill("0");
+  await expect(card.getByText("未確定")).toBeVisible();
   await saveDocument(page);
+  await expect(line(page, 1).getByLabel(/^清算重量/)).toHaveValue("");
 
   await expect(line(page, 1).getByText("未確定")).toBeVisible();
   await expect(total(page)).toContainText("未確定");

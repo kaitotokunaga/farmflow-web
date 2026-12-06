@@ -53,8 +53,7 @@ export function lineQuantityIssue(
   if (missing(q.grossQuantity)) return { field: "grossQuantity", message: GROSS_QUANTITY_MESSAGE };
   if (category.requiresStrictInboundQuantity && missing(q.inboundQuantity))
     return { field: "inboundQuantity", message: INBOUND_QUANTITY_MESSAGE };
-  // 清算重量は null が未確定で通る。0 は保存できない
-  if (q.quantity?.isZero()) return { field: "quantity", message: QUANTITY_MESSAGE };
+  // 清算重量は空・0 が未確定で通る（WinUI は 0 を未確定とみなす）
   return null;
 }
 

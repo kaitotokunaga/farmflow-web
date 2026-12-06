@@ -2,8 +2,7 @@
 import { notFound } from "next/navigation";
 
 import { todayJst } from "@/core/date-only";
-import { MasterId } from "@/features/masters";
-import { getPurchaseForm, PurchaseForm } from "@/features/purchases";
+import { getPurchaseForm, listPurchaseCategories, PurchaseForm } from "@/features/purchases";
 import { requireUser } from "@/platform/auth/require-user";
 
 import { confirmInvoiceAction, deletePurchaseAction, savePurchaseAction } from "../actions";
@@ -11,7 +10,8 @@ import { confirmInvoiceAction, deletePurchaseAction, savePurchaseAction } from "
 export default async function NewPurchasePage({ params }: PageProps<"/purchases/[categoryId]/new">) {
   await requireUser();
   const { categoryId } = await params;
-  if (!MasterId.safeParse(categoryId).success) notFound();
+  // 一覧と同じく、入口に出る区分（停止・調整項目でない）だけ
+  if (!(await listPurchaseCategories()).some((c) => c.id === categoryId)) notFound();
   const data = await getPurchaseForm(categoryId, null);
   if (!data) notFound();
   return (

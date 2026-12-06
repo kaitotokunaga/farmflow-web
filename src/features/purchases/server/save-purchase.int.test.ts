@@ -30,6 +30,7 @@ import {
 } from "@/testing/purchase-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
+import { AMOUNT_TOO_LARGE_MESSAGE } from "../rules/purchase-amounts";
 import { QUANTITY_MESSAGE } from "../rules/purchase-input";
 import { PurchaseSnapshot } from "../rules/version-snapshot";
 import { deletePurchase } from "./delete-purchase";
@@ -195,6 +196,37 @@ describe("savePurchase", () => {
       expect(Number(await stock(db, s.specId))).toBe(12.5);
     }));
 
+  it("重量清算で清算重量 0 は空と同じ未確定（数量・金額は NULL）", () =>
+    withRollback(async (db) => {
+      const s = await setup(db, { pricingMode: "weight_settlement" });
+      const { id } = await savePurchase(
+        USER,
+        purchaseForm({
+          ...s,
+          lines: [
+            lineForm({ specId: s.specId, pricingMode: "weight_settlement", quantity: "0", grossQuantity: "12.5" }),
+          ],
+        }),
+        db,
+      );
+      const [l] = await linesOf(db, id);
+      expect(l.quantity).toBeNull();
+      expect(l.lineAmount).toBeNull();
+    }));
+
+  it("明細金額が円の整数（int32）を越えると入力の誤りで拒み、何も書かない", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      await expect(
+        savePurchase(
+          USER,
+          purchaseForm({ ...s, lines: [lineForm({ specId: s.specId, quantity: "3000000", unitPrice: "1000" })] }),
+          db,
+        ),
+      ).rejects.toThrow(AMOUNT_TOO_LARGE_MESSAGE);
+      expect(await db.select().from(purchaseDocuments).where(eq(purchaseDocuments.partnerId, s.partnerId))).toEqual([]);
+    }));
+
   it("数量の検査は DB の区分の値で行う（入力の計算方式を信じない）", () =>
     withRollback(async (db) => {
       const s = await setup(db); // 標準
@@ -355,6 +387,68 @@ describe("savePurchase の入力を信じない検査（書く前に拒む）", 
         ),
       );
       expect((await linesOf(db, id)).length).toBe(1);
+    }));
+
+  it("仕入先でなくなった取引先は、今の仕入の仕入先なら通し、新しく選べば拒む", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const lines = [lineForm({ specId: s.specId })];
+      const { id } = await savePurchase(USER, purchaseForm({ ...s, lines }), db);
+      await db.update(partners).set({ isCustomer: true, isSupplier: false }).where(eq(partners.id, s.partnerId));
+      const lineId = (await linesOf(db, id))[0].id;
+      await savePurchase(
+        USER,
+        purchaseForm({ ...s, id, version: 1, lines: [lineForm({ id: lineId, specId: s.specId })] }),
+        db,
+      );
+      expect((await doc(db, id)).version).toBe(2);
+      await rejected(savePurchase(USER, purchaseForm({ ...s, lines }), db));
+    }));
+
+  it("画面が出さない規格（規格を使わない区分の表の規格・使う区分の裏の規格）は拒み、保存済みのものは通す", () =>
+    withRollback(async (db) => {
+      const s = await setup(db, { usesSpecs: true });
+      const [{ itemId }] = await db.select({ itemId: specs.itemId }).from(specs).where(eq(specs.id, s.specId));
+      const [named] = await db.insert(specs).values({ itemId, name: "L", isBase: false }).returning({ id: specs.id });
+      // 規格を使う区分の裏の規格
+      await rejected(savePurchase(USER, purchaseForm({ ...s, lines: [lineForm({ specId: s.specId })] }), db));
+      const { id } = await savePurchase(USER, purchaseForm({ ...s, lines: [lineForm({ specId: named.id })] }), db);
+      const lineId = (await linesOf(db, id))[0].id;
+
+      await db.update(itemCategories).set({ usesSpecs: false }).where(eq(itemCategories.id, s.categoryId));
+      await savePurchase(
+        USER,
+        purchaseForm({ ...s, id, version: 1, lines: [lineForm({ id: lineId, specId: named.id })] }),
+        db,
+      );
+      expect((await doc(db, id)).version).toBe(2);
+      // 規格を使わない区分の表の規格
+      await rejected(savePurchase(USER, purchaseForm({ ...s, lines: [lineForm({ specId: named.id })] }), db));
+    }));
+
+  it("付帯を使わない区分の付帯と、1 明細で重複した付帯の種類は拒む", () =>
+    withRollback(async (db) => {
+      const s = await setup(db, { allowsAuxiliaryQuantity: true });
+      const aux = await seedAuxiliaryType(db, s.categoryId, "コンテナ", "個");
+      const twice = [
+        { typeId: aux.id, quantity: "1" },
+        { typeId: aux.id, quantity: "2" },
+      ];
+      await rejected(
+        savePurchase(USER, purchaseForm({ ...s, lines: [lineForm({ specId: s.specId, auxiliaries: twice })] }), db),
+      );
+      await db
+        .update(itemCategories)
+        .set({ allowsAuxiliaryQuantity: false })
+        .where(eq(itemCategories.id, s.categoryId));
+      await rejected(
+        savePurchase(
+          USER,
+          purchaseForm({ ...s, lines: [lineForm({ specId: s.specId, auxiliaries: [twice[0]] })] }),
+          db,
+        ),
+      );
+      expect(await db.select().from(purchaseDocuments).where(eq(purchaseDocuments.partnerId, s.partnerId))).toEqual([]);
     }));
 
   it("停止中の仕入先・規格・品目・税率区分・付帯は新しく選べば拒み、保存済みのものは通す", () =>

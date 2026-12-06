@@ -30,7 +30,7 @@ export type LineState = {
   deleted: boolean;
 };
 
-export type LineCategory = {
+export type LineCardCategory = {
   id: string;
   name: string;
   pricingMode: PricingMode;
@@ -57,7 +57,7 @@ export function PurchaseLineCard({
 }: {
   no: number;
   line: LineState;
-  category: LineCategory;
+  category: LineCardCategory;
   specs: { id: string; label: string; unitName: string }[];
   auxiliaryTypes: { id: string; name: string; unitName: string }[];
   taxOptions: { id: string; label: string }[];
@@ -156,6 +156,7 @@ export function PurchaseLineCard({
             className={SELECT_CLASS}
             value={line.taxCategoryId}
             disabled={disabled}
+            aria-invalid={!!errors("taxCategoryId")}
             onChange={(e) => onChange({ taxCategoryId: e.target.value })}
           >
             {taxOptions.map((t) => (

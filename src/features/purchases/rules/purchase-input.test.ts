@@ -99,8 +99,8 @@ describe("SavePurchaseInput", () => {
     expect(messages(save({ lines: [weight({ grossQuantity: "0" })] }))).toEqual([GROSS_QUANTITY_MESSAGE]);
     expect(SavePurchaseInput.safeParse(save({ lines: [weight()] })).success).toBe(true);
   });
-  it("重量清算の清算重量 0 は拒む", () => {
-    expect(messages(save({ lines: [weight({ quantity: "0" })] }))).toEqual([QUANTITY_MESSAGE]);
+  it("重量清算の清算重量 0 は空と同じ未確定で通る（WinUI は 0 を未確定とみなす）", () => {
+    expect(SavePurchaseInput.safeParse(save({ lines: [weight({ quantity: "0" })] })).success).toBe(true);
   });
   it("厳密な入庫重量は空・0 で拒む", () => {
     const strict = { requiresStrictInboundQuantity: true };

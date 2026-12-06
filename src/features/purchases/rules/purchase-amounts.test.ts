@@ -9,6 +9,7 @@ import {
   formatLineAmount,
   lineAmount,
   normalizeQuantities,
+  settledQuantity,
   totalLines,
   weightStatus,
 } from "./purchase-amounts";
@@ -50,11 +51,27 @@ describe("normalizeQuantities", () => {
     expect(r.inboundQuantity.eq(d("42"))).toBe(true);
     expect(r.quantity).toBeNull();
   });
+  it("重量清算の清算重量 0 は未確定（null）にする", () => {
+    const r = normalizeQuantities(weight, { quantity: d("0.000"), grossQuantity: d("42"), inboundQuantity: null });
+    expect(r.quantity).toBeNull();
+  });
   it("重量清算（厳密）は入力の入庫数量を残す", () => {
     const r = normalizeQuantities(strict, { quantity: d("80"), grossQuantity: d("100"), inboundQuantity: d("90") });
     expect(r.inboundQuantity.eq(d("90"))).toBe(true);
     expect(r.grossQuantity?.eq(d("100"))).toBe(true);
     expect(r.quantity?.eq(d("80"))).toBe(true);
+  });
+});
+
+describe("settledQuantity", () => {
+  it("重量清算は空・0 が未確定（null）。それ以外はそのまま（負も）", () => {
+    expect(settledQuantity("weight_settlement", null)).toBeNull();
+    expect(settledQuantity("weight_settlement", d("0"))).toBeNull();
+    expect(settledQuantity("weight_settlement", d("-1"))?.eq(d("-1"))).toBe(true);
+  });
+  it("標準の空は 0、0 は 0（金額は 0 円。保存は入力検証が止める）", () => {
+    expect(settledQuantity("standard", null)?.isZero()).toBe(true);
+    expect(settledQuantity("standard", d("0"))?.isZero()).toBe(true);
   });
 });
 

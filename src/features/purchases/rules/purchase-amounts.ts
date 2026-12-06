@@ -1,4 +1,4 @@
-// 責務: 仕入明細の数量・金額、伝票の合計・重量ステータス、金額の表示行、区分の範囲。WinUI 版 DocumentAmountService（仕入）・PurchaseWeightService・DocumentTotalsDisplay・PurchaseDocumentRules と同じ結果。数量 null = 未確定（WinUI の 0 に当たる）
+// 責務: 仕入明細の数量・金額、伝票の合計・重量ステータス、金額の表示行、区分の範囲。WinUI 版 DocumentAmountService（仕入）・PurchaseWeightService・DocumentTotalsDisplay・PurchaseDocumentRules と同じ結果。数量 null = 未確定（WinUI の 0 に当たる。重量清算の清算重量 0 も null にそろえる）
 import { Decimal, formatN0 } from "@/core/decimal";
 import { roundYen, type RoundingMethod } from "@/core/money-rounding";
 
@@ -7,8 +7,16 @@ export type LineCategory = { pricingMode: PricingMode; requiresStrictInboundQuan
 type TaxMode = "exclusive" | "inclusive";
 
 export const AMOUNT_UNCONFIRMED = "未確定";
+/** 明細金額が円の整数（int32）に収まらないとき。画面と保存で同じ文言 */
+export const AMOUNT_TOO_LARGE_MESSAGE = "金額が大きすぎます。数量と単価を確かめてください。";
 
-/** 標準は総数量・入庫数量を数量に合わせる。重量清算は入庫数量が（厳密なら入力、でなければ総数量）。数量はそのまま */
+/** 金額に使う数量。重量清算は清算重量が空か 0 なら未確定（null。WinUI PurchaseDetailPage の qty == 0）。標準の空は 0 */
+export function settledQuantity(pricingMode: PricingMode, quantity: Decimal | null): Decimal | null {
+  if (pricingMode === "standard") return quantity ?? Decimal.ZERO;
+  return quantity === null || quantity.isZero() ? null : quantity;
+}
+
+/** 標準は総数量・入庫数量を数量に合わせる。重量清算は入庫数量が（厳密なら入力、でなければ総数量）、清算重量 0 は未確定（null） */
 export function normalizeQuantities(
   category: LineCategory,
   q: { quantity: Decimal | null; grossQuantity: Decimal | null; inboundQuantity: Decimal | null },
@@ -18,7 +26,11 @@ export function normalizeQuantities(
     return { grossQuantity: quantity, inboundQuantity: quantity, quantity: q.quantity };
   }
   const inbound = category.requiresStrictInboundQuantity ? q.inboundQuantity : q.grossQuantity;
-  return { grossQuantity: q.grossQuantity, inboundQuantity: inbound ?? Decimal.ZERO, quantity: q.quantity };
+  return {
+    grossQuantity: q.grossQuantity,
+    inboundQuantity: inbound ?? Decimal.ZERO,
+    quantity: settledQuantity(category.pricingMode, q.quantity),
+  };
 }
 
 /** 数量 × 単価を伝票の端数規則で円にする。数量が未確定なら null */

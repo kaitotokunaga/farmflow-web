@@ -25,7 +25,7 @@ import { allocateSequence } from "@/platform/tx/number-sequence";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { appendVersion, bumpVersion } from "@/platform/tx/version";
 
-import { lineAmount, normalizeQuantities } from "../rules/purchase-amounts";
+import { AMOUNT_TOO_LARGE_MESSAGE, lineAmount, normalizeQuantities } from "../rules/purchase-amounts";
 import {
   DECIMAL_MESSAGE,
   lineQuantityError,
@@ -39,6 +39,16 @@ import { PurchaseSnapshot } from "../rules/version-snapshot";
 export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要ります";
 
 const orNull = (s: string) => (s.trim() === "" ? null : s);
+
+/** 明細金額。円の整数（int32）を越えるときは入力の誤りにする */
+function yenLineAmount(...args: Parameters<typeof lineAmount>): number | null {
+  try {
+    return lineAmount(...args);
+  } catch (e) {
+    if (e instanceof RangeError) throw new BusinessError("invalid_input", AMOUNT_TOO_LARGE_MESSAGE);
+    throw e;
+  }
+}
 
 /** 版を上げて（行をロックして）から、直してよい仕入か見る。収穫は対象外、取り消し済み・支払に入っているものは拒む */
 export async function lockEditablePurchase(tx: Db, id: string, expectedVersion: number) {
@@ -152,11 +162,13 @@ export async function savePurchase(
       if (!listed) throw notFound();
     }
 
+    // 仕入先でなくなった・利用停止の取引先も、今の仕入の仕入先なら選べたまま（画面の選択肢と同じ）
     const [partner] = await tx
-      .select({ isSuspended: partners.isSuspended })
+      .select({ isSupplier: partners.isSupplier, isSuspended: partners.isSuspended })
       .from(partners)
-      .where(and(eq(partners.id, input.partnerId), eq(partners.isSupplier, true), eq(partners.isSystemCompany, false)));
-    if (!partner || (partner.isSuspended && input.partnerId !== existing?.partnerId)) throw notFound();
+      .where(and(eq(partners.id, input.partnerId), eq(partners.isSystemCompany, false)));
+    const selectable = partner && partner.isSupplier && !partner.isSuspended;
+    if (!partner || (!selectable && input.partnerId !== existing?.partnerId)) throw notFound();
 
     // 区分の値は入力を信じず DB から引く
     const specRows = await tx
@@ -166,7 +178,9 @@ export async function savePurchase(
         pricingMode: itemCategories.pricingMode,
         requiresStrictInboundQuantity: itemCategories.requiresStrictInboundQuantity,
         defaultTaxCategoryId: itemCategories.defaultTaxCategoryId,
-        suspended: sql<boolean>`${specs.isSuspended} OR ${items.isSuspended} OR ${itemCategories.isSuspended}`,
+        allowsAuxiliaryQuantity: itemCategories.allowsAuxiliaryQuantity,
+        // 画面が出さない規格（停止中、規格を使う区分の裏の規格、使わない区分の表の規格）。getPurchaseForm と同じ
+        hidden: sql<boolean>`${specs.isSuspended} OR ${items.isSuspended} OR ${itemCategories.isSuspended} OR ${specs.isBase} = ${itemCategories.usesSpecs}`,
       })
       .from(specs)
       .innerJoin(items, eq(items.id, specs.itemId))
@@ -201,7 +215,7 @@ export async function savePurchase(
       const category = specCategory.get(line.specId);
       const expected = line.id === null ? input.categoryId : oldCategory.get(line.id);
       if (!category || category.categoryId !== expected) throw notFound();
-      if (category.suspended && !storedSpecIds.has(line.specId)) throw notFound();
+      if (category.hidden && !storedSpecIds.has(line.specId)) throw notFound();
       // 税率区分: 無ければ拒む。停止中は、保存済み・非課税・区分の既定（画面が既定で入れる）だけ通す
       const taxStopped = taxSuspended.get(line.taxCategoryId);
       const taxKept =
@@ -213,6 +227,9 @@ export async function savePurchase(
       if (error) throw new BusinessError("invalid_input", error);
       const { unitPrice } = line;
       if (unitPrice === null) throw new BusinessError("invalid_input", DECIMAL_MESSAGE);
+      // 付帯は区分が付帯を使うときだけ、種類は 1 明細に 1 つ（画面はそのとおりに送る）
+      if (line.auxiliaries.length > 0 && !category.allowsAuxiliaryQuantity) throw notFound();
+      if (new Set(line.auxiliaries.map((a) => a.typeId)).size !== line.auxiliaries.length) throw notFound();
       const auxiliaries = line.auxiliaries.map((a) => {
         const type = auxType.get(a.typeId);
         if (!type || type.categoryId !== category.categoryId) throw notFound();
@@ -288,7 +305,7 @@ export async function savePurchase(
         unitPrice: unitPrice.toString(),
         unitPriceTaxMode: line.unitPriceTaxMode,
         taxCategoryId: line.taxCategoryId,
-        lineAmount: lineAmount(q.quantity, unitPrice, roundingMethod),
+        lineAmount: yenLineAmount(q.quantity, unitPrice, roundingMethod),
         memo: orNull(line.memo),
         internalMemo: orNull(line.internalMemo),
       };

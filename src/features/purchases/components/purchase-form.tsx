@@ -20,15 +20,23 @@ import { resolveUnitPrice, type RevisionPrice } from "@/core/unit-price";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
-import { documentTotals, formatLineAmount, lineAmount, totalLines, weightStatus } from "../rules/purchase-amounts";
+import {
+  AMOUNT_TOO_LARGE_MESSAGE,
+  documentTotals,
+  formatLineAmount,
+  lineAmount,
+  settledQuantity,
+  totalLines,
+  weightStatus,
+} from "../rules/purchase-amounts";
 import { SavePurchaseInput, settledMessage, VOIDED_MESSAGE } from "../rules/purchase-input";
 import { needsRenumber } from "../rules/purchase-number";
 import { defaultTaxCategoryId } from "../rules/tax-default";
 import { InvoiceConfirmDialog, type ConfirmInvoiceValues } from "./invoice-confirm-dialog";
-import { PurchaseLineCard, type LineCategory, type LineState, type TaxMode } from "./purchase-line-card";
+import { PurchaseLineCard, type LineCardCategory, type LineState, type TaxMode } from "./purchase-line-card";
 
 // server の型は components から import できないので、画面が使う形だけ受ける（getPurchaseForm の戻り値が当てはまる）
-type Category = LineCategory & { allowsAuxiliaryQuantity: boolean; defaultTaxCategoryId: string };
+type Category = LineCardCategory & { allowsAuxiliaryQuantity: boolean; defaultTaxCategoryId: string };
 type FormLine = {
   id: string;
   categoryId: string;
@@ -158,31 +166,37 @@ export function PurchaseForm({
       "payable",
       date,
     );
+  // WinUI TaxCategoryUi.Format と同じ「名前（率%）」。率は C# の `0.#`（0 の区分も「（0%）」）
   const taxOptions = data.taxCategories.map((t) => {
-    if (t.isZeroRate) return { id: t.id, label: t.name };
     const rates = data.taxRates
       .filter((r) => r.taxCategoryId === t.id)
       .map((r) => ({ effectiveFrom: r.effectiveFrom, ratePercent: Decimal.parse(r.ratePercent) }));
-    return { id: t.id, label: `${resolveTaxRatePercent(t, rates, date).toKey()}%` };
+    return { id: t.id, label: `${t.name}（${resolveTaxRatePercent(t, rates, date).formatMaxFraction(1)}%）` };
   });
 
   const categoryOf = (l: LineState) => categories.get(l.categoryId)!;
   const auxTypesOf = (l: LineState) =>
     categoryOf(l).allowsAuxiliaryQuantity ? data.auxiliaryTypes.filter((t) => t.categoryId === l.categoryId) : [];
-  const amountOf = (l: LineState): number | null => {
-    const q = tryParseDecimalInput(l.quantity);
-    const price = tryParseDecimalInput(l.unitPrice) ?? Decimal.ZERO;
+  const quantityOf = (l: LineState) => settledQuantity(categoryOf(l).pricingMode, tryParseDecimalInput(l.quantity));
+  /** 明細金額。null は未確定、"too_large" は円の範囲（int32）を越える入力（保存はサーバーも止める） */
+  const amountOf = (l: LineState): number | null | "too_large" => {
     try {
-      return lineAmount(categoryOf(l).pricingMode === "standard" ? (q ?? Decimal.ZERO) : q, price, method);
+      return lineAmount(quantityOf(l), tryParseDecimalInput(l.unitPrice) ?? Decimal.ZERO, method);
     } catch {
-      return null; // 円の範囲を越える入力。保存はサーバーが止める
+      return "too_large";
     }
   };
+  const amountText = (l: LineState) => {
+    const a = amountOf(l);
+    return a === "too_large" ? AMOUNT_TOO_LARGE_MESSAGE : formatLineAmount(a, l.unitPriceTaxMode);
+  };
   const active = lines.filter((l) => !l.deleted);
-  const totals = documentTotals(active.map((l) => ({ lineAmount: amountOf(l), unitPriceTaxMode: l.unitPriceTaxMode })));
-  const weight = weightStatus(
-    active.map((l) => ({ pricingMode: categoryOf(l).pricingMode, quantity: tryParseDecimalInput(l.quantity) })),
-  );
+  const amounts = active.flatMap((l) => {
+    const a = amountOf(l);
+    return a === "too_large" ? [] : [{ lineAmount: a, unitPriceTaxMode: l.unitPriceTaxMode }];
+  });
+  const totalTexts = amounts.length < active.length ? [AMOUNT_TOO_LARGE_MESSAGE] : totalLines(documentTotals(amounts));
+  const weight = weightStatus(active.map((l) => ({ pricingMode: categoryOf(l).pricingMode, quantity: quantityOf(l) })));
 
   const patchLine = (key: string, patch: Partial<LineState>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -406,7 +420,7 @@ export function PurchaseForm({
               }))}
             auxiliaryTypes={auxTypesOf(l)}
             taxOptions={taxOptions}
-            amountText={formatLineAmount(amountOf(l), l.unitPriceTaxMode)}
+            amountText={amountText(l)}
             errors={(field) => errors.fields[`${l.key}.${field}`]}
             readOnly={readOnly}
             onChange={(patch) => patchLine(l.key, patch)}
@@ -448,7 +462,7 @@ export function PurchaseForm({
           <div className="flex justify-between gap-8">
             <span>合計</span>
             <div className="text-right font-semibold tabular-nums">
-              {totalLines(totals).map((t) => (
+              {totalTexts.map((t) => (
                 <div key={t}>{t}</div>
               ))}
             </div>
