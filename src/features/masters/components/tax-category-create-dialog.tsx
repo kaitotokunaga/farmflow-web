@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
 
 import type { CreateTaxCategoryInput } from "../rules/tax-input";
-import { Field } from "./field";
+import { Field } from "@/components/form/field";
 import { FormDialog } from "./form-dialog";
 import { ZeroRateCheckbox } from "./zero-rate-checkbox";
 

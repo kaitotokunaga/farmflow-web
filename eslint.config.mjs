@@ -240,6 +240,7 @@ const layers = [
               "core",
               "lib",
               "components/ui",
+              "components/form",
               "platform/action-result",
               "platform/errors",
               `${own}/rules`,

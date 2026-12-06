@@ -8,8 +8,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogT
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
-import { BusyOverlay } from "./busy-overlay";
-import { FormMessage } from "./field";
+import { BusyOverlay } from "@/components/form/busy-overlay";
+import { FormMessage } from "@/components/form/field";
 
 export function FormDialog<T>({
   trigger,

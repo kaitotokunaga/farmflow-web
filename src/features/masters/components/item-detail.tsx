@@ -14,8 +14,8 @@ import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors
 import { UpdateItemInput } from "../rules/item-input";
 import type { SetSuspendedInput } from "../rules/master-input";
 import { NEW_SPEC_NAME } from "../rules/spec-rules";
-import { BusyOverlay } from "./busy-overlay";
-import { Field, FormMessage } from "./field";
+import { BusyOverlay } from "@/components/form/busy-overlay";
+import { Field, FormMessage } from "@/components/form/field";
 import { SpecCardList, type SpecCardRow } from "./spec-card-list";
 import { SuspendButton } from "./suspend-button";
 

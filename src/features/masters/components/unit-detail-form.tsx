@@ -12,8 +12,8 @@ import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors
 
 import type { SetSuspendedInput } from "../rules/master-input";
 import type { UpdateUnitInput } from "../rules/unit-input";
-import { BusyOverlay } from "./busy-overlay";
-import { Field, FormMessage } from "./field";
+import { BusyOverlay } from "@/components/form/busy-overlay";
+import { Field, FormMessage } from "@/components/form/field";
 import { SuspendButton } from "./suspend-button";
 
 type Unit = { id: string; name: string; isSuspended: boolean; version: number };

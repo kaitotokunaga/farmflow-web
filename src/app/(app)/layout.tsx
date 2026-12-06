@@ -4,13 +4,15 @@ import type { CSSProperties } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SiteHeader } from "@/components/site-header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
+import { listPurchaseCategories } from "@/features/purchases";
 import { requireUser } from "@/platform/auth/require-user";
 
 import { signOut } from "./actions";
-import { NAV_ITEMS } from "./nav-items";
+import { buildNavItems } from "./nav-items";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const { email } = await requireUser();
+  const navItems = buildNavItems(await listPurchaseCategories());
   return (
     <SidebarProvider
       style={
@@ -20,9 +22,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         } as CSSProperties
       }
     >
-      <AppSidebar variant="inset" items={NAV_ITEMS} email={email} signOut={signOut} />
+      <AppSidebar variant="inset" items={navItems} email={email} signOut={signOut} />
       <SidebarInset>
-        <SiteHeader items={NAV_ITEMS} />
+        <SiteHeader items={navItems} />
         <div className="@container/main flex flex-1 flex-col gap-4 p-4 md:gap-6 md:p-6">{children}</div>
       </SidebarInset>
     </SidebarProvider>

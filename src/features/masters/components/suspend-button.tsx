@@ -7,9 +7,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import type { ActionResult } from "@/platform/action-result";
 
-import { BusyOverlay } from "./busy-overlay";
-import { ConfirmDialog } from "./confirm-dialog";
-import { DANGER_BUTTON } from "./danger";
+import { BusyOverlay } from "@/components/form/busy-overlay";
+import { ConfirmDialog } from "@/components/form/confirm-dialog";
+import { DANGER_BUTTON } from "@/components/form/danger";
 
 export function SuspendButton({
   name,

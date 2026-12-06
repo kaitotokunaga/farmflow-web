@@ -7,10 +7,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
 
-import { BusyOverlay } from "./busy-overlay";
-import { ConfirmDialog } from "./confirm-dialog";
-import { DANGER_BUTTON } from "./danger";
-import { Field } from "./field";
+import { BusyOverlay } from "@/components/form/busy-overlay";
+import { ConfirmDialog } from "@/components/form/confirm-dialog";
+import { DANGER_BUTTON } from "@/components/form/danger";
+import { Field } from "@/components/form/field";
 
 export function TaxRateCancelButton({
   categoryName,

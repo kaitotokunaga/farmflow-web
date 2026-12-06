@@ -26,7 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
-import { DANGER_BUTTON } from "./danger";
+import { DANGER_BUTTON } from "@/components/form/danger";
 
 /** key は画面の中だけの識別子（保存済みの行は id と同じ、足した行は新しく振る）。id が無い行が保存前 */
 export type ChildRow = { key: string; id?: string; name: string; isSuspended: boolean };

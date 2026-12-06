@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 
 import type { ActionResult } from "@/platform/action-result";
 
-import { ConfirmDialog } from "./confirm-dialog";
+import { ConfirmDialog } from "@/components/form/confirm-dialog";
 
 type Target = { targetType: string; targetId: string };
 

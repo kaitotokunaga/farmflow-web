@@ -13,7 +13,7 @@
 - F9 スキーマを変える SQL（DDL）・Drizzle のマイグレーションを書かない
 - F10 結合テストは実 Postgres に対して `*.int.test.ts` を機能のフォルダに置く（手元の DB は `TEST_DATABASE_URL`）。各テストは `src/testing/with-rollback.ts` の `withRollback` で包み、最後にロールバックする。`src/testing/` は本番のコードから import しない
 - F11 `index.ts` は他の機能と画面に見せるものだけを出す。画面の bundle に server のコードが入るときは、入口を画面向け（`index.ts`）と server 向け（`server.ts`）に分ける
-- F12 `components/` が import してよいのは `core/`・`lib/`・`components/ui/`・`platform/action-result`・`platform/errors`・同じ機能の `rules/` と `components/`・別の機能の `index.ts`。`platform/action-result` は **`import type` だけ**（server-only。型はビルドで消える）。`platform/errors` は値も使ってよい（`toFormErrors` など。server-only でない）。`server/`・`platform/db`・`platform/tx` は import しない
+- F12 `components/` が import してよいのは `core/`・`lib/`・`components/ui/`・`components/form/`・`platform/action-result`・`platform/errors`・同じ機能の `rules/` と `components/`・別の機能の `index.ts`。`platform/action-result` は **`import type` だけ**（server-only。型はビルドで消える）。`platform/errors` は値も使ってよい（`toFormErrors` など。server-only でない）。`server/`・`platform/db`・`platform/tx` は import しない
 - F13 詳細・新規のフォームの誤りは `FormErrors`（`{ message?, fields }`、`platform/errors`）で持つ。Action の誤りは `toFormErrors(r.error)` で変え、全体の文言は `FormMessage`、欄の誤りは `Field` の `errors={errors.fields.<欄>}` で出す（ADR 012）
 - F14 数値の欄（文字列）を送る数にするときは `numberFromField`（`core/number-field`）。空欄は NaN にして zod の文言で止める。`Number("")` の 0 で黙って保存しない（ADR 012）
 - F15 行が見つからない（開いた後に消えた・別の親の行）は `notFound()`（`platform/errors`）。行でないもの（世代など）だけ文言を渡す（ADR 012）

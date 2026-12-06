@@ -12,8 +12,8 @@ import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors
 import type { GenerationStatus } from "../rules/generations";
 import type { SetSuspendedInput } from "../rules/master-input";
 import type { RemoveTaxRateInput, TaxRateInput, UpdateTaxCategoryInput, UpdateTaxRateInput } from "../rules/tax-input";
-import { BusyOverlay } from "./busy-overlay";
-import { Field, FormMessage } from "./field";
+import { BusyOverlay } from "@/components/form/busy-overlay";
+import { Field, FormMessage } from "@/components/form/field";
 import { GenerationHistory } from "./generation-history";
 import { SuspendButton } from "./suspend-button";
 import { TaxRateCancelButton } from "./tax-rate-cancel-button";

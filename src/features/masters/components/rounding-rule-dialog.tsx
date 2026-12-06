@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
 
 import { ROUNDING_METHOD_LABEL, ROUNDING_METHODS, type RoundingMethod } from "../rules/generations";
-import { Field } from "./field";
+import { Field } from "@/components/form/field";
 import { FormDialog } from "./form-dialog";
 
 export type RoundingRuleValues = { method: RoundingMethod; effectiveFrom: string };

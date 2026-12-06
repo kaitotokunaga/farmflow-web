@@ -9,8 +9,8 @@ import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
-import { BusyOverlay } from "./busy-overlay";
-import { Field, FormMessage } from "./field";
+import { BusyOverlay } from "@/components/form/busy-overlay";
+import { Field, FormMessage } from "@/components/form/field";
 
 export type RevisionValues = { effectiveFrom: string; memo: string };
 

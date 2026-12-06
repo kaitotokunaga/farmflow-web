@@ -20,10 +20,10 @@ import {
   type PricingMode,
 } from "../rules/item-category-rules";
 import type { SetSuspendedInput } from "../rules/master-input";
-import { BusyOverlay } from "./busy-overlay";
+import { BusyOverlay } from "@/components/form/busy-overlay";
 import { CategoryChildTable, type ChildRow } from "./category-child-table";
-import { ConfirmDialog } from "./confirm-dialog";
-import { Field, FormMessage } from "./field";
+import { ConfirmDialog } from "@/components/form/confirm-dialog";
+import { Field, FormMessage } from "@/components/form/field";
 import { PastNamesDialog } from "./past-names-dialog";
 import { SuspendButton } from "./suspend-button";
 

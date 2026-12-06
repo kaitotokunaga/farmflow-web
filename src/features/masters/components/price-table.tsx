@@ -19,9 +19,9 @@ import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
 
 import { carriedPrices, SavePriceCellsInput } from "../rules/price-revision";
-import { BusyOverlay } from "./busy-overlay";
-import { ConfirmDialog } from "./confirm-dialog";
-import { FormMessage } from "./field";
+import { BusyOverlay } from "@/components/form/busy-overlay";
+import { ConfirmDialog } from "@/components/form/confirm-dialog";
+import { FormMessage } from "@/components/form/field";
 import { PriceRevisionDialog } from "./price-revision-dialog";
 
 const SIDES = [

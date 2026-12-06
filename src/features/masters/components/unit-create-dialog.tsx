@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
 
-import { Field } from "./field";
+import { Field } from "@/components/form/field";
 import { FormDialog } from "./form-dialog";
 
 export function UnitCreateDialog({

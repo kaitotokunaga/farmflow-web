@@ -13,8 +13,8 @@ import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors
 
 import { BANK_ACCOUNT_TYPES, type UpdateCompanyInput } from "../rules/company-input";
 import { splitPhone, splitPostal } from "../rules/partner-input";
-import { BusyOverlay } from "./busy-overlay";
-import { Field, FormMessage } from "./field";
+import { BusyOverlay } from "@/components/form/busy-overlay";
+import { Field, FormMessage } from "@/components/form/field";
 
 type Profile = {
   organizationName: string;

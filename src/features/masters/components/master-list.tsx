@@ -30,7 +30,7 @@ import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/platform/action-result";
 
 import { matchesName } from "../rules/master-input";
-import { BusyOverlay } from "./busy-overlay";
+import { BusyOverlay } from "@/components/form/busy-overlay";
 
 export type MasterListRow = { id: string; name: string; isSuspended: boolean; subtitle?: string };
 
