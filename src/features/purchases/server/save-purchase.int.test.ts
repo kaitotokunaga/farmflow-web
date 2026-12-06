@@ -4,13 +4,19 @@ import { describe, expect, it } from "vitest";
 
 import type { Db } from "@/platform/db/client";
 import {
+  auxiliaryQuantityTypes,
   inventoryBalances,
+  itemCategories,
+  items,
+  partners,
   purchaseDocuments,
   purchaseDocumentVersions,
   purchaseLineAuxiliaries,
   purchaseLines,
   roundingRules,
   settlementUnits,
+  specs,
+  taxCategories,
 } from "@/platform/db/schema";
 import { CONFLICT_MESSAGE, NOT_FOUND_MESSAGE } from "@/platform/errors";
 import {
@@ -19,6 +25,7 @@ import {
   seedAuxiliaryType,
   seedCategory,
   seedPartner,
+  seedSpec,
   USER,
 } from "@/testing/purchase-fixtures";
 import { withRollback } from "@/testing/with-rollback";
@@ -257,5 +264,164 @@ describe("savePurchase", () => {
           .from(purchaseDocumentVersions)
           .where(and(eq(purchaseDocumentVersions.documentId, id), eq(purchaseDocumentVersions.version, 3))),
       ).toEqual([]);
+    }));
+});
+
+describe("savePurchase の入力を信じない検査（書く前に拒む）", () => {
+  const rejected = (p: Promise<unknown>) => expect(p).rejects.toThrow(NOT_FOUND_MESSAGE);
+
+  it("一覧の区分: 新規は停止・調整項目の区分を拒み、既存はその区分の明細が無ければ拒む", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const stopped = await seedCategory(db, { isSuspended: true });
+      const adj = await seedCategory(db, { allowsSettlementAdjustment: true, tracksInventory: false });
+      for (const c of [stopped, adj])
+        await rejected(
+          savePurchase(
+            USER,
+            purchaseForm({ ...c, partnerId: s.partnerId, lines: [lineForm({ specId: c.specId })] }),
+            db,
+          ),
+        );
+
+      const { id } = await savePurchase(USER, purchaseForm({ ...s, lines: [lineForm({ specId: s.specId })] }), db);
+      const lineId = (await linesOf(db, id))[0].id;
+      const other = await seedCategory(db);
+      await rejected(
+        savePurchase(
+          USER,
+          purchaseForm({
+            ...s,
+            categoryId: other.categoryId,
+            id,
+            version: 1,
+            lines: [lineForm({ id: lineId, specId: s.specId })],
+          }),
+          db,
+        ),
+      );
+      expect((await doc(db, id)).version).toBe(1);
+    }));
+
+  it("自社・存在しない税率区分・重複した明細 id・別の区分の付帯は拒む", () =>
+    withRollback(async (db) => {
+      const s = await setup(db, { allowsAuxiliaryQuantity: true });
+      const [sys] = await db
+        .insert(partners)
+        .values({ name: "テスト自社", isSystemCompany: true })
+        .onConflictDoNothing()
+        .returning({ id: partners.id });
+      const sysId =
+        sys?.id ??
+        (await db.select({ id: partners.id }).from(partners).where(eq(partners.isSystemCompany, true)))[0].id;
+      await db.update(partners).set({ isSupplier: true }).where(eq(partners.id, sysId));
+      await rejected(
+        savePurchase(USER, purchaseForm({ ...s, partnerId: sysId, lines: [lineForm({ specId: s.specId })] }), db),
+      );
+
+      await rejected(
+        savePurchase(
+          USER,
+          purchaseForm({ ...s, lines: [lineForm({ specId: s.specId, taxCategoryId: crypto.randomUUID() })] }),
+          db,
+        ),
+      );
+
+      const other = await seedCategory(db, { allowsAuxiliaryQuantity: true });
+      const otherAux = await seedAuxiliaryType(db, other.categoryId, "箱", "個");
+      await rejected(
+        savePurchase(
+          USER,
+          purchaseForm({
+            ...s,
+            lines: [lineForm({ specId: s.specId, auxiliaries: [{ typeId: otherAux.id, quantity: "1" }] })],
+          }),
+          db,
+        ),
+      );
+
+      const { id } = await savePurchase(USER, purchaseForm({ ...s, lines: [lineForm({ specId: s.specId })] }), db);
+      const lineId = (await linesOf(db, id))[0].id;
+      await rejected(
+        savePurchase(
+          USER,
+          purchaseForm({
+            ...s,
+            id,
+            version: 1,
+            lines: [lineForm({ id: lineId, specId: s.specId }), lineForm({ id: lineId, specId: s.specId })],
+          }),
+          db,
+        ),
+      );
+      expect((await linesOf(db, id)).length).toBe(1);
+    }));
+
+  it("停止中の仕入先・規格・品目・税率区分・付帯は新しく選べば拒み、保存済みのものは通す", () =>
+    withRollback(async (db) => {
+      const s = await setup(db, { allowsAuxiliaryQuantity: true });
+      const specB = await seedSpec(db, s.categoryId, s.unitId);
+      const aux = await seedAuxiliaryType(db, s.categoryId, "コンテナ", "個");
+      const [tax] = await db
+        .insert(taxCategories)
+        .values({ name: `税T-${crypto.randomUUID().slice(0, 8)}` })
+        .returning({ id: taxCategories.id });
+      const stored = (o: { id?: string | null; specId?: string } = {}) =>
+        lineForm({ specId: s.specId, taxCategoryId: tax.id, auxiliaries: [{ typeId: aux.id, quantity: "1" }], ...o });
+      const { id } = await savePurchase(USER, purchaseForm({ ...s, lines: [stored()] }), db);
+      const lineId = (await linesOf(db, id))[0].id;
+
+      await db.update(partners).set({ isSuspended: true }).where(eq(partners.id, s.partnerId));
+      await db.update(specs).set({ isSuspended: true }).where(eq(specs.id, s.specId));
+      await db.update(taxCategories).set({ isSuspended: true }).where(eq(taxCategories.id, tax.id));
+      await db.update(auxiliaryQuantityTypes).set({ isSuspended: true }).where(eq(auxiliaryQuantityTypes.id, aux.id));
+
+      // 保存済みのものは通る
+      await savePurchase(USER, purchaseForm({ ...s, id, version: 1, lines: [stored({ id: lineId })] }), db);
+      expect((await doc(db, id)).version).toBe(2);
+
+      // 新規ではどれも拒む
+      const fresh = await seedPartner(db);
+      await rejected(
+        savePurchase(USER, purchaseForm({ ...s, partnerId: s.partnerId, lines: [lineForm({ specId: specB })] }), db),
+      );
+      await rejected(
+        savePurchase(USER, purchaseForm({ ...s, partnerId: fresh, lines: [lineForm({ specId: s.specId })] }), db),
+      );
+      await rejected(
+        savePurchase(
+          USER,
+          purchaseForm({ ...s, partnerId: fresh, lines: [lineForm({ specId: specB, taxCategoryId: tax.id })] }),
+          db,
+        ),
+      );
+      await rejected(
+        savePurchase(
+          USER,
+          purchaseForm({
+            ...s,
+            partnerId: fresh,
+            lines: [lineForm({ specId: specB, auxiliaries: [{ typeId: aux.id, quantity: "1" }] })],
+          }),
+          db,
+        ),
+      );
+      // 品目の停止も規格の停止と同じ
+      const [b] = await db.select({ itemId: specs.itemId }).from(specs).where(eq(specs.id, specB));
+      await db.update(items).set({ isSuspended: true }).where(eq(items.id, b.itemId));
+      await rejected(
+        savePurchase(USER, purchaseForm({ ...s, partnerId: fresh, lines: [lineForm({ specId: specB })] }), db),
+      );
+      // 区分を停止すると、既存の仕入の新しい明細にも選べない（品目の停止は戻す）
+      await db.update(items).set({ isSuspended: false }).where(eq(items.id, b.itemId));
+      await db.update(itemCategories).set({ isSuspended: true }).where(eq(itemCategories.id, s.categoryId));
+      await rejected(
+        savePurchase(
+          USER,
+          purchaseForm({ ...s, id, version: 2, lines: [stored({ id: lineId }), lineForm({ specId: specB })] }),
+          db,
+        ),
+      );
+      expect((await doc(db, id)).version).toBe(2);
     }));
 });

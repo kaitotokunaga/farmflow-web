@@ -4,6 +4,7 @@ import "server-only";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 
 import { resolveRoundingMethod } from "@/core/money-rounding";
+import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   auxiliaryQuantityTypes,
@@ -16,6 +17,7 @@ import {
   roundingRules,
   settlementUnits,
   specs,
+  taxCategories,
   units,
 } from "@/platform/db/schema";
 import { BusinessError, notFound } from "@/platform/errors";
@@ -43,6 +45,7 @@ export async function lockEditablePurchase(tx: Db, id: string, expectedVersion: 
       kind: purchaseDocuments.kind,
       documentNumber: purchaseDocuments.documentNumber,
       roundingMethod: purchaseDocuments.roundingMethod,
+      partnerId: purchaseDocuments.partnerId,
       voidedAt: purchaseDocuments.voidedAt,
       unitNumber: settlementUnits.unitNumber,
     })
@@ -92,11 +95,65 @@ export async function savePurchase(
     // 既存で版が無い入力は、どの版とも合わないので競合になる
     const existing = input.id === null ? null : await lockEditablePurchase(tx, input.id, input.version ?? 0);
 
+    // 既存の明細は自分の区分のまま、新しい明細は一覧の区分。他の仕入の明細 id は見つからない
+    const oldLines =
+      input.id === null
+        ? []
+        : await tx
+            .select({
+              id: purchaseLines.id,
+              categoryId: items.categoryId,
+              specId: purchaseLines.specId,
+              taxCategoryId: purchaseLines.taxCategoryId,
+            })
+            .from(purchaseLines)
+            .innerJoin(specs, eq(specs.id, purchaseLines.specId))
+            .innerJoin(items, eq(items.id, specs.itemId))
+            .where(eq(purchaseLines.documentId, input.id));
+    const oldCategory = new Map(oldLines.map((l) => [l.id, l.categoryId]));
+    const keptIds = input.lines.flatMap((l) => (l.id === null ? [] : [l.id]));
+    if (new Set(keptIds).size !== keptIds.length) throw notFound();
+    // 利用停止のものも、保存済みの仕入にあれば選べたまま（画面の選択肢と同じ）
+    const storedSpecIds = new Set(oldLines.map((l) => l.specId));
+    const storedTaxIds = new Set(oldLines.map((l) => l.taxCategoryId));
+    const storedTypeIds = new Set(
+      oldLines.length === 0
+        ? []
+        : (
+            await tx
+              .select({ id: purchaseLineAuxiliaries.auxiliaryQuantityTypeId })
+              .from(purchaseLineAuxiliaries)
+              .where(
+                inArray(
+                  purchaseLineAuxiliaries.lineId,
+                  oldLines.map((l) => l.id),
+                ),
+              )
+          ).map((r) => r.id),
+    );
+
+    // 一覧の区分: 新規は入口に出る区分、既存はその区分の明細を持つこと（getPurchaseForm と同じ）
+    if (existing) {
+      if (!oldLines.some((l) => l.categoryId === input.categoryId)) throw notFound();
+    } else {
+      const [listed] = await tx
+        .select({ id: itemCategories.id })
+        .from(itemCategories)
+        .where(
+          and(
+            eq(itemCategories.id, input.categoryId),
+            eq(itemCategories.isSuspended, false),
+            eq(itemCategories.allowsSettlementAdjustment, false),
+          ),
+        );
+      if (!listed) throw notFound();
+    }
+
     const [partner] = await tx
-      .select({ id: partners.id })
+      .select({ isSuspended: partners.isSuspended })
       .from(partners)
-      .where(and(eq(partners.id, input.partnerId), eq(partners.isSupplier, true)));
-    if (!partner) throw notFound();
+      .where(and(eq(partners.id, input.partnerId), eq(partners.isSupplier, true), eq(partners.isSystemCompany, false)));
+    if (!partner || (partner.isSuspended && input.partnerId !== existing?.partnerId)) throw notFound();
 
     // 区分の値は入力を信じず DB から引く
     const specRows = await tx
@@ -105,6 +162,8 @@ export async function savePurchase(
         categoryId: itemCategories.id,
         pricingMode: itemCategories.pricingMode,
         requiresStrictInboundQuantity: itemCategories.requiresStrictInboundQuantity,
+        defaultTaxCategoryId: itemCategories.defaultTaxCategoryId,
+        suspended: sql<boolean>`${specs.isSuspended} OR ${items.isSuspended} OR ${itemCategories.isSuspended}`,
       })
       .from(specs)
       .innerJoin(items, eq(items.id, specs.itemId))
@@ -112,19 +171,11 @@ export async function savePurchase(
       .where(inArray(specs.id, [...new Set(input.lines.map((l) => l.specId))]));
     const specCategory = new Map(specRows.map((r) => [r.id, r]));
 
-    // 既存の明細は自分の区分のまま、新しい明細は一覧の区分。他の仕入の明細 id は見つからない
-    const oldLines =
-      input.id === null
-        ? []
-        : await tx
-            .select({ id: purchaseLines.id, categoryId: items.categoryId })
-            .from(purchaseLines)
-            .innerJoin(specs, eq(specs.id, purchaseLines.specId))
-            .innerJoin(items, eq(items.id, specs.itemId))
-            .where(eq(purchaseLines.documentId, input.id));
-    const oldCategory = new Map(oldLines.map((l) => [l.id, l.categoryId]));
-    const keptIds = input.lines.flatMap((l) => (l.id === null ? [] : [l.id]));
-    if (new Set(keptIds).size !== keptIds.length) throw notFound();
+    const taxRows = await tx
+      .select({ id: taxCategories.id, isSuspended: taxCategories.isSuspended })
+      .from(taxCategories)
+      .where(inArray(taxCategories.id, [...new Set(input.lines.map((l) => l.taxCategoryId))]));
+    const taxSuspended = new Map(taxRows.map((t) => [t.id, t.isSuspended]));
 
     const typeIds = [...new Set(input.lines.flatMap((l) => l.auxiliaries.map((a) => a.typeId)))];
     const auxTypes =
@@ -136,6 +187,7 @@ export async function savePurchase(
               categoryId: auxiliaryQuantityTypes.itemCategoryId,
               name: auxiliaryQuantityTypes.name,
               unitName: units.name,
+              isSuspended: auxiliaryQuantityTypes.isSuspended,
             })
             .from(auxiliaryQuantityTypes)
             .innerJoin(units, eq(units.id, auxiliaryQuantityTypes.unitId))
@@ -146,6 +198,14 @@ export async function savePurchase(
       const category = specCategory.get(line.specId);
       const expected = line.id === null ? input.categoryId : oldCategory.get(line.id);
       if (!category || category.categoryId !== expected) throw notFound();
+      if (category.suspended && !storedSpecIds.has(line.specId)) throw notFound();
+      // 税率区分: 無ければ拒む。停止中は、保存済み・非課税・区分の既定（画面が既定で入れる）だけ通す
+      const taxStopped = taxSuspended.get(line.taxCategoryId);
+      const taxKept =
+        storedTaxIds.has(line.taxCategoryId) ||
+        line.taxCategoryId === NON_TAXABLE_TAX_CATEGORY_ID ||
+        line.taxCategoryId === category.defaultTaxCategoryId;
+      if (taxStopped === undefined || (taxStopped && !taxKept)) throw notFound();
       const error = lineQuantityError(category, line);
       if (error) throw new BusinessError("invalid_input", error);
       const { unitPrice } = line;
@@ -153,6 +213,7 @@ export async function savePurchase(
       const auxiliaries = line.auxiliaries.map((a) => {
         const type = auxType.get(a.typeId);
         if (!type || type.categoryId !== category.categoryId) throw notFound();
+        if (type.isSuspended && !storedTypeIds.has(type.id)) throw notFound();
         return { type, quantity: a.quantity };
       });
       return { line, unitPrice, quantities: normalizeQuantities(category, line), auxiliaries };
