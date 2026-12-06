@@ -4,6 +4,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
@@ -12,8 +13,6 @@ import { Field } from "@/components/form/field";
 import { FormDialog } from "./form-dialog";
 
 type Option = { id: string; name: string };
-const SELECT_CLASS = "h-9 rounded-lg border border-input bg-background px-2 text-sm";
-
 export function ItemCreateDialog({
   create,
   categories,
@@ -57,9 +56,9 @@ export function ItemCreateDialog({
             <Input id="item-create-name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           </Field>
           <Field id="item-create-category" label="区分" errors={errors.fields.categoryId}>
-            <select
+            <NativeSelect
               id="item-create-category"
-              className={SELECT_CLASS}
+              className="w-fit"
               value={categoryId}
               onChange={(e) => setCategoryId(e.target.value)}
             >
@@ -68,12 +67,12 @@ export function ItemCreateDialog({
                   {c.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
           <Field id="item-create-unit" label="単位" errors={errors.fields.unitId}>
-            <select
+            <NativeSelect
               id="item-create-unit"
-              className={SELECT_CLASS}
+              className="w-fit"
               value={unitId}
               onChange={(e) => setUnitId(e.target.value)}
             >
@@ -82,7 +81,7 @@ export function ItemCreateDialog({
                   {u.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
         </>
       )}

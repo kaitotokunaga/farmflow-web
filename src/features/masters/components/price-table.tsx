@@ -7,6 +7,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { numberFromField } from "@/core/number-field";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -34,7 +35,6 @@ const cellKey = (specId: string, revisionId: string, side: Side) => `${specId}/$
 const text = (n: number | null) => (n === null ? "" : String(n));
 /** 空欄は「値なし」。数でないものは NaN にして検証の文言で止める */
 const toPrice = (s: string) => (s.trim() === "" ? null : numberFromField(s));
-const SELECT_CLASS = "h-9 rounded-lg border border-input bg-background px-2 text-sm";
 const STICKY = "sticky z-10 bg-background";
 
 type PriceRevisionColumn = { id: string; effectiveFrom: string; memo: string | null; version: number };
@@ -153,9 +153,9 @@ export function PriceTable({
       <BusyOverlay show={pending} />
       <div className="flex flex-wrap items-center gap-3">
         <div className="mr-auto" />
-        <select
+        <NativeSelect
           aria-label="区分で絞り込み"
-          className={SELECT_CLASS}
+          className="w-fit"
           value={categoryId ?? ""}
           disabled={dirty}
           onChange={(e) => go({ category: e.target.value || null })}
@@ -167,7 +167,7 @@ export function PriceTable({
               {c.isSuspended && "（停止）"}
             </option>
           ))}
-        </select>
+        </NativeSelect>
         <label className="flex items-center gap-2 text-sm">
           <Checkbox
             checked={includeSuspended}

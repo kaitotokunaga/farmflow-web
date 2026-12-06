@@ -2,6 +2,7 @@
 
 // 責務: 仕入の明細 1 件のカード。区分の金額計算方式で欄が変わる（SPEC-003 §3.1）。消した明細はグレーにして復元できる
 import { Field } from "@/components/form/field";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -38,8 +39,6 @@ export type LineCardCategory = {
 };
 
 type TextKey = "quantity" | "grossQuantity" | "inboundQuantity" | "unitPrice" | "memo" | "internalMemo";
-
-const SELECT_CLASS = "h-9 w-full rounded-lg border border-input bg-background px-2 text-sm disabled:opacity-50";
 
 export function PurchaseLineCard({
   no,
@@ -118,9 +117,8 @@ export function PurchaseLineCard({
           <Input id={id("category")} value={category.name} disabled />
         </Field>
         <Field id={id("specId")} label="品目" errors={errors("specId")}>
-          <select
+          <NativeSelect
             id={id("specId")}
-            className={SELECT_CLASS}
             value={line.specId}
             disabled={disabled}
             aria-invalid={!!errors("specId")}
@@ -132,7 +130,7 @@ export function PurchaseLineCard({
                 {s.label}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         {quantities}
         {text("unitPrice", "単価(円)")}
@@ -151,9 +149,8 @@ export function PurchaseLineCard({
           </ToggleGroup>
         </Field>
         <Field id={id("taxCategoryId")} label="税率" errors={errors("taxCategoryId")}>
-          <select
+          <NativeSelect
             id={id("taxCategoryId")}
-            className={SELECT_CLASS}
             value={line.taxCategoryId}
             disabled={disabled}
             aria-invalid={!!errors("taxCategoryId")}
@@ -164,13 +161,13 @@ export function PurchaseLineCard({
                 {t.label}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
       </div>
       <div className="grid grid-cols-1 items-end gap-4 sm:grid-cols-3">
         {text("memo", "メモ", false)}
         {text("internalMemo", "内部メモ", false)}
-        <div className="flex h-9 items-center justify-between rounded-lg bg-blue-50 px-3 dark:bg-blue-950">
+        <div className="flex h-8 items-center justify-between rounded-lg bg-amount px-3 text-amount-foreground">
           <span className="text-sm">金額</span>
           <span className="font-semibold tabular-nums">{amountText}</span>
         </div>

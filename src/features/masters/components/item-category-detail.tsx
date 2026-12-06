@@ -4,6 +4,7 @@
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -45,8 +46,6 @@ type FlagKey = Exclude<keyof CategoryFlags, "pricingMode">;
 
 const NEW_SURCHARGE_NAME = "新しい加算";
 const NEW_AUXILIARY_NAME = "新しい付帯";
-const SELECT_CLASS = "h-9 rounded-lg border border-input bg-background px-2 text-sm disabled:opacity-50";
-
 export function ItemCategoryDetail({
   detail,
   update,
@@ -165,9 +164,9 @@ export function ItemCategoryDetail({
           <Input id="item-category-name" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         <Field id="item-category-tax" label="既定税率区分">
-          <select
+          <NativeSelect
             id="item-category-tax"
-            className={SELECT_CLASS}
+            className="w-fit"
             value={taxId}
             onChange={(e) => setTaxId(e.target.value)}
           >
@@ -176,12 +175,12 @@ export function ItemCategoryDetail({
                 {o.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         <Field id="item-category-pricing" label="金額計算方式">
-          <select
+          <NativeSelect
             id="item-category-pricing"
-            className={SELECT_CLASS}
+            className="w-fit"
             value={flags.pricingMode}
             disabled={flags.allowsSettlementAdjustment}
             onChange={(e) => setFlag({ pricingMode: e.target.value as PricingMode })}
@@ -191,7 +190,7 @@ export function ItemCategoryDetail({
                 {PRICING_MODE_LABEL[m]}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
 
         {flag("allowsOwnHarvest", "自組織で収穫・生産を行う")}
@@ -254,14 +253,14 @@ export function ItemCategoryDetail({
             renderFields={(row, patch) => (
               <label className="flex w-28 flex-col gap-1 text-xs">
                 単位
-                <select className={SELECT_CLASS} value={row.unitId} onChange={(e) => patch({ unitId: e.target.value })}>
+                <NativeSelect className="w-fit" value={row.unitId} onChange={(e) => patch({ unitId: e.target.value })}>
                   {!detail.unitOptions.some((u) => u.id === row.unitId) && <option value="" />}
                   {detail.unitOptions.map((u) => (
                     <option key={u.id} value={u.id}>
                       {u.name}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
               </label>
             )}
           />

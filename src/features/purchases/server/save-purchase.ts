@@ -227,8 +227,10 @@ export async function savePurchase(
       if (error) throw new BusinessError("invalid_input", error);
       const { unitPrice } = line;
       if (unitPrice === null) throw new BusinessError("invalid_input", DECIMAL_MESSAGE);
-      // 付帯は区分が付帯を使うときだけ、種類は 1 明細に 1 つ（画面はそのとおりに送る）
-      if (line.auxiliaries.length > 0 && !category.allowsAuxiliaryQuantity) throw notFound();
+      // 付帯は区分が付帯を使うときだけ（後からオフにしたら保存済みの種類だけ）、種類は 1 明細に 1 つ
+      if (line.auxiliaries.some((a) => !category.allowsAuxiliaryQuantity && !storedTypeIds.has(a.typeId))) {
+        throw notFound();
+      }
       if (new Set(line.auxiliaries.map((a) => a.typeId)).size !== line.auxiliaries.length) throw notFound();
       const auxiliaries = line.auxiliaries.map((a) => {
         const type = auxType.get(a.typeId);

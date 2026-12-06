@@ -39,6 +39,11 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-amount: var(--amount);
+  --color-amount-foreground: var(--amount-foreground);
+  --color-notice: var(--notice);
+  --color-notice-foreground: var(--notice-foreground);
+  --color-notice-border: var(--notice-border);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -49,6 +54,12 @@
 }
 
 :root {
+  /* 金額の強調セル（SPEC-003 のブルー系）とお知らせの帯。画面の色はこの 2 つだけ */
+  --amount: oklch(0.955 0.025 245);
+  --amount-foreground: oklch(0.32 0.09 255);
+  --notice: oklch(0.97 0.018 245);
+  --notice-foreground: oklch(0.3 0.06 255);
+  --notice-border: oklch(0.88 0.05 245);
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
   --card: oklch(1 0 0);
@@ -84,6 +95,11 @@
 }
 
 .dark {
+  --amount: oklch(0.28 0.06 255);
+  --amount-foreground: oklch(0.9 0.05 245);
+  --notice: oklch(0.24 0.045 255);
+  --notice-foreground: oklch(0.9 0.04 245);
+  --notice-border: oklch(0.38 0.07 255);
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);

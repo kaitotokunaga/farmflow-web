@@ -3,6 +3,7 @@
 // 責務: 端数処理の世代の追加／編集ダイアログ（WinUI 版「端数処理の世代を追加／編集」）
 import { useState } from "react";
 
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
@@ -35,9 +36,9 @@ export function RoundingRuleDialog({
       {(errors) => (
         <>
           <Field id={`${id}-method`} label="方法" errors={errors.fields.method}>
-            <select
+            <NativeSelect
               id={`${id}-method`}
-              className="h-9 rounded-lg border border-input bg-transparent px-2 text-sm"
+              className="w-fit"
               value={values.method}
               onChange={(e) => setValues({ ...values, method: e.target.value as RoundingMethod })}
             >
@@ -46,7 +47,7 @@ export function RoundingRuleDialog({
                   {ROUNDING_METHOD_LABEL[m]}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
           <Field id={`${id}-from`} label="適用開始日" errors={errors.fields.effectiveFrom}>
             <Input

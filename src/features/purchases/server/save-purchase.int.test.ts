@@ -451,6 +451,31 @@ describe("savePurchase の入力を信じない検査（書く前に拒む）", 
       expect(await db.select().from(purchaseDocuments).where(eq(purchaseDocuments.partnerId, s.partnerId))).toEqual([]);
     }));
 
+  it("区分の付帯を後からオフにしても、保存済みの付帯の種類は通して残す", () =>
+    withRollback(async (db) => {
+      const s = await setup(db, { allowsAuxiliaryQuantity: true });
+      const aux = await seedAuxiliaryType(db, s.categoryId, "コンテナ", "個");
+      const auxiliaries = [{ typeId: aux.id, quantity: "3" }];
+      const { id } = await savePurchase(
+        USER,
+        purchaseForm({ ...s, lines: [lineForm({ specId: s.specId, auxiliaries })] }),
+        db,
+      );
+      const [{ id: lineId }] = await linesOf(db, id);
+      await db
+        .update(itemCategories)
+        .set({ allowsAuxiliaryQuantity: false })
+        .where(eq(itemCategories.id, s.categoryId));
+      await savePurchase(
+        USER,
+        purchaseForm({ ...s, id, version: 1, lines: [lineForm({ id: lineId, specId: s.specId, auxiliaries })] }),
+        db,
+      );
+      const [l] = await linesOf(db, id);
+      const kept = await db.select().from(purchaseLineAuxiliaries).where(eq(purchaseLineAuxiliaries.lineId, l.id));
+      expect(kept.map((a) => [a.auxiliaryQuantityTypeId, Number(a.quantity)])).toEqual([[aux.id, 3]]);
+    }));
+
   it("停止中の仕入先・規格・品目・税率区分・付帯は新しく選べば拒み、保存済みのものは通す", () =>
     withRollback(async (db) => {
       const s = await setup(db, { allowsAuxiliaryQuantity: true });

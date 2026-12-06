@@ -4,6 +4,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMemo } from "react";
 
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import type { ActionResult } from "@/platform/action-result";
 
@@ -57,9 +58,9 @@ export function ItemCategoryFilter({
 
   return (
     <>
-      <select
+      <NativeSelect
         aria-label="区分で絞り込み"
-        className="h-9 rounded-lg border border-input bg-background px-2 text-sm"
+        className="w-fit"
         value={selected}
         onChange={(e) => router.push(`/settings/items?category=${e.target.value}`)}
       >
@@ -69,7 +70,7 @@ export function ItemCategoryFilter({
             {c.isSuspended && "（停止）"}
           </option>
         ))}
-      </select>
+      </NativeSelect>
       <MasterList
         items={rows}
         basePath="/settings/items"

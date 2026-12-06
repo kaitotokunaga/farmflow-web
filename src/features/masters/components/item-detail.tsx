@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import type { z } from "zod";
 
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
@@ -40,8 +41,6 @@ type Detail = {
   categoryOptions: { id: string; name: string; usesSpecs: boolean; tracksInventory: boolean; isSuspended: boolean }[];
   unitOptions: { id: string; name: string }[];
 };
-
-const SELECT_CLASS = "h-9 rounded-lg border border-input bg-background px-2 text-sm";
 
 export function ItemDetail({
   detail,
@@ -146,9 +145,9 @@ export function ItemDetail({
         </div>
         <FormMessage message={errors.message} />
         <Field id="item-category" label="区分" errors={errors.fields.categoryId}>
-          <select
+          <NativeSelect
             id="item-category"
-            className={SELECT_CLASS}
+            className="w-fit"
             value={categoryId}
             onChange={(e) => setCategoryId(e.target.value)}
           >
@@ -157,19 +156,19 @@ export function ItemDetail({
                 {c.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         <Field id="item-name" label="名称" errors={errors.fields.name}>
           <Input id="item-name" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         <Field id="item-unit" label="単位" errors={errors.fields.unitId}>
-          <select id="item-unit" className={SELECT_CLASS} value={unitId} onChange={(e) => setUnitId(e.target.value)}>
+          <NativeSelect id="item-unit" className="w-fit" value={unitId} onChange={(e) => setUnitId(e.target.value)}>
             {detail.unitOptions.map((u) => (
               <option key={u.id} value={u.id}>
                 {u.name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
         <Field id="item-memo" label="メモ" errors={errors.fields.memo}>
           <Input id="item-memo" value={memo} onChange={(e) => setMemo(e.target.value)} />

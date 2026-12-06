@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import type { z } from "zod";
 import { toast } from "sonner";
 
+import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -174,9 +175,9 @@ export function CompanyForm({
         <Input id="company-bank-branch" {...text("bankBranchName")} />
       </Field>
       <Field id="company-bank-type" label="口座種別">
-        <select
+        <NativeSelect
           id="company-bank-type"
-          className="h-8 w-48 rounded-lg border bg-transparent px-2.5 text-sm"
+          className="w-48"
           value={v.bankAccountType}
           onChange={(e) => set("bankAccountType", e.target.value as typeof v.bankAccountType)}
         >
@@ -186,7 +187,7 @@ export function CompanyForm({
               {t}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </Field>
       <Field id="company-bank-number" label="口座番号">
         <Input id="company-bank-number" {...text("bankAccountNumber")} />

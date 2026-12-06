@@ -10,6 +10,7 @@ import { BusyOverlay } from "@/components/form/busy-overlay";
 import { ConfirmDialog } from "@/components/form/confirm-dialog";
 import { DANGER_BUTTON } from "@/components/form/danger";
 import { Field, FormMessage } from "@/components/form/field";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -175,8 +176,11 @@ export function PurchaseForm({
   });
 
   const categoryOf = (l: LineState) => categories.get(l.categoryId)!;
+  // 区分の付帯を後からオフにしても、保存済みの付帯は出し続ける（出さないと保存で黙って消える）
   const auxTypesOf = (l: LineState) =>
-    categoryOf(l).allowsAuxiliaryQuantity ? data.auxiliaryTypes.filter((t) => t.categoryId === l.categoryId) : [];
+    data.auxiliaryTypes.filter(
+      (t) => t.categoryId === l.categoryId && (categoryOf(l).allowsAuxiliaryQuantity || t.id in l.auxiliaries),
+    );
   const quantityOf = (l: LineState) => settledQuantity(categoryOf(l).pricingMode, tryParseDecimalInput(l.quantity));
   /** 明細金額。null は未確定、"too_large" は円の範囲（int32）を越える入力（保存はサーバーも止める） */
   const amountOf = (l: LineState): number | null | "too_large" => {
@@ -334,7 +338,7 @@ export function PurchaseForm({
 
       <section aria-label="取引" className="flex flex-col gap-4 rounded-xl border bg-card p-4">
         {partner && !partner.hasInvoiceRegistration && (
-          <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm dark:border-blue-900 dark:bg-blue-950">
+          <div className="flex items-center gap-2 rounded-lg border border-notice-border bg-notice px-4 py-2 text-sm text-notice-foreground">
             <span className="flex-1">この仕入先はインボイス未登録です。</span>
             {!readOnly && (
               <InvoiceConfirmDialog partner={partner} confirm={confirmInvoice} onDone={() => resetTaxes(true)} />
@@ -356,9 +360,8 @@ export function PurchaseForm({
             />
           </Field>
           <Field id="purchase-partner" label="仕入先" errors={errors.fields.partnerId}>
-            <select
+            <NativeSelect
               id="purchase-partner"
-              className="h-9 w-full rounded-lg border border-input bg-background px-2 text-sm disabled:opacity-50"
               value={header.partnerId}
               disabled={readOnly}
               aria-invalid={!!errors.fields.partnerId}
@@ -370,7 +373,7 @@ export function PurchaseForm({
                   {p.name}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </Field>
           <Field id="purchase-delivery" label="納品日" errors={errors.fields.deliveryDate}>
             <Input
