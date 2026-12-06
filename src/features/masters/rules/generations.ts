@@ -1,6 +1,7 @@
 // 責務: 世代（消費税率・端数処理）の採用と表示の規則（WinUI 版 GenerationStatus・DisplayLabels と同じ結果）
 import { Decimal } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
+import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
 
 export type GenerationStatus = "current" | "scheduled" | "past";
 export const GENERATION_STATUS_LABEL: Record<GenerationStatus, string> = {
@@ -33,7 +34,7 @@ export const ROUNDING_PRESENCE_ID: Record<RoundingTarget, string> = {
 
 /** 種まきの税率区分（非課税・軽減・標準）。税率0% の旗を変えない（WinUI 版 WellKnownTaxCategories） */
 export const SEEDED_TAX_CATEGORY_IDS: readonly string[] = [
-  "12121212-1212-1212-1212-121212121201",
+  NON_TAXABLE_TAX_CATEGORY_ID,
   "12121212-1212-1212-1212-121212121202",
   "12121212-1212-1212-1212-121212121203",
 ];

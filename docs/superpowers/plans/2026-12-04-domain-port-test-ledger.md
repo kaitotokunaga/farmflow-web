@@ -31,8 +31,8 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | InventoryChangeLog | 2 | 2 | 0 | 2 | Web 版のみ 2 は棚卸ログの要約と、集計なしの在庫カード |
 | ItemCategoryRules | 2 | 2 | 0 | 0 | 2026-12-05 `src/features/masters/rules/item-category-rules.test.ts` へ移した（旗の依存の正規化。入力は依存を満たす形）。legacy は削除 |
 | MasterCatalogUseCase | 2 | 0 | 2 | 0 |  |
-| MoneyRoundingHistory | 3 | 3 | 0 | 0 |  |
-| MoneyRounding | 7 | 7 | 0 | 4 |  |
+| MoneyRoundingHistory | 3 | 3 | 0 | 0 | 2026-12-06 `src/core/money-rounding.test.ts` へ移した（`resolveRoundingMethod` の日付時点・規則なしの既定・0 と整数。未来の日付の規則と別の対象の規則の確認を足した）。legacy のテストは削除 |
+| MoneyRounding | 7 | 7 | 0 | 4 | 2026-12-06 `src/core/money-rounding.test.ts` へ移した（`roundYen` の 7 行、Web 版のみ 4 の `roundQuotient` も。-4.5 の 3 行と `resolveTaxRatePercent` の確認を足した）。legacy の本体（`services/money-rounding.ts`）は `document-amount-service`・`settlement-tax-service` などの legacy が import しているので残す。それらを移すときに消す。テストは削除 |
 | OperationalWorkingSet | 1 | 1 | 0 | 0 |  |
 | PartnerActivityService | 12 | 12 | 0 | 3 |  |
 | PresenceService | 2 | 0 | 2 | 0 | server（Presence は domain に移さない。ADR 003） |
@@ -51,7 +51,7 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | SettlementTaxService | 21 | 21 | 0 | 1 | Web 版のみ 1 は 0 に丸まる区分の符号 |
 | SettlementTransferDueDate | 7 | 5 | 2 | 1 | HTML 2 件は `it.todo`（印刷段階） |
 | SpecRules | 7 | 7 | 0 | 0 | describe は 3 ファイルに分かれる（`spec-rules`・`spec-rules-display`・`item-spec-display`）。`EnsureBaseSpec`・`EnsureVisibleSpecIfUsesSpecs` の期待値は `features/masters/rules/spec-rules.test.ts`（`planVisibleSpec`）へ移した。`lineComboSpecs`・`hidesDisplayName` などは伝票で移すので legacy に残す |
-| UnitPriceResolution | 3 | 3 | 0 | 0 | 2026-12-06: 取引先×規格の例外単価をやめ、規格の単価の改定（F-022）にしたため `unit-price-service` と、そのテストを消した。`No_exception_uses_spec_unit_price` は `price-revision.test.ts` の「改定が無ければ 0」へ。`Latest_effective_exception_wins` は「日付以前で、その側に値がある一番新しい改定を使う」へ。`Resolving_price_does_not_add_exception_history` は規則が無くなったので落とした |
+| UnitPriceResolution | 3 | 3 | 0 | 0 | 2026-12-06: 取引先×規格の例外単価をやめ、規格の単価の改定（F-022）にしたため `unit-price-service` と、そのテストを消した。`No_exception_uses_spec_unit_price` は `src/core/unit-price.test.ts` の「改定が無ければ 0」へ。`Latest_effective_exception_wins` は「日付以前で、その側に値がある一番新しい改定を使う」へ。`Resolving_price_does_not_add_exception_history` は規則が無くなったので落とした |
 | **合計** | **349** | **272** | **77** | **39** | |
 
 内訳（合計 349）: 移植済み 272、他段階 77（server の UseCase 14・Presence 2・InventoryBalance 6 の 22、印刷 55 = Html 18・Text 25・TaxDisplay 10・TransferDueDate の HTML `it.todo` 2）。計画 2 の列は 0 になった。

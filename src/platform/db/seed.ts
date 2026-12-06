@@ -1,5 +1,6 @@
 // 責務: 出荷時の種まき（Q-039）。WinUI 版 PersistenceSeed.cs の HasData と SeedExpenseCategory の固定 ID をそのまま使う。何度流しても同じ（同じ ID・同じ名前があれば入れない）
 // globalSetup と scripts/db-seed.mts が直接読むので、相対 import だけにする（@/ は plain Node で解決できない）
+import { NON_TAXABLE_TAX_CATEGORY_ID } from "../../core/tax-categories";
 import type { Db } from "./client";
 import {
   consumptionTaxRates,
@@ -12,7 +13,6 @@ import {
   units,
 } from "./schema";
 
-const TAX_NON_TAXABLE = "12121212-1212-1212-1212-121212121201";
 const TAX_REDUCED = "12121212-1212-1212-1212-121212121202";
 const TAX_STANDARD = "12121212-1212-1212-1212-121212121203";
 const UNIT_SHIKI = "11111111-1111-1111-1111-111111111116";
@@ -60,7 +60,7 @@ export async function seed(tx: Db): Promise<void> {
   await tx
     .insert(taxCategories)
     .values([
-      { id: TAX_NON_TAXABLE, name: "非課税", isZeroRate: true, sortOrder: 1 },
+      { id: NON_TAXABLE_TAX_CATEGORY_ID, name: "非課税", isZeroRate: true, sortOrder: 1 },
       { id: TAX_REDUCED, name: "軽減税率", sortOrder: 2 },
       { id: TAX_STANDARD, name: "標準税率", sortOrder: 3 },
     ])
