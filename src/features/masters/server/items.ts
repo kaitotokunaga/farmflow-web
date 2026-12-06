@@ -134,7 +134,7 @@ export async function createItem(userId: string, input: CreateItemInput, db: Db 
   });
 }
 
-/** 品目の version で規格ごと止める。区分が在庫を扱わないとき閾値は触らず*/
+/** 品目の version で規格ごと止める。区分が在庫を扱わないとき閾値は触らない */
 export async function updateItem(userId: string, input: UpdateItemInput, db: Db = getDb()): Promise<void> {
   await guardSpecName(() =>
     runInTransaction(db, userId, async (tx) => {

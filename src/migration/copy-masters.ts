@@ -51,8 +51,8 @@ export async function copyMasters(tx: Db): Promise<void> {
        '当初'
      WHERE EXISTS (SELECT 1 FROM legacy.specs)`,
     `INSERT INTO price_revision_lines (revision_id, spec_id, purchase_unit_price, sales_unit_price)
-     SELECT (SELECT id FROM price_revisions), s.id, s.purchase_unit_price, s.sales_unit_price FROM legacy.specs s
-     WHERE EXISTS (SELECT 1 FROM price_revisions)`,
+     SELECT (SELECT id FROM price_revisions WHERE memo = '当初'), s.id, s.purchase_unit_price, s.sales_unit_price FROM legacy.specs s
+     WHERE EXISTS (SELECT 1 FROM price_revisions WHERE memo = '当初')`,
     // 組織情報は 1 行（2 行以上は precheck で止める）
     `INSERT INTO company_profile (id, organization_name, postal_code, address, phone, representative_name,
        has_invoice_registration, invoice_registration_number, invoice_effective_from, bank_name, bank_branch_name,

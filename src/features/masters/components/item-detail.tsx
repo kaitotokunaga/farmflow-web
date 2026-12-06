@@ -1,6 +1,6 @@
 "use client";
 
-// 責務: 品目の詳細。区分・名称・単位・メモ・在庫閾値、規格を使わない区分は使う区分は規格のカード（区分の旗で出し分け）。保存は品目と規格を 1 回で
+// 責務: 品目の詳細。区分・名称・単位・メモ・在庫閾値、規格を使う区分は規格のカード（区分の旗で出し分け）。保存は品目と規格を 1 回で
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import type { z } from "zod";
