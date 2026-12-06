@@ -137,16 +137,12 @@ export async function seed(tx: Db): Promise<void> {
         itemId: "66666666-6666-6666-6666-666666666601",
         name: "__BASE__",
         isBase: true,
-        purchaseUnitPrice: 0,
-        salesUnitPrice: 0,
       },
       {
         id: "77777777-7777-7777-7777-777777777702",
         itemId: "66666666-6666-6666-6666-666666666602",
         name: "__BASE__",
         isBase: true,
-        purchaseUnitPrice: 0,
-        salesUnitPrice: 0,
       },
     ])
     .onConflictDoNothing();

@@ -16,7 +16,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { purchaseKind, roundingMethod, unitPriceTaxMode, versionChange } from "./enums";
-import { auxiliaryQuantityTypes, partners, specs, taxCategories, unitPriceExceptions } from "./masters";
+import { auxiliaryQuantityTypes, partners, specs, taxCategories } from "./masters";
 import { settlementUnits } from "./settlements";
 import { auditColumns, fk } from "./system";
 
@@ -70,7 +70,6 @@ export const purchaseLines = pgTable(
     quantity: qty("quantity"),
     unitPrice: qty("unit_price").notNull(),
     unitPriceTaxMode: unitPriceTaxMode("unit_price_tax_mode").notNull(),
-    appliedUnitPriceId: uuid("applied_unit_price_id"),
     taxCategoryId: uuid("tax_category_id").notNull(),
     lineAmount: integer("line_amount"),
     memo: text("memo"),
@@ -80,12 +79,10 @@ export const purchaseLines = pgTable(
     fk("purchase_lines", t.documentId, purchaseDocuments.id, "cascade"),
     fk("purchase_lines", t.specId, specs.id),
     fk("purchase_lines", t.partnerId, partners.id),
-    fk("purchase_lines", t.appliedUnitPriceId, unitPriceExceptions.id),
     fk("purchase_lines", t.taxCategoryId, taxCategories.id),
     unique("purchase_lines_document_id_line_no_key").on(t.documentId, t.lineNo),
     index("purchase_lines_spec_id_partner_id_idx").on(t.specId, t.partnerId),
     index("purchase_lines_partner_id_idx").on(t.partnerId),
-    index("purchase_lines_applied_unit_price_id_idx").on(t.appliedUnitPriceId),
     index("purchase_lines_tax_category_id_idx").on(t.taxCategoryId),
     check("purchase_lines_gross_quantity_check", sql`${t.grossQuantity} <> 0`),
     check("purchase_lines_inbound_quantity_check", sql`${t.inboundQuantity} <> 0`),

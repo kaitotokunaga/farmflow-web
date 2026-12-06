@@ -24,12 +24,7 @@ export type ItemDetailData = Pick<
   ItemRow,
   "id" | "name" | "categoryId" | "unitId" | "memo" | "isSuspended" | "stockLow" | "stockMax" | "version"
 > & {
-  basePurchaseUnitPrice: number;
-  baseSalesUnitPrice: number;
-  specs: Pick<
-    SpecRow,
-    "id" | "name" | "purchaseUnitPrice" | "salesUnitPrice" | "memo" | "isSuspended" | "stockLow" | "stockMax"
-  >[];
+  specs: Pick<SpecRow, "id" | "name" | "memo" | "isSuspended" | "stockLow" | "stockMax">[];
   categoryOptions: (Pick<CategoryRow, "id" | "name" | "usesSpecs" | "tracksInventory"> & { isSuspended: boolean })[];
   unitOptions: { id: string; name: string }[];
 };
@@ -65,7 +60,6 @@ export async function getItem(id: string, db: Db = getDb()): Promise<ItemDetailD
   const [item] = await db.select().from(items).where(eq(items.id, id));
   if (!item) return null;
   const all = await db.select().from(specs).where(eq(specs.itemId, id)).orderBy(asc(specs.sortOrder), asc(specs.name));
-  const base = all.find((s) => s.isBase);
   const [categoryOptions, unitOptions] = await Promise.all([
     db
       .select({
@@ -94,15 +88,11 @@ export async function getItem(id: string, db: Db = getDb()): Promise<ItemDetailD
     stockLow: item.stockLow,
     stockMax: item.stockMax,
     version: item.version,
-    basePurchaseUnitPrice: base?.purchaseUnitPrice ?? 0,
-    baseSalesUnitPrice: base?.salesUnitPrice ?? 0,
     specs: all
       .filter((s) => !s.isBase)
       .map((s) => ({
         id: s.id,
         name: s.name,
-        purchaseUnitPrice: s.purchaseUnitPrice,
-        salesUnitPrice: s.salesUnitPrice,
         memo: s.memo,
         isSuspended: s.isSuspended,
         stockLow: s.stockLow,
@@ -125,7 +115,7 @@ async function getCategory(tx: Db, id: string) {
   return c;
 }
 
-/** 並び順はその区分の最大＋1。ベース規格（単価 0）を作り、区分が規格を使えば「規格1」も */
+/** 並び順はその区分の最大＋1。ベース規格を作り、区分が規格を使えば「規格1」も */
 export async function createItem(userId: string, input: CreateItemInput, db: Db = getDb()): Promise<{ id: string }> {
   return runInTransaction(db, userId, async (tx) => {
     const category = await getCategory(tx, input.categoryId);
@@ -138,19 +128,13 @@ export async function createItem(userId: string, input: CreateItemInput, db: Db 
         sortOrder: sql`(select coalesce(max(${items.sortOrder}), -1) + 1 from ${items} where ${items.categoryId} = ${input.categoryId})`,
       })
       .returning({ id: items.id });
-    await tx.insert(specs).values({
-      itemId: row.id,
-      name: BASE_SPEC_NAME,
-      isBase: true,
-      purchaseUnitPrice: 0,
-      salesUnitPrice: 0,
-    });
+    await tx.insert(specs).values({ itemId: row.id, name: BASE_SPEC_NAME, isBase: true });
     await ensureVisibleSpecs(tx, [row.id], category.usesSpecs);
     return row;
   });
 }
 
-/** 品目の version で規格ごと止める。区分が在庫を扱わないとき閾値は触らず、規格を使わないときはベースの単価だけ保存する */
+/** 品目の version で規格ごと止める。区分が在庫を扱わないとき閾値は触らず*/
 export async function updateItem(userId: string, input: UpdateItemInput, db: Db = getDb()): Promise<void> {
   await guardSpecName(() =>
     runInTransaction(db, userId, async (tx) => {
@@ -187,8 +171,6 @@ export async function updateItem(userId: string, input: UpdateItemInput, db: Db 
         for (const [i, r] of input.specs.entries()) {
           const values = {
             name: r.name,
-            purchaseUnitPrice: r.purchaseUnitPrice,
-            salesUnitPrice: r.salesUnitPrice,
             memo: orNull(r.memo),
             isSuspended: r.isSuspended,
             sortOrder: i + 1,
@@ -201,11 +183,6 @@ export async function updateItem(userId: string, input: UpdateItemInput, db: Db 
           if (!existing.has(r.id)) throw notFound();
           await tx.update(specs).set(values).where(eq(specs.id, r.id));
         }
-      } else {
-        await tx
-          .update(specs)
-          .set({ purchaseUnitPrice: input.basePurchaseUnitPrice, salesUnitPrice: input.baseSalesUnitPrice })
-          .where(and(eq(specs.itemId, input.id), eq(specs.isBase, true)));
       }
       await ensureVisibleSpecs(tx, [input.id], category.usesSpecs);
     }),

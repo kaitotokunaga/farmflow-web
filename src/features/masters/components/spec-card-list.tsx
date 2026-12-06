@@ -1,6 +1,6 @@
 "use client";
 
-// 責務: 品目の詳細の規格のカード（名称・単価・メモ・閾値・停止）。保存済みのカードだけドラッグで並べ替え、保存前のカードは後ろに並べて消せる
+// 責務: 品目の詳細の規格のカード（名称・メモ・閾値・停止）。保存済みのカードだけドラッグで並べ替え、保存前のカードは後ろに並べて消せる
 import {
   closestCenter,
   DndContext,
@@ -31,8 +31,6 @@ export type SpecCardRow = {
   key: string;
   id?: string;
   name: string;
-  purchaseUnitPrice: string;
-  salesUnitPrice: string;
   memo: string;
   isSuspended: boolean;
   stockLow: string;
@@ -187,10 +185,6 @@ function Card({
             <XIcon />
           </Button>
         )}
-      </div>
-      <div className="flex gap-2">
-        {text("規定仕入単価", "purchaseUnitPrice", true)}
-        {text("規定販売単価", "salesUnitPrice", true)}
       </div>
       {text("メモ", "memo")}
       {tracksInventory && (

@@ -56,7 +56,6 @@ export const ROW_COUNT_PAIRS: [string, string, string][] = [
   ["auxiliary_quantity_types", "legacy.auxiliary_quantity_types", "auxiliary_quantity_types"],
   ["items", "legacy.items", seeded("items")],
   ["specs", "legacy.specs", seeded("specs")],
-  ["unit_price_exceptions", "legacy.unit_price_exceptions", "unit_price_exceptions"],
   ["company_profile", "legacy.company_profiles", "company_profile"],
   ["purchase_documents", "legacy.purchase_documents", "purchase_documents"],
   ["purchase_lines", latest("purchase_lines", "purchase_document_revisions"), "purchase_lines"],

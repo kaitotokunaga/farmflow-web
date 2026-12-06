@@ -15,7 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { roundingMethod, shippingStatus, unitPriceTaxMode, versionChange } from "./enums";
-import { auxiliaryQuantityTypes, partners, specs, surchargeTypes, taxCategories, unitPriceExceptions } from "./masters";
+import { auxiliaryQuantityTypes, partners, specs, surchargeTypes, taxCategories } from "./masters";
 import { settlementUnits } from "./settlements";
 import { auditColumns, fk } from "./system";
 
@@ -67,7 +67,6 @@ export const salesLines = pgTable(
     quantity: qty("quantity").notNull(),
     unitPrice: qty("unit_price").notNull(),
     unitPriceTaxMode: unitPriceTaxMode("unit_price_tax_mode").notNull(),
-    appliedUnitPriceId: uuid("applied_unit_price_id"),
     taxCategoryId: uuid("tax_category_id").notNull(),
     surchargeTypeId: uuid("surcharge_type_id"),
     surchargeName: text("surcharge_name"),
@@ -80,13 +79,11 @@ export const salesLines = pgTable(
     fk("sales_lines", t.documentId, salesDocuments.id, "cascade"),
     fk("sales_lines", t.specId, specs.id),
     fk("sales_lines", t.sourcePartnerId, partners.id),
-    fk("sales_lines", t.appliedUnitPriceId, unitPriceExceptions.id),
     fk("sales_lines", t.taxCategoryId, taxCategories.id),
     fk("sales_lines", t.surchargeTypeId, surchargeTypes.id),
     unique("sales_lines_document_id_line_no_key").on(t.documentId, t.lineNo),
     index("sales_lines_spec_id_source_partner_id_idx").on(t.specId, t.sourcePartnerId),
     index("sales_lines_source_partner_id_idx").on(t.sourcePartnerId),
-    index("sales_lines_applied_unit_price_id_idx").on(t.appliedUnitPriceId),
     index("sales_lines_tax_category_id_idx").on(t.taxCategoryId),
     index("sales_lines_surcharge_type_id_idx").on(t.surchargeTypeId),
     check("sales_lines_quantity_check", sql`${t.quantity} <> 0`),

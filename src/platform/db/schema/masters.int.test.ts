@@ -160,20 +160,49 @@ test("partners: 登録ありで番号が NULL は拒む", async () => {
   });
 });
 
-test("specs: 単価が NULL は拒む", async () => {
+/** 規格を 1 件作る（品目・区分・単位・税区分も） */
+async function makeSpec(db: Db) {
+  await db.execute(sql`insert into tax_categories (id, name) values (${TAX}, 't')`);
+  await db.execute(
+    sql`insert into item_categories (id, name, default_tax_category_id) values ('00000000-0000-0000-0000-0000000000a2', 't', ${TAX})`,
+  );
+  await db.execute(sql`insert into units (id, name) values ('00000000-0000-0000-0000-0000000000a3', 't')`);
+  await db.execute(
+    sql`insert into items (id, category_id, name, unit_id) values ('00000000-0000-0000-0000-0000000000a4', '00000000-0000-0000-0000-0000000000a2', 't', '00000000-0000-0000-0000-0000000000a3')`,
+  );
+  const [s] = await db.execute<{ id: string }>(
+    sql`insert into specs (item_id, name) values ('00000000-0000-0000-0000-0000000000a4', 's') returning id`,
+  );
+  return s.id;
+}
+
+test("price_revisions: 同じ日付の改定は拒む", async () => {
   await withRollback(async (db) => {
-    await db.execute(sql`insert into tax_categories (id, name) values (${TAX}, 't')`);
-    await db.execute(
-      sql`insert into item_categories (id, name, default_tax_category_id) values ('00000000-0000-0000-0000-0000000000a2', 't', ${TAX})`,
-    );
-    await db.execute(sql`insert into units (id, name) values ('00000000-0000-0000-0000-0000000000a3', 't')`);
-    await db.execute(
-      sql`insert into items (id, category_id, name, unit_id) values ('00000000-0000-0000-0000-0000000000a4', '00000000-0000-0000-0000-0000000000a2', 't', '00000000-0000-0000-0000-0000000000a3')`,
-    );
+    await db.execute(sql`insert into price_revisions (effective_from) values ('2026-04-01')`);
     const r = await violated(db, (tx) =>
-      tx.execute(sql`insert into specs (item_id, name) values ('00000000-0000-0000-0000-0000000000a4', 's')`),
+      tx.execute(sql`insert into price_revisions (effective_from) values ('2026-04-01')`),
     );
-    expect(r).toMatch(/null value in column "purchase_unit_price"/);
+    expect(r).toBe("price_revisions_effective_from_key");
+  });
+});
+
+test("price_revision_lines: 2 つとも NULL・負の単価・同じ規格の重複は拒む", async () => {
+  await withRollback(async (db) => {
+    const spec = await makeSpec(db);
+    const [rev] = await db.execute<{ id: string }>(
+      sql`insert into price_revisions (effective_from) values ('2026-04-01') returning id`,
+    );
+    const add = (tx: Db, p: string, q: string) =>
+      tx.execute(
+        sql.raw(
+          `insert into price_revision_lines (revision_id, spec_id, purchase_unit_price, sales_unit_price) values ('${rev.id}', '${spec}', ${p}, ${q})`,
+        ),
+      );
+    expect(await violated(db, (tx) => add(tx, "null", "null"))).toBe("price_revision_lines_not_empty");
+    expect(await violated(db, (tx) => add(tx, "-1", "1"))).toBe("price_revision_lines_price_check");
+    expect(await violated(db, (tx) => add(tx, "1", "-1"))).toBe("price_revision_lines_price_check");
+    await add(db, "0", "null");
+    expect(await violated(db, (tx) => add(tx, "1", "1"))).toBe("price_revision_lines_revision_id_spec_id_key");
   });
 });
 

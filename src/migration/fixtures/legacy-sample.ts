@@ -124,7 +124,7 @@ export async function truncatePublic(tx: Db): Promise<void> {
   await tx.execute(sql.raw(`SET LOCAL client_min_messages = warning`));
   await tx.execute(
     sql.raw(`TRUNCATE partners, units, tax_categories, consumption_tax_rates, rounding_rules, item_categories,
-      surcharge_types, auxiliary_quantity_types, items, specs, unit_price_exceptions, company_profile,
+      surcharge_types, auxiliary_quantity_types, items, specs, price_revisions, price_revision_lines, company_profile,
       purchase_documents, sales_documents, settlement_units, cash_entries, inventory_adjustments, number_sequences,
       edit_presences, backup_history CASCADE`),
   );

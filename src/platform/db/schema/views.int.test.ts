@@ -63,10 +63,7 @@ async function masters(db: Db) {
       db,
       `insert into items (id, category_id, name, unit_id) values ('${spec}', '${cat}', 'i-${spec}', '${UNIT}')`,
     );
-    await run(
-      db,
-      `insert into specs (id, item_id, name, is_base, purchase_unit_price, sales_unit_price) values ('${spec}', '${spec}', '__BASE__', true, 0, 0)`,
-    );
+    await run(db, `insert into specs (id, item_id, name, is_base) values ('${spec}', '${spec}', '__BASE__', true)`);
   }
   await run(
     db,

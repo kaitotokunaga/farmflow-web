@@ -36,6 +36,13 @@
       "when": 1796442017606,
       "tag": "0004_public_barracuda",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796526000395,
+      "tag": "0005_price_revisions",
+      "breakpoints": true
     }
   ]
 }

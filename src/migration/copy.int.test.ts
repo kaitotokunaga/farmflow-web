@@ -43,7 +43,6 @@ test("行数: 旧と新が一致する（設計 §6.6）", async () => {
       ["legacy.auxiliary_quantity_types", "auxiliary_quantity_types"],
       ["legacy.items", "items"],
       ["legacy.specs", "specs"],
-      ["legacy.unit_price_exceptions", "unit_price_exceptions"],
       ["legacy.company_profiles", "company_profile"],
       ["legacy.purchase_documents", "purchase_documents"],
       [
@@ -220,7 +219,6 @@ test("伝票の版: リビジョンの数だけ行があり、snapshot はヘッ
           quantity: "10.0000",
           unitPrice: "100.0000",
           unitPriceTaxMode: "exclusive",
-          appliedUnitPriceId: I.unitPriceException,
           taxCategoryId: I.taxReduced,
           lineAmount: 1000,
           memo: "明細メモ",
@@ -264,6 +262,35 @@ test("閾値: spec_id が NULL の閾値は items、ある閾値は specs に入
       { id: I.specWeight, stock_low: "10.0000", stock_max: "100.0000" },
       { id: I.specStandard, stock_low: null, stock_max: null },
     ]);
+  });
+});
+
+const initialLines = (db: Db) =>
+  q(
+    db,
+    `SELECT r.effective_from::text AS d, r.memo, l.spec_id, l.purchase_unit_price, l.sales_unit_price
+     FROM price_revision_lines l JOIN price_revisions r ON r.id = l.revision_id ORDER BY l.spec_id`,
+  );
+
+test("単価: 旧の規格の単価が「当初」の改定（2000-01-01）の中身に入り、0 も値になる。例外単価は移さない", async () => {
+  await withRollback(async (db) => {
+    await prepare(db);
+    await q(db, `UPDATE legacy.specs SET sales_unit_price = 0 WHERE id = '${I.specStandard}'`);
+    await copyAll(db);
+    expect((await initialLines(db)).map((r) => ({ ...r }))).toEqual([
+      { d: "2000-01-01", memo: "当初", spec_id: I.specWeight, purchase_unit_price: 100, sales_unit_price: 150 },
+      { d: "2000-01-01", memo: "当初", spec_id: I.specStandard, purchase_unit_price: 150, sales_unit_price: 0 },
+    ]);
+    expect((await one<{ n: number }>(db, `SELECT count(*)::int AS n FROM price_revisions`)).n).toBe(1);
+  });
+});
+
+test("単価: 旧の伝票日が 2000-01-01 より前なら、当初はその日", async () => {
+  await withRollback(async (db) => {
+    await prepare(db);
+    await q(db, `UPDATE legacy.purchase_document_revisions SET purchase_date = '1999-12-01' WHERE is_latest`);
+    await copyAll(db);
+    expect((await initialLines(db)).map((r) => r.d)).toEqual(["1999-12-01", "1999-12-01"]);
   });
 });
 

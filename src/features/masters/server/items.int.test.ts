@@ -3,7 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 
 import type { Db } from "@/platform/db/client";
-import { itemCategories, items, specs, units } from "@/platform/db/schema";
+import { itemCategories, items, priceRevisionLines, priceRevisions, specs, units } from "@/platform/db/schema";
 import { withRollback } from "@/testing/with-rollback";
 
 import type { UpdateItemInput } from "../rules/item-input";
@@ -29,8 +29,6 @@ const specsOf = (db: Db, itemId: string) =>
 
 const row = (name: string, extra: Partial<UpdateItemInput["specs"][number]> = {}) => ({
   name,
-  purchaseUnitPrice: 100,
-  salesUnitPrice: 200,
   memo: "",
   isSuspended: false,
   stockLow: null,
@@ -50,8 +48,6 @@ async function setup(db: Db, flags = { usesSpecs: true, tracksInventory: true })
     categoryId,
     unitId,
     memo: "",
-    basePurchaseUnitPrice: 0,
-    baseSalesUnitPrice: 0,
     specs: [],
     stockLow: null,
     stockMax: null,
@@ -61,12 +57,12 @@ async function setup(db: Db, flags = { usesSpecs: true, tracksInventory: true })
   return { id, categoryId, unitId, input, first };
 }
 
-test("作成: 規格 ON はベース（単価 0）と「規格1」、OFF はベースだけ", async () => {
+test("作成: 規格 ON はベースと「規格1」、OFF はベースだけ", async () => {
   await withRollback(async (db) => {
     const on = await setup(db);
-    expect((await specsOf(db, on.id)).map((s) => [s.name, s.isBase, s.purchaseUnitPrice])).toEqual([
-      ["__BASE__", true, 0],
-      ["規格1", false, 0],
+    expect((await specsOf(db, on.id)).map((s) => [s.name, s.isBase])).toEqual([
+      ["__BASE__", true],
+      ["規格1", false],
     ]);
   });
   await withRollback(async (db) => {
@@ -75,22 +71,38 @@ test("作成: 規格 ON はベース（単価 0）と「規格1」、OFF はベ�
   });
 });
 
-test("区分を規格 ON へ移して保存すると「規格1」ができ、単価はベースから", async () => {
+/** ベース規格に改定の中身（単価）を 1 件つける。改定は日付の一意があるので毎回別の日付 */
+async function givePrices(db: Db, specId: string, purchase: number | null, sales: number | null) {
+  const [r] = await db
+    .insert(priceRevisions)
+    .values({ effectiveFrom: "2001-02-03" })
+    .onConflictDoUpdate({ target: priceRevisions.effectiveFrom, set: { memo: "x" } })
+    .returning({ id: priceRevisions.id });
+  await db
+    .insert(priceRevisionLines)
+    .values({ revisionId: r.id, specId, purchaseUnitPrice: purchase, salesUnitPrice: sales });
+}
+
+const linesOf = (db: Db, specId: string) =>
+  db
+    .select({ p: priceRevisionLines.purchaseUnitPrice, s: priceRevisionLines.salesUnitPrice })
+    .from(priceRevisionLines)
+    .where(eq(priceRevisionLines.specId, specId));
+
+test("区分を規格 ON へ移して保存すると「規格1」ができ、単価（改定の中身）はベースから写る", async () => {
   await withRollback(async (db) => {
     const off = await setup(db, { usesSpecs: false, tracksInventory: false });
-    await updateItem(USER, off.input({ basePurchaseUnitPrice: 30, baseSalesUnitPrice: 50 }), db);
-    expect((await specsOf(db, off.id)).map((s) => [s.name, s.purchaseUnitPrice, s.salesUnitPrice])).toEqual([
-      ["__BASE__", 30, 50],
-    ]);
+    const base = (await specsOf(db, off.id))[0];
+    await givePrices(db, base.id, 30, null);
     const on = await category(db, "区分ON", { usesSpecs: true, tracksInventory: false });
     const d = (await getItem(off.id, db))!;
     await updateItem(USER, off.input({ version: d.version, categoryId: on }), db);
-    expect(
-      (await specsOf(db, off.id)).map((s) => [s.name, s.purchaseUnitPrice, s.salesUnitPrice, s.sortOrder]),
-    ).toEqual([
-      ["__BASE__", 30, 50, 0],
-      ["規格1", 30, 50, 1],
+    const all = await specsOf(db, off.id);
+    expect(all.map((s) => [s.name, s.sortOrder])).toEqual([
+      ["__BASE__", 0],
+      ["規格1", 1],
     ]);
+    expect(await linesOf(db, all[1].id)).toEqual([{ p: 30, s: null }]);
   });
 });
 
@@ -124,13 +136,11 @@ test("同名の規格は fieldErrors specs、別の品目の規格は拒む", as
   });
 });
 
-test("規格 OFF の区分ではベースの単価だけが変わり、規格の行には触らない", async () => {
+test("規格 OFF の区分では規格の行に触らない", async () => {
   await withRollback(async (db) => {
     const a = await setup(db, { usesSpecs: false, tracksInventory: false });
-    await updateItem(USER, a.input({ basePurchaseUnitPrice: 7, baseSalesUnitPrice: 9, specs: [row("無視")] }), db);
-    const all = await specsOf(db, a.id);
-    expect(all.map((s) => [s.name, s.purchaseUnitPrice, s.salesUnitPrice])).toEqual([["__BASE__", 7, 9]]);
-    expect((await getItem(a.id, db))!.basePurchaseUnitPrice).toBe(7);
+    await updateItem(USER, a.input({ specs: [row("無視")] }), db);
+    expect((await specsOf(db, a.id)).map((s) => s.name)).toEqual(["__BASE__"]);
   });
 });
 
@@ -152,13 +162,12 @@ test("区分を規格 ON で保存: 見える規格 0 件の品目に「規格1�
     const unitId = await unit(db);
     const a = await createItem(USER, { name: "A", categoryId: cid, unitId }, db);
     const b = await createItem(USER, { name: "B", categoryId: cid, unitId }, db);
-    await db
-      .insert(specs)
-      .values({ itemId: b.id, name: "既存", purchaseUnitPrice: 1, salesUnitPrice: 2, sortOrder: 3 });
-    await db
-      .update(specs)
-      .set({ purchaseUnitPrice: 11, salesUnitPrice: 22 })
+    await db.insert(specs).values({ itemId: b.id, name: "既存", sortOrder: 3 });
+    const [aBase] = await db
+      .select()
+      .from(specs)
       .where(and(eq(specs.itemId, a.id), eq(specs.isBase, true)));
+    await givePrices(db, aBase.id, 11, 22);
     const [c] = await db.select().from(itemCategories).where(eq(itemCategories.id, cid));
     await updateItemCategory(
       USER,
@@ -183,10 +192,9 @@ test("区分を規格 ON で保存: 見える規格 0 件の品目に「規格1�
       },
       db,
     );
-    expect((await specsOf(db, a.id)).map((s) => [s.name, s.purchaseUnitPrice, s.salesUnitPrice])).toEqual([
-      ["__BASE__", 11, 22],
-      ["規格1", 11, 22],
-    ]);
+    const aSpecs = await specsOf(db, a.id);
+    expect(aSpecs.map((s) => s.name)).toEqual(["__BASE__", "規格1"]);
+    expect(await linesOf(db, aSpecs[1].id)).toEqual([{ p: 11, s: 22 }]);
     expect((await specsOf(db, b.id)).map((s) => s.name)).toEqual(["__BASE__", "既存"]);
   });
 });

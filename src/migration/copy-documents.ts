@@ -21,7 +21,7 @@ const PURCHASE_LINES = `
     l.partner_id AS "partnerId", l.gross_quantity AS "grossQuantity", l.inbound_quantity AS "inboundQuantity",
     CASE WHEN u.unconfirmed THEN NULL ELSE l.quantity END AS "quantity", l.unit_price::numeric(18,4) AS "unitPrice",
     ${enumCase("l.unit_price_tax_mode", E.unitPriceTaxMode, "unit_price_tax_mode", "purchase_lines.unit_price_tax_mode")} AS "unitPriceTaxMode",
-    l.applied_unit_price_id AS "appliedUnitPriceId", l.tax_category_id AS "taxCategoryId",
+    l.tax_category_id AS "taxCategoryId",
     CASE WHEN u.unconfirmed THEN NULL ELSE l.line_amount END AS "lineAmount", l.memo, l.internal_memo AS "internalMemo",
     l.revision_id AS rev, r.is_latest AS latest
   FROM legacy.purchase_lines l
@@ -46,7 +46,7 @@ const SALES_LINES = `
   SELECT l.id, r.document_id AS "documentId", l.sort_order + 1 AS "lineNo", l.spec_id AS "specId",
     l.source_partner_id AS "sourcePartnerId", l.quantity, l.unit_price::numeric(18,4) AS "unitPrice",
     ${enumCase("l.unit_price_tax_mode", E.unitPriceTaxMode, "unit_price_tax_mode", "sales_lines.unit_price_tax_mode")} AS "unitPriceTaxMode",
-    l.applied_unit_price_id AS "appliedUnitPriceId", l.tax_category_id AS "taxCategoryId",
+    l.tax_category_id AS "taxCategoryId",
     CASE WHEN l.apply_surcharge THEN l.applied_surcharge_type_id END AS "surchargeTypeId",
     CASE WHEN l.apply_surcharge THEN l.surcharge_name_snapshot END AS "surchargeName",
     CASE WHEN l.apply_surcharge THEN l.surcharge_unit_price END AS "surchargeUnitPrice",
@@ -91,9 +91,9 @@ export async function copyDocuments(tx: Db): Promise<void> {
        "invoiceRegistrationConfirmed", memo, "internalMemo", "settlementUnitId", "voidedAt", "version", "docAt", "revAt"
      FROM (${PURCHASE_HEADERS}) h WHERE latest`,
     `INSERT INTO purchase_lines (id, document_id, line_no, spec_id, partner_id, gross_quantity, inbound_quantity, quantity,
-       unit_price, unit_price_tax_mode, applied_unit_price_id, tax_category_id, line_amount, memo, internal_memo)
+       unit_price, unit_price_tax_mode, tax_category_id, line_amount, memo, internal_memo)
      SELECT id, "documentId", "lineNo", "specId", "partnerId", "grossQuantity", "inboundQuantity", "quantity", "unitPrice",
-       "unitPriceTaxMode", "appliedUnitPriceId", "taxCategoryId", "lineAmount", memo, "internalMemo"
+       "unitPriceTaxMode", "taxCategoryId", "lineAmount", memo, "internalMemo"
      FROM (${PURCHASE_LINES}) l WHERE latest`,
     `INSERT INTO purchase_line_auxiliaries (id, line_id, auxiliary_quantity_type_id, name, unit_name, quantity)
      SELECT a.id, a."lineId", a."auxiliaryQuantityTypeId", a.name, a."unitName", a.quantity
@@ -111,10 +111,10 @@ export async function copyDocuments(tx: Db): Promise<void> {
        "settlementUnitId", "voidedAt", "version", "docAt", "revAt"
      FROM (${SALES_HEADERS}) h WHERE latest`,
     `INSERT INTO sales_lines (id, document_id, line_no, spec_id, source_partner_id, quantity, unit_price,
-       unit_price_tax_mode, applied_unit_price_id, tax_category_id, surcharge_type_id, surcharge_name,
+       unit_price_tax_mode, tax_category_id, surcharge_type_id, surcharge_name,
        surcharge_unit_price, line_amount, memo, internal_memo)
      SELECT id, "documentId", "lineNo", "specId", "sourcePartnerId", quantity, "unitPrice", "unitPriceTaxMode",
-       "appliedUnitPriceId", "taxCategoryId", "surchargeTypeId", "surchargeName", "surchargeUnitPrice", "lineAmount",
+       "taxCategoryId", "surchargeTypeId", "surchargeName", "surchargeUnitPrice", "lineAmount",
        memo, "internalMemo"
      FROM (${SALES_LINES}) l WHERE latest`,
     `INSERT INTO sales_line_auxiliaries (id, line_id, auxiliary_quantity_type_id, name, unit_name, quantity)

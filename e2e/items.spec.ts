@@ -56,7 +56,6 @@ test("区分で絞り込む → 作る → 規格のカード → 閾値の誤�
   const card2 = page.getByRole("group", { name: "規格カード 2" });
   await expect(card2.getByLabel("規格名")).toHaveValue("新しい規格");
   await card2.getByLabel("規格名").fill("E2E規格B");
-  await card2.getByLabel("規定販売単価").fill("120");
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText("品目・規格を保存しました。").first()).toBeVisible();
   await expect(page.getByRole("button", { name: /のカードを消す$/ })).toHaveCount(0);
@@ -87,13 +86,13 @@ test("区分で絞り込む → 作る → 規格のカード → 閾値の誤�
   await expect(page.getByRole("button", { name: "利用を停止する" })).toBeVisible();
 });
 
-test("規格を使わない区分（諸経費）の品目は単価だけ", async ({ page }) => {
+test("規格を使わない区分（諸経費）の品目は規格も在庫閾値も出ない", async ({ page }) => {
   test.setTimeout(90_000);
   await logIn(page);
   await page.getByRole("link", { name: "品目", exact: true }).click();
   const name = unique("E2E品目");
   await createItem(page, name, "諸経費");
-  await expect(page.getByRole("region", { name: "単価" }).getByLabel("規定仕入単価")).toBeVisible();
+  await expect(page.getByRole("region", { name: "単価" })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "規格", exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "在庫閾値" })).toHaveCount(0);
 });

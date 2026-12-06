@@ -59,8 +59,6 @@ export const SpecRowInput = z
       .trim()
       .min(1, "規格名を入力してください")
       .refine((n) => n !== BASE_SPEC_NAME, "この規格名は使えません"),
-    purchaseUnitPrice: UnitPrice,
-    salesUnitPrice: UnitPrice,
     memo: z.string(),
     isSuspended: z.boolean(),
     ...thresholdFields,
@@ -76,8 +74,6 @@ export const UpdateItemInput = z
     categoryId: MasterId,
     unitId: MasterId,
     memo: z.string(),
-    basePurchaseUnitPrice: UnitPrice,
-    baseSalesUnitPrice: UnitPrice,
     specs: z.array(SpecRowInput).refine((rows) => {
       const ids = rows.flatMap((r) => (r.id ? [r.id] : []));
       return new Set(ids).size === ids.length;

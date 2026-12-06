@@ -253,8 +253,6 @@ export const specs = pgTable(
     itemId: uuid("item_id").notNull(),
     name: text("name").notNull(),
     isBase: boolean("is_base").notNull().default(false),
-    purchaseUnitPrice: integer("purchase_unit_price").notNull(),
-    salesUnitPrice: integer("sales_unit_price").notNull(),
     sortOrder: integer("sort_order").notNull().default(0),
     memo: text("memo"),
     isSuspended: boolean("is_suspended").notNull().default(false),
@@ -278,30 +276,46 @@ export const specs = pgTable(
   ],
 );
 
-export const unitPriceExceptions = pgTable(
-  "unit_price_exceptions",
+export const priceRevisions = pgTable(
+  "price_revisions",
   {
     id: id(),
-    partnerId: uuid("partner_id").notNull(),
-    specId: uuid("spec_id").notNull(),
     effectiveFrom: date("effective_from").notNull(),
-    purchaseUnitPrice: integer("purchase_unit_price").notNull(),
-    salesUnitPrice: integer("sales_unit_price").notNull(),
+    memo: text("memo"),
+    version: version(),
+    ...auditColumns(),
+  },
+  (t) => [unique("price_revisions_effective_from_key").on(t.effectiveFrom)],
+);
+
+export const priceRevisionLines = pgTable(
+  "price_revision_lines",
+  {
+    id: id(),
+    revisionId: uuid("revision_id").notNull(),
+    specId: uuid("spec_id").notNull(),
+    purchaseUnitPrice: integer("purchase_unit_price"),
+    salesUnitPrice: integer("sales_unit_price"),
     ...auditColumns(),
   },
   (t) => [
     foreignKey({
-      name: "unit_price_exceptions_partner_id_fkey",
-      columns: [t.partnerId],
-      foreignColumns: [partners.id],
+      name: "price_revision_lines_revision_id_fkey",
+      columns: [t.revisionId],
+      foreignColumns: [priceRevisions.id],
     }).onDelete("restrict"),
     foreignKey({
-      name: "unit_price_exceptions_spec_id_fkey",
+      name: "price_revision_lines_spec_id_fkey",
       columns: [t.specId],
       foreignColumns: [specs.id],
     }).onDelete("restrict"),
-    unique("unit_price_exceptions_partner_id_spec_id_effective_from_key").on(t.partnerId, t.specId, t.effectiveFrom),
-    index("unit_price_exceptions_spec_id_idx").on(t.specId),
+    unique("price_revision_lines_revision_id_spec_id_key").on(t.revisionId, t.specId),
+    check("price_revision_lines_not_empty", sql`${t.purchaseUnitPrice} IS NOT NULL OR ${t.salesUnitPrice} IS NOT NULL`),
+    check(
+      "price_revision_lines_price_check",
+      sql`(${t.purchaseUnitPrice} IS NULL OR ${t.purchaseUnitPrice} >= 0) AND (${t.salesUnitPrice} IS NULL OR ${t.salesUnitPrice} >= 0)`,
+    ),
+    index("price_revision_lines_spec_id_idx").on(t.specId),
   ],
 );
 

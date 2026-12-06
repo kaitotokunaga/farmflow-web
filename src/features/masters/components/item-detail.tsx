@@ -1,13 +1,12 @@
 "use client";
 
-// 責務: 品目の詳細。区分・名称・単位・メモ・在庫閾値、規格を使わない区分は規定単価・使う区分は規格のカード（区分の旗で出し分け）。保存は品目と規格を 1 回で
+// 責務: 品目の詳細。区分・名称・単位・メモ・在庫閾値、規格を使わない区分は使う区分は規格のカード（区分の旗で出し分け）。保存は品目と規格を 1 回で
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import type { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { numberFromField } from "@/core/number-field";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
@@ -29,13 +28,9 @@ type Detail = {
   stockLow: string | null;
   stockMax: string | null;
   version: number;
-  basePurchaseUnitPrice: number;
-  baseSalesUnitPrice: number;
   specs: {
     id: string;
     name: string;
-    purchaseUnitPrice: number;
-    salesUnitPrice: number;
     memo: string | null;
     isSuspended: boolean;
     stockLow: string | null;
@@ -64,15 +59,11 @@ export function ItemDetail({
   const [memo, setMemo] = useState(detail.memo ?? "");
   const [stockLow, setStockLow] = useState(detail.stockLow ?? "");
   const [stockMax, setStockMax] = useState(detail.stockMax ?? "");
-  const [basePurchase, setBasePurchase] = useState(String(detail.basePurchaseUnitPrice));
-  const [baseSales, setBaseSales] = useState(String(detail.baseSalesUnitPrice));
   const [specs, setSpecs] = useState<SpecCardRow[]>(() =>
     detail.specs.map((s) => ({
       key: s.id,
       id: s.id,
       name: s.name,
-      purchaseUnitPrice: String(s.purchaseUnitPrice),
-      salesUnitPrice: String(s.salesUnitPrice),
       memo: s.memo ?? "",
       isSuspended: s.isSuspended,
       stockLow: s.stockLow ?? "",
@@ -95,16 +86,12 @@ export function ItemDetail({
       categoryId,
       unitId,
       memo,
-      basePurchaseUnitPrice: usesSpecs ? detail.basePurchaseUnitPrice : numberFromField(basePurchase),
-      baseSalesUnitPrice: usesSpecs ? detail.baseSalesUnitPrice : numberFromField(baseSales),
       stockLow: tracksInventory ? stockLow : "",
       stockMax: tracksInventory ? stockMax : "",
       specs: usesSpecs
         ? specs.map((r) => ({
             id: r.id,
             name: r.name,
-            purchaseUnitPrice: numberFromField(r.purchaseUnitPrice),
-            salesUnitPrice: numberFromField(r.salesUnitPrice),
             memo: r.memo,
             isSuspended: r.isSuspended,
             stockLow: tracksInventory ? r.stockLow : "",
@@ -211,7 +198,7 @@ export function ItemDetail({
           </section>
         )}
 
-        {usesSpecs ? (
+        {usesSpecs && (
           <SpecCardList
             rows={specs}
             tracksInventory={tracksInventory}
@@ -223,8 +210,6 @@ export function ItemDetail({
                 {
                   key: crypto.randomUUID(),
                   name: NEW_SPEC_NAME,
-                  purchaseUnitPrice: "0",
-                  salesUnitPrice: "0",
                   memo: "",
                   isSuspended: false,
                   stockLow: "",
@@ -234,28 +219,6 @@ export function ItemDetail({
             }
             onReorder={(ids) => reorder(ids, specs)}
           />
-        ) : (
-          <section aria-label="単価" className="flex flex-col gap-2 rounded-lg border p-3">
-            <h3 className="text-sm font-semibold">単価</h3>
-            <div className="flex gap-2">
-              <Field id="item-base-purchase" label="規定仕入単価" errors={errors.fields.basePurchaseUnitPrice}>
-                <Input
-                  id="item-base-purchase"
-                  inputMode="numeric"
-                  value={basePurchase}
-                  onChange={(e) => setBasePurchase(e.target.value)}
-                />
-              </Field>
-              <Field id="item-base-sales" label="規定販売単価" errors={errors.fields.baseSalesUnitPrice}>
-                <Input
-                  id="item-base-sales"
-                  inputMode="numeric"
-                  value={baseSales}
-                  onChange={(e) => setBaseSales(e.target.value)}
-                />
-              </Field>
-            </div>
-          </section>
         )}
       </form>
 

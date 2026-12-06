@@ -16,8 +16,6 @@ import {
 const id = "12121212-1212-1212-1212-121212121202";
 const row = {
   name: "L",
-  purchaseUnitPrice: 0,
-  salesUnitPrice: 0,
   memo: "",
   isSuspended: false,
   stockLow: "",
@@ -32,8 +30,6 @@ const item = {
   memo: "",
   stockLow: "",
   stockMax: "",
-  basePurchaseUnitPrice: 0,
-  baseSalesUnitPrice: 0,
   specs: [row],
 };
 const th = (stockLow: string, stockMax: string) => StockThreshold.safeParse({ stockLow, stockMax });
@@ -79,8 +75,7 @@ describe("SpecRowInput", () => {
     expect(SpecRowInput.safeParse({ ...row, name: "__BASE__" }).success).toBe(false);
     expect(SpecRowInput.safeParse({ ...row, name: "  " }).success).toBe(false);
   });
-  it("単価の誤りと閾値の誤り", () => {
-    expect(SpecRowInput.safeParse({ ...row, salesUnitPrice: 1.5 }).success).toBe(false);
+  it("閾値の誤り", () => {
     expect(SpecRowInput.safeParse({ ...row, stockLow: "1" }).success).toBe(false);
   });
 });
@@ -105,7 +100,6 @@ describe("UpdateItemInput / CreateItemInput / ReorderSpecsInput", () => {
         ],
       }).success,
     ).toBe(false);
-    expect(UpdateItemInput.safeParse({ ...item, basePurchaseUnitPrice: -1 }).success).toBe(false);
   });
   it("作成は名称・区分・単位", () => {
     expect(CreateItemInput.safeParse({ name: " ", categoryId: id, unitId: id }).success).toBe(false);

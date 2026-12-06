@@ -38,13 +38,21 @@ export async function copyMasters(tx: Db): Promise<void> {
     `INSERT INTO items (id, category_id, name, unit_id, sort_order, memo, is_suspended, stock_low, stock_max)
      SELECT i.id, i.category_id, i.name, i.unit_id, i.sort_order, i.memo, i.is_suspended, t.low_quantity, t.max_quantity
      FROM legacy.items i LEFT JOIN legacy.stock_thresholds t ON t.item_id = i.id AND t.spec_id IS NULL`,
-    `INSERT INTO specs (id, item_id, name, is_base, purchase_unit_price, sales_unit_price, sort_order, memo, is_suspended,
+    `INSERT INTO specs (id, item_id, name, is_base, sort_order, memo, is_suspended,
        stock_low, stock_max)
-     SELECT s.id, s.item_id, s.name, s.is_base, s.purchase_unit_price, s.sales_unit_price, s.sort_order, s.memo,
+     SELECT s.id, s.item_id, s.name, s.is_base, s.sort_order, s.memo,
        s.is_suspended, t.low_quantity, t.max_quantity
      FROM legacy.specs s LEFT JOIN legacy.stock_thresholds t ON t.spec_id = s.id`,
-    `INSERT INTO unit_price_exceptions (id, partner_id, spec_id, effective_from, purchase_unit_price, sales_unit_price)
-     SELECT id, partner_id, spec_id, effective_from, purchase_unit_price, sales_unit_price FROM legacy.unit_price_exceptions`,
+    // 旧の規格ごとの 2 つの単価（0 も値）を「当初」の改定に入れる。日付は旧の伝票日・清算単位の発行日の最小が 2000-01-01 より前ならその日。
+    // 2000-01-01・当初は masters の INITIAL_REVISION_DATE・INITIAL_REVISION_MEMO と同じ（切替のコードは機能の中身を import できない）。例外単価は引き継がない（設計 §6）
+    `INSERT INTO price_revisions (effective_from, memo)
+     SELECT LEAST(DATE '2000-01-01', (SELECT min(purchase_date) FROM legacy.purchase_document_revisions),
+       (SELECT min(sales_date) FROM legacy.sales_document_revisions), (SELECT min(issue_date) FROM legacy.settlement_unit_revisions)),
+       '当初'
+     WHERE EXISTS (SELECT 1 FROM legacy.specs)`,
+    `INSERT INTO price_revision_lines (revision_id, spec_id, purchase_unit_price, sales_unit_price)
+     SELECT (SELECT id FROM price_revisions), s.id, s.purchase_unit_price, s.sales_unit_price FROM legacy.specs s
+     WHERE EXISTS (SELECT 1 FROM price_revisions)`,
     // 組織情報は 1 行（2 行以上は precheck で止める）
     `INSERT INTO company_profile (id, organization_name, postal_code, address, phone, representative_name,
        has_invoice_registration, invoice_registration_number, invoice_effective_from, bank_name, bank_branch_name,
