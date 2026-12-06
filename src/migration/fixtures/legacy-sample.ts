@@ -165,8 +165,6 @@ INSERT INTO legacy.partners (id, name, is_supplier, is_customer, is_system_compa
   ('${I.partnerSelf}', '自社', false, false, true, NULL, NULL, NULL, NULL, false, NULL, NULL, false, ${t("01")}),
   ('${I.partnerSupplier}', '仕入先', true, false, false, '000-0000', '000-0000', '住所 1', NULL, true, 'T1234567890123', '2023-10-01', false, ${t("01")}),
   ('${I.partnerCustomer}', '得意先', false, true, false, NULL, NULL, '住所 2', NULL, false, NULL, NULL, false, ${t("01")});
-INSERT INTO legacy.unit_price_exceptions (id, partner_id, spec_id, effective_from, purchase_unit_price, sales_unit_price) VALUES
-  ('${I.unitPriceException}', '${I.partnerSupplier}', '${I.specWeight}', '2026-01-01', 100, 150);
 INSERT INTO legacy.company_profiles (id, organization_name, postal_code, address, phone, representative_name,
   has_invoice_registration, invoice_registration_number, invoice_effective_from, bank_account_holder, bank_account_number,
   bank_account_type, bank_branch_name, bank_name, seal_image_path, seal_size_mm, square_seal_image_path,
@@ -194,7 +192,7 @@ INSERT INTO legacy.purchase_document_revisions (id, document_id, revision_number
 INSERT INTO legacy.purchase_lines (id, revision_id, sort_order, spec_id, partner_id, gross_quantity, inbound_quantity,
   quantity, unit_price, applied_unit_price_id, line_amount, tax_category_id, memo, internal_memo, unit_price_tax_mode) VALUES
   ('${I.purchaseRev1Line}', '${I.purchaseRev1}', 0, '${I.specWeight}', '${I.partnerSupplier}', 9, 8, 8, 100, NULL, 800, '${I.taxReduced}', NULL, NULL, 0),
-  ('${I.purchaseLine1}', '${I.purchaseRev2}', 0, '${I.specWeight}', '${I.partnerSupplier}', 12, 10, 10, 100, '${I.unitPriceException}', 1000, '${I.taxReduced}', '明細メモ', NULL, 0),
+  ('${I.purchaseLine1}', '${I.purchaseRev2}', 0, '${I.specWeight}', '${I.partnerSupplier}', 12, 10, 10, 100, NULL, 1000, '${I.taxReduced}', '明細メモ', NULL, 0),
   ('${I.purchaseLineUnconfirmed}', '${I.purchaseRev2}', 1, '${I.specWeight}', '${I.partnerSupplier}', NULL, 8, 0, 100, NULL, 0, '${I.taxReduced}', NULL, NULL, 0),
   ('${I.harvestLine}', '${I.harvestRev1}', 0, '${I.specWeight}', '${I.partnerSelf}', NULL, 20, 20, 50, NULL, 1000, '${I.taxReduced}', NULL, NULL, 0);
 INSERT INTO legacy.purchase_line_auxiliaries (id, line_id, auxiliary_quantity_type_id, name_snapshot, unit_name_snapshot, quantity) VALUES

@@ -88,6 +88,23 @@ test("未確定に当たらない清算数量の 0（収穫）→ blocking が 1
   });
 });
 
+test("旧に例外単価がある → blocking の unit_price_exceptions が 1。最新の明細が使っていれば applied_unit_price_lines も 1", async () => {
+  await withRollback(async (db) => {
+    await prepare(db);
+    await q(
+      db,
+      `INSERT INTO legacy.unit_price_exceptions (id, partner_id, spec_id, effective_from, purchase_unit_price, sales_unit_price)
+       VALUES ('${I.unitPriceException}', '${I.partnerSupplier}', '${I.specWeight}', '2026-01-01', 100, 150)`,
+    );
+    expect(nonZero((await precheck(db)).blocking)).toEqual({ unit_price_exceptions: 1 });
+    await q(
+      db,
+      `UPDATE legacy.purchase_lines SET applied_unit_price_id = '${I.unitPriceException}' WHERE id = '${I.purchaseLine1}'`,
+    );
+    expect(nonZero((await precheck(db)).blocking)).toEqual({ unit_price_exceptions: 1, applied_unit_price_lines: 1 });
+  });
+});
+
 test("新の unique・CHECK に当たる行（税率・自社・sort_order の重なり・印影の桁）と、印字を OFF にする調整項目を数える", async () => {
   await withRollback(async (db) => {
     await prepare(db);

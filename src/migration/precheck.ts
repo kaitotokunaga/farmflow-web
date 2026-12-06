@@ -80,6 +80,13 @@ const BLOCKING: [string, string][] = [
           + (${duplicateAuxiliary("sales_line_auxiliaries", "line_id")})
           + (${duplicateAuxiliary("inventory_adjustment_auxiliaries", "inventory_adjustment_id")})`,
   ],
+  // 例外単価は引き継がない（設計 §6）。実際に使われていたら、依頼者に聞くまで止める
+  ["unit_price_exceptions", `SELECT count(*) FROM legacy.unit_price_exceptions`],
+  [
+    "applied_unit_price_lines",
+    `SELECT (SELECT count(*) FROM ${LATEST_PURCHASE_LINES} WHERE l.applied_unit_price_id IS NOT NULL)
+          + (SELECT count(*) FROM ${LATEST_SALES_LINES} WHERE l.applied_unit_price_id IS NOT NULL)`,
+  ],
   ["tax_rate_range", `SELECT count(*) FROM legacy.consumption_tax_rates WHERE rate_percent < 0 OR rate_percent >= 100`],
   ["system_company_partners", `SELECT greatest(count(*) - 1, 0) FROM legacy.partners WHERE is_system_company`],
   // 数量 ≠ 0 の CHECK がある間は、清算数量の 0（未確定に当たらない行）も移し替えを止める。CHECK を見送るかデータを直すかは依頼者が決める

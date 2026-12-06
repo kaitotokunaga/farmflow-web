@@ -8,9 +8,10 @@ import { testDatabaseUrl } from "@/testing/test-database";
 import { withRollback } from "@/testing/with-rollback";
 
 import { insertLegacySample, LegacySampleIds as I, truncatePublic } from "./fixtures/legacy-sample";
-import { CutoverCheckError } from "./postcheck";
+import { CutoverCheckError, postcheck } from "./postcheck";
 import { prepareLegacy } from "./prepare-legacy";
 import { runCutover } from "./run-cutover";
+import { loadLegacyStore } from "./snapshots/load-legacy-store";
 
 const TODAY = "2026-12-31";
 
@@ -66,6 +67,22 @@ test("照合のずれ: 最新のリビジョンの tax_total を 1 円ずらす�
     expect(error).toBeInstanceOf(CutoverCheckError);
     expect((error as CutoverCheckError).item).toBe("請求／支払ごとの金額");
     expect((error as CutoverCheckError).diffs.length).toBeGreaterThan(0);
+  });
+});
+
+test("照合のずれ: 当初の改定の単価を旧の規格とずらすと「単価の当初」で止まる", async () => {
+  await withRollback(async (db) => {
+    await truncatePublic(db);
+    await insertLegacySample(db);
+    await runCutover(db, TODAY);
+    await db.execute(
+      sql.raw(
+        `UPDATE price_revision_lines SET sales_unit_price = sales_unit_price + 1 WHERE spec_id = '${I.specWeight}'`,
+      ),
+    );
+    const error = await postcheck(db, await loadLegacyStore(db, TODAY)).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CutoverCheckError);
+    expect((error as CutoverCheckError).item).toBe("単価の当初");
   });
 });
 

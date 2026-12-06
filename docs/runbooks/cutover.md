@@ -81,6 +81,7 @@ pnpm cutover run     --url "<新の直接接続>" --allow-remote --project-ref <
 ```
 
 - `check` の「止めるもの」が 1 つでも 0 でなければ、`run` を流さない。項目名と件数を控えて、開発側に渡す
+- 止めるものに `unit_price_exceptions`・`applied_unit_price_lines` が出たら、旧で例外単価が実際に使われていた（新は引き継がない）ということ。依頼者に聞いてから進める
 - `run` は 1 トランザクション。失敗したら全部戻る。直してから流し直す
 - 報告だけ（info）の項目は、件数を見て問題がなければ進める
 

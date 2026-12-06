@@ -263,6 +263,15 @@ export async function postcheck(tx: Db, store: AppDataStore): Promise<void> {
   }
   if (diffs.length > 0) throw new CutoverCheckError("スナップショット", diffs.slice(0, 5));
 
+  // 単価: 規格ごとに、当初の改定の 2 つの単価 = 旧の規格の単価
+  await sameRows(
+    tx,
+    "単価の当初",
+    `SELECT id AS spec_id, purchase_unit_price, sales_unit_price FROM legacy.specs`,
+    `SELECT l.spec_id, l.purchase_unit_price, l.sales_unit_price FROM price_revision_lines l
+     JOIN price_revisions r ON r.id = l.revision_id WHERE r.memo = '当初'`,
+  );
+
   // 9. 採番: 全 scope・period で last_value が既存の番号の連番の最大と旧の last_value 以上
   const behind = await rows(
     tx,
