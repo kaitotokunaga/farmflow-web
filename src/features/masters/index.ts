@@ -98,3 +98,20 @@ export { PartnerDetail } from "./components/partner-detail";
 export { getCompanyProfile, updateCompanyProfile, type CompanyProfileData } from "./server/company-profile";
 export { BANK_ACCOUNT_TYPES, COMPANY_REQUIRED_MESSAGE, UpdateCompanyInput } from "./rules/company-input";
 export { CompanyForm } from "./components/company-form";
+export {
+  createPriceRevision,
+  getPriceTable,
+  removePriceRevision,
+  savePriceCells,
+  updatePriceRevision,
+  type PriceRevisionColumn,
+  type PriceTableData,
+  type PriceTableRow,
+} from "./server/price-revisions";
+export {
+  carriedPrices,
+  CreatePriceRevisionInput,
+  RemovePriceRevisionInput,
+  SavePriceCellsInput,
+  UpdatePriceRevisionInput,
+} from "./rules/price-revision";
