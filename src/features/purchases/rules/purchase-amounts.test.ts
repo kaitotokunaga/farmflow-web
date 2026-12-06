@@ -98,7 +98,7 @@ describe("weightStatus", () => {
   });
   it("表示名", () => {
     expect(WEIGHT_STATUS_LABEL).toEqual({
-      confirmed: "清算重量確定済み",
+      confirmed: "清算重量確定済",
       not_applicable: "-",
       unconfirmed: "清算重量未確定",
     });
