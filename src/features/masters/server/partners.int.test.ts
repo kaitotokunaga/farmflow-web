@@ -6,8 +6,15 @@ import { partners } from "@/platform/db/schema";
 import { BusinessError, CONFLICT_MESSAGE } from "@/platform/errors";
 import { withRollback } from "@/testing/with-rollback";
 
-import { CreatePartnerInput, UpdatePartnerInput } from "../rules/partner-input";
-import { createPartner, getPartner, listPartners, setPartnerSuspended, updatePartner } from "./partners";
+import { ConfirmInvoiceInput, CreatePartnerInput, UpdatePartnerInput } from "../rules/partner-input";
+import {
+  confirmInvoiceRegistration,
+  createPartner,
+  getPartner,
+  listPartners,
+  setPartnerSuspended,
+  updatePartner,
+} from "./partners";
 
 const USER = "44444444-4444-4444-8444-444444444444";
 type D = Parameters<typeof listPartners>[0];
@@ -146,5 +153,24 @@ describe("partners", () => {
       expect((await listPartners(db)).find((p) => p.id === id)?.isSuspended).toBe(true);
       await setPartnerSuspended(USER, { id, version: 2, isSuspended: false }, db);
       expect(await getPartner(id, db)).toMatchObject({ isSuspended: false, version: 3 });
+    }));
+
+  it("インボイス登録の確認: 登録番号と適用開始日が入り、古い版は競合", () =>
+    withRollback(async (db) => {
+      const { id } = await create(db, "テスト取引先A");
+      const input = ConfirmInvoiceInput.parse({
+        partnerId: id,
+        version: 1,
+        digits: "1234567890123",
+        effectiveFrom: "2023-10-01",
+      });
+      await confirmInvoiceRegistration(USER, input, db);
+      expect(await getPartner(id, db)).toMatchObject({
+        hasInvoiceRegistration: true,
+        invoiceRegistrationNumber: "T1234567890123",
+        invoiceEffectiveFrom: "2023-10-01",
+        version: 2,
+      });
+      await expect(confirmInvoiceRegistration(USER, input, db)).rejects.toThrow(CONFLICT_MESSAGE);
     }));
 });

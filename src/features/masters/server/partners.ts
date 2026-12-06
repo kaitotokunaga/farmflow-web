@@ -1,4 +1,4 @@
-// 責務: 取引先マスタの読み書き（一覧・詳細・作る・直す・停止／再開）。自社（is_system_company）は対象外
+// 責務: 取引先マスタの読み書き（一覧・詳細・作る・直す・停止／再開・インボイス登録の確認）。自社（is_system_company）は対象外
 import "server-only";
 
 import { and, asc, desc, eq, sql } from "drizzle-orm";
@@ -10,7 +10,8 @@ import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { bumpVersion } from "@/platform/tx/version";
 
 import type { SetSuspendedInput } from "../rules/master-input";
-import type { CreatePartnerInput, UpdatePartnerInput } from "../rules/partner-input";
+import { fromDigits } from "../rules/invoice-registration";
+import type { ConfirmInvoiceInput, CreatePartnerInput, UpdatePartnerInput } from "../rules/partner-input";
 
 type PartnerRow = typeof partners.$inferSelect;
 export type PartnerListItem = Pick<PartnerRow, "id" | "name" | "isSupplier" | "isCustomer" | "isSuspended">;
@@ -124,5 +125,25 @@ export async function setPartnerSuspended(userId: string, input: SetSuspendedInp
     await assertNotSystemCompany(tx, input.id);
     await bumpVersion(tx, partners, input.id, input.version);
     await tx.update(partners).set({ isSuspended: input.isSuspended }).where(eq(partners.id, input.id));
+  });
+}
+
+/** 仕入の画面から、未登録の仕入先をインボイス登録済みにする */
+export async function confirmInvoiceRegistration(
+  userId: string,
+  input: ConfirmInvoiceInput,
+  db: Db = getDb(),
+): Promise<void> {
+  await runInTransaction(db, userId, async (tx) => {
+    await assertNotSystemCompany(tx, input.partnerId);
+    await bumpVersion(tx, partners, input.partnerId, input.version);
+    await tx
+      .update(partners)
+      .set({
+        hasInvoiceRegistration: true,
+        invoiceRegistrationNumber: fromDigits(input.digits),
+        invoiceEffectiveFrom: input.effectiveFrom,
+      })
+      .where(eq(partners.id, input.partnerId));
   });
 }

@@ -1,0 +1,111 @@
+// 責務: 仕入の結合テストの種（区分・品目・規格・仕入先・付帯の種類）と、保存の入力の組み立て
+import { SavePurchaseInput } from "@/features/purchases";
+import type { Db } from "@/platform/db/client";
+import { auxiliaryQuantityTypes, itemCategories, items, partners, specs, units } from "@/platform/db/schema";
+
+export const USER = "44444444-4444-4444-8444-444444444444";
+/** 種まきの税率区分（軽減） */
+export const REDUCED = "12121212-1212-1212-1212-121212121202";
+
+const uniq = (p: string) => `${p}-${crypto.randomUUID().slice(0, 8)}`;
+
+export async function seedUnit(db: Db, name = uniq("単位T")): Promise<string> {
+  const [u] = await db.insert(units).values({ name }).returning({ id: units.id });
+  return u.id;
+}
+
+/** 区分 1 つと、品目 1 つ・裏の規格 1 つ（規格を使わない区分） */
+export async function seedCategory(db: Db, o: Partial<typeof itemCategories.$inferInsert> = {}) {
+  const [c] = await db
+    .insert(itemCategories)
+    .values({ name: uniq("区分T"), defaultTaxCategoryId: REDUCED, tracksInventory: true, ...o })
+    .returning({ id: itemCategories.id });
+  const unitId = await seedUnit(db);
+  const specId = await seedSpec(db, c.id, unitId);
+  return { categoryId: c.id, unitId, specId };
+}
+
+export async function seedSpec(
+  db: Db,
+  categoryId: string,
+  unitId: string,
+  o: { itemSuspended?: boolean; specSuspended?: boolean } = {},
+): Promise<string> {
+  const [i] = await db
+    .insert(items)
+    .values({ categoryId, name: uniq("品目T"), unitId, isSuspended: o.itemSuspended ?? false })
+    .returning({ id: items.id });
+  const [s] = await db
+    .insert(specs)
+    .values({ itemId: i.id, name: "base", isBase: true, isSuspended: o.specSuspended ?? false })
+    .returning({ id: specs.id });
+  return s.id;
+}
+
+export async function seedPartner(db: Db, o: Partial<typeof partners.$inferInsert> = {}): Promise<string> {
+  const [p] = await db
+    .insert(partners)
+    .values({ name: uniq("仕入先T"), isSupplier: true, ...o })
+    .returning({ id: partners.id });
+  return p.id;
+}
+
+export async function seedAuxiliaryType(db: Db, categoryId: string, name: string, unitName: string) {
+  const unitId = await seedUnit(db, uniq(unitName));
+  const [a] = await db
+    .insert(auxiliaryQuantityTypes)
+    .values({ itemCategoryId: categoryId, name, unitId })
+    .returning({ id: auxiliaryQuantityTypes.id });
+  return { id: a.id, unitId };
+}
+
+type LineForm = {
+  id?: string | null;
+  specId: string;
+  pricingMode?: "standard" | "weight_settlement";
+  requiresStrictInboundQuantity?: boolean;
+  quantity?: string;
+  grossQuantity?: string;
+  inboundQuantity?: string;
+  unitPrice?: string;
+  unitPriceTaxMode?: "exclusive" | "inclusive";
+  taxCategoryId?: string;
+  auxiliaries?: { typeId: string; quantity: string }[];
+};
+
+export const lineForm = (o: LineForm) => ({
+  id: null,
+  pricingMode: "standard",
+  requiresStrictInboundQuantity: false,
+  quantity: "10",
+  grossQuantity: "",
+  inboundQuantity: "",
+  unitPrice: "100",
+  unitPriceTaxMode: "exclusive",
+  taxCategoryId: REDUCED,
+  memo: "",
+  internalMemo: "",
+  auxiliaries: [],
+  ...o,
+});
+
+export const purchaseForm = (o: {
+  categoryId: string;
+  partnerId: string;
+  lines: ReturnType<typeof lineForm>[];
+  id?: string | null;
+  version?: number | null;
+  purchaseDate?: string;
+  renumberConfirmed?: boolean;
+  memo?: string;
+}): SavePurchaseInput =>
+  SavePurchaseInput.parse({
+    id: null,
+    version: null,
+    purchaseDate: "2090-01-15",
+    deliveryDate: null,
+    memo: "",
+    internalMemo: "",
+    renumberConfirmed: false,
+    ...o,
+  });

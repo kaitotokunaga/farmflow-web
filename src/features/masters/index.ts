@@ -84,6 +84,7 @@ export { ItemCategoryDetail } from "./components/item-category-detail";
 export { ItemCategoryFilter } from "./components/item-category-filter";
 export { ItemDetail } from "./components/item-detail";
 export {
+  confirmInvoiceRegistration,
   createPartner,
   getPartner,
   listPartners,
@@ -92,7 +93,7 @@ export {
   type PartnerDetailData,
   type PartnerListItem,
 } from "./server/partners";
-export { CreatePartnerInput, partnerRoles, UpdatePartnerInput } from "./rules/partner-input";
+export { ConfirmInvoiceInput, CreatePartnerInput, partnerRoles, UpdatePartnerInput } from "./rules/partner-input";
 export { PartnerCreateDialog } from "./components/partner-create-dialog";
 export { PartnerDetail } from "./components/partner-detail";
 export { getCompanyProfile, updateCompanyProfile, type CompanyProfileData } from "./server/company-profile";

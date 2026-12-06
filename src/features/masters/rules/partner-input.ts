@@ -109,6 +109,15 @@ export const UpdatePartnerInput = z
   });
 export type UpdatePartnerInput = z.infer<typeof UpdatePartnerInput>;
 
+/** 仕入の画面からのインボイス登録の確認。登録番号は数字 13 桁で受ける */
+export const ConfirmInvoiceInput = z.object({
+  partnerId: MasterId,
+  version: z.number().int().min(1),
+  digits: z.string().trim().refine(isValidDigits, INVOICE_DIGITS_MESSAGE),
+  effectiveFrom: z.iso.date(INVOICE_DATE_MESSAGE),
+});
+export type ConfirmInvoiceInput = z.infer<typeof ConfirmInvoiceInput>;
+
 /** 一覧の行の下の役割（WinUI 版 DisplayLabels.PartnerRoles） */
 export function partnerRoles(p: { isSupplier: boolean; isCustomer: boolean }): string {
   const roles = [p.isSupplier && "仕入先", p.isCustomer && "得意先"].filter(Boolean);

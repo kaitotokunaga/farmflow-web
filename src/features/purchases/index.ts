@@ -1,4 +1,4 @@
-// 責務: purchases 機能の公開面。今は規則（rules）だけ
+// 責務: purchases 機能の公開面（規則と、読み出し・保存・削除）
 export {
   AMOUNT_UNCONFIRMED,
   WEIGHT_STATUS_LABEL,
@@ -23,3 +23,15 @@ export {
   type PurchaseLineInput,
 } from "./rules/purchase-input";
 export { PurchaseSnapshot } from "./rules/version-snapshot";
+export {
+  getPurchaseForm,
+  listPurchaseCategories,
+  listPurchases,
+  type PurchaseFormCategory,
+  type PurchaseFormData,
+  type PurchaseFormDocument,
+  type PurchaseFormLine,
+  type PurchaseListRow,
+} from "./server/purchase-forms";
+export { savePurchase } from "./server/save-purchase";
+export { deletePurchase } from "./server/delete-purchase";
