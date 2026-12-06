@@ -1,7 +1,7 @@
 # app（`src/app/`）
 
 - A1 Server Action は「1 行目で `requireUser()` → 入力の検証（`handleAction` の zod）→ 機能の server のユースケース呼び出し → `ActionResult` を返す」だけ。業務ロジックを書かない
-- A2 Drizzle と `platform/db` を直接 import しない。読み取りも機能の `index.ts` を通す。import してよいのは `features/*/index.ts`・`platform/auth/`・`platform/action-result`・`platform/errors`・`platform/presence`（作業中の確認）・`components/`（ui と枠の部品）・`lib/`・`core/`（表示の整形だけ）
+- A2 Drizzle と `platform/db` を直接 import しない。読み取りも機能の `index.ts` を通す。import してよいのは `features/*/index.ts`・`platform/auth/`・`platform/action-result`・`platform/errors`・`platform/presence`（作業中の確認）・`components/`（ui・枠・入力の部品。入力の部品は `components/form/`）・`lib/`・`core/`（表示の整形だけ）
 - A3 未ログインはログイン画面へ。画面のガードに加えて、Server Action / Route Handler でも必ずセッションを検証する。ページ（Server Component）も layout に頼らず 1 行目で `requireUser()` を呼ぶ。例外はログイン前に動く `signIn` だけ
 - A4 入力はサーバー境界で必ず検証する。画面側の検証だけに頼らない。業務上の失敗は `ok: false` で返し、画面がその場に出す
 - A5 UI 部品は shadcn/ui を使う。WinUI 版の UI 共通規則（数値入力、検索付きコンボ、処理中オーバーレイ、警告ダイアログの約 3 秒無効化）は振る舞いとして引き継ぐ（`../FarmFlow/docs/requirements/` の non-functional）

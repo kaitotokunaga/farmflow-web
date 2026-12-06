@@ -15,7 +15,7 @@
 | 場所 | 規約 | お手本 |
 |---|---|---|
 | core・rules | [core.md](core.md) | `src/core/decimal.ts`（テストは `decimal.test.ts`）。機能の rules は `src/features/masters/rules/master-input.ts`（入力の zod。テストは `master-input.test.ts`） |
-| features | [features.md](features.md) | 読み書き: `src/features/masters/server/units.ts`（テストは `units.int.test.ts`、ロールバックは `src/testing/with-rollback.ts`）。画面部品: `src/features/masters/components/`（マスタの一覧・詳細・停止・作業中の確認） |
+| features | [features.md](features.md) | 読み書き: `src/features/masters/server/units.ts`（テストは `units.int.test.ts`、ロールバックは `src/testing/with-rollback.ts`）。画面部品: `src/features/masters/components/`（マスタの一覧・詳細・停止・作業中の確認）。機能をまたぐ入力の部品は `src/components/form/`（`Field`・`FormMessage`・`ConfirmDialog`・`BusyOverlay`） |
 | platform | [platform.md](platform.md) | `src/platform/tx/run-in-transaction.ts` |
 | app | [app.md](app.md) | `src/app/(app)/settings/units/actions.ts`（Server Action: requireUser → handleAction → ユースケース → refresh）・`src/app/(app)/settings/units/`（一覧と詳細のルート）・`src/app/(app)/layout.tsx`（ログイン後の枠） |
 

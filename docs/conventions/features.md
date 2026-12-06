@@ -7,7 +7,7 @@
 - F3 `server/` の各ファイルは先頭で `import "server-only"`。使ってよいのは `core/`・`platform/`（`platform/auth` を除く）・同じ機能の `rules/`・別の機能の `index.ts`。`app/`・`platform/auth`・Next.js の API（`cookies()` など）を import しない。セッションは Server Action から引数で受ける
 - F4 読み取りは `db: Db = getDb()` を引数で受ける（テストは `withRollback` の `tx` を渡す）。画面から Drizzle を直接呼ばない
 - F5 書き込みのユースケースは `runInTransaction(db, userId, async (tx) => …)` の 1 関数 1 トランザクション。userId が監査列（created_by・updated_by）に入る。MV は使わない（在庫・集計は通常のビューで読む）
-- F6 伝票・清算単位の保存は `bumpVersion(tx, table, id, expected)`（楽観ロック。合わなければ conflict）の後に `appendVersion(tx, kind, parentId, version, change, snapshot)` で版を足す。スナップショットの形は機能の `rules/` に zod で 1 つ書く。採番は同じトランザクションの中で `allocateSequence(tx, scope, period)`。取消は `cancelled = true` と `cancelled_at`・`cancelled_by` をユースケースが入れる（ガードのトリガーは取消への切り替えを通すだけで、値は入れない）。計算で出る値だけ変わるときは版を作らない（F-013）
+- F6 伝票・清算単位の保存は `bumpVersion(tx, table, id, expected)`（楽観ロック。合わなければ conflict）の後に `appendVersion(tx, kind, parentId, version, change, snapshot)` で版を足す。スナップショットの形は機能の `rules/` に zod で 1 つ書く。採番は同じトランザクションの中で `allocateSequence(tx, scope, period)`。取消はその表の取消の列をユースケースが入れる（ADR 010。伝票・請求／支払は `voided_at`（例: 仕入）、入出金などのイベントは `cancelled = true` と `cancelled_at`・`cancelled_by`。イベントのガードのトリガーは取消への切り替えを通すだけで、値は入れない）。計算で出る値だけ変わるときは版を作らない（F-013）
 - F7 計算は `rules/` を呼ぶ。`server/` で金額・在庫の計算を書かない。読み取りは要るデータだけを SQL で取り、普通のデータで `rules/` に渡す（store やリポジトリの抽象は挟まない。ADR 007）
 - F8 併用期間中、サーバー側のデータキャッシュ（`use cache`・`unstable_cache`・fetch のキャッシュ）を使わない。WinUI 版の書き込みで古い値が出るため。Hyperdrive のクエリキャッシュも無効
 - F9 スキーマを変える SQL（DDL）・Drizzle のマイグレーションを書かない

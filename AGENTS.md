@@ -38,7 +38,7 @@ WinUI 版 FarmFlow（`../FarmFlow`）を Web に作り直すアプリ。業務�
 
 | 置き場 | 置くもの |
 |---|---|
-| `src/app/` | ルートだけ。ページ・layout・薄い Server Action（`requireUser` → 入力検証 → 機能の呼び出し）。import してよいのは機能の `index.ts`・`platform/auth`・`platform/action-result`・`platform/errors`・`platform/presence`・`components`（ui と枠の部品）・`lib`・`core` |
+| `src/app/` | ルートだけ。ページ・layout・薄い Server Action（`requireUser` → 入力検証 → 機能の呼び出し）。import してよいのは機能の `index.ts`・`platform/auth`・`platform/action-result`・`platform/errors`・`platform/presence`・`components`（ui・枠・入力の部品）・`lib`・`core` |
 | `src/features/<機能>/rules/` | その機能の純粋関数（I/O なし） |
 | `src/features/<機能>/server/` | 読み取りとユースケース（1 トランザクション）。`server-only` |
 | `src/features/<機能>/components/` | その機能の画面部品 |
@@ -46,6 +46,7 @@ WinUI 版 FarmFlow（`../FarmFlow`）を Web に作り直すアプリ。業務�
 | `src/core/` | 機能をまたぐ純粋な計算（十進値・丸め・税・日付など） |
 | `src/platform/` | `db/`（接続・スキーマ）・`tx/`（トランザクション・版・採番・`app.user_id`）・`auth/`・`presence/`・エラーと Action の結果 |
 | `src/components/ui/` | shadcn |
+| `src/components/form/` | 機能をまたぐ入力の部品（`Field`・`FormMessage`・確認のダイアログ・処理中の覆いなど）。import してよいのは `core`・`lib`・`components`（ui） |
 | `src/components/` 直下 | 機能をまたぐ画面の枠（shadcn dashboard-01 のサイドバー・ヘッダなど）。import してよいのは `core`・`lib`・`hooks`・`components` |
 | `src/hooks/` | shadcn の hook（`use-mobile` など）。import してよいのは `core`・`lib`・`hooks` |
 | `src/testing/` | テスト専用（`withRollback` など）。本番のコードから import しない |

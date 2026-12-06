@@ -88,13 +88,16 @@ test("単価表: 改定日を足し、セルを保存し、後ろの列に前の
 
   // 列のメニュー: 一番古い列は消せない。直す → 見出しが変わる。消す → 列が消える
   const menu = (d: string) => page.getByRole("button", { name: `${d} の改定のメニュー` });
+  // 閉じたメニューが閉じる動きの間 DOM に残ることがあるので、項目は開いたメニューの中で探す
+  const menuItem = (d: string, name: string) =>
+    page.getByRole("menu", { name: `${d} の改定のメニュー` }).getByRole("menuitem", { name });
   await page.getByRole("columnheader").nth(2).getByRole("button").click();
   await expect(page.getByRole("menuitem", { name: "消す" })).toHaveAttribute("aria-disabled", "true");
   await page.keyboard.press("Escape");
 
   const moved = futureDate(2101);
   await menu(second).click();
-  await page.getByRole("menuitem", { name: "直す" }).click();
+  await menuItem(second, "直す").click();
   dialog = page.getByRole("dialog", { name: "改定日を直す" });
   await dialog.getByLabel("改定日").fill(moved);
   await dialog.getByLabel("メモ").fill("E2Eメモ");
@@ -104,7 +107,7 @@ test("単価表: 改定日を足し、セルを保存し、後ろの列に前の
   await expect(page.getByRole("columnheader", { name: new RegExp(second) })).toHaveCount(0);
 
   await menu(moved).click();
-  await page.getByRole("menuitem", { name: "消す" }).click();
+  await menuItem(moved, "消す").click();
   const confirm = page.getByRole("alertdialog");
   await expect(confirm.getByText("この改定と、その日の単価をすべて消します。")).toBeVisible();
   await confirm.getByRole("button", { name: "消す" }).click({ timeout: 10_000 });
