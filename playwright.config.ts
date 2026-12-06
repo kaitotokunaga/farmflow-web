@@ -8,6 +8,7 @@ try {
 
 export default defineConfig({
   testDir: "e2e",
+  globalTeardown: "./e2e/global-teardown.ts",
   globalTimeout: 10 * 60_000,
   use: { baseURL: "http://localhost:8787", trace: "on-first-retry" },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],

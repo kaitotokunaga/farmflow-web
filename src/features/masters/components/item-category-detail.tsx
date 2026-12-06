@@ -7,7 +7,9 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { numberFromField } from "@/core/number-field";
 import type { ActionResult } from "@/platform/action-result";
+import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
 import { AuxiliaryRowInput, SurchargeRowInput, type UpdateItemCategoryInput } from "../rules/item-category-input";
 import {
@@ -21,7 +23,7 @@ import type { SetSuspendedInput } from "../rules/master-input";
 import { BusyOverlay } from "./busy-overlay";
 import { CategoryChildTable, type ChildRow } from "./category-child-table";
 import { ConfirmDialog } from "./confirm-dialog";
-import { Field } from "./field";
+import { Field, FormMessage } from "./field";
 import { PastNamesDialog } from "./past-names-dialog";
 import { SuspendButton } from "./suspend-button";
 
@@ -65,7 +67,7 @@ export function ItemCategoryDetail({
   );
   const [confirmAdjust, setConfirmAdjust] = useState(false);
   const [pastNames, setPastNames] = useState(false);
-  const [errors, setErrors] = useState<{ message?: string; name?: string[] }>({});
+  const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
   const [rowErrors, setRowErrors] = useState<Record<string, string | undefined>>({});
   const [pending, startTransition] = useTransition();
 
@@ -92,8 +94,7 @@ export function ItemCategoryDetail({
         id,
         name,
         isSuspended,
-        // 空欄を 0 にしない（誤りとして見せる）
-        surchargeUnitPrice: String(surchargeUnitPrice).trim() === "" ? NaN : Number(surchargeUnitPrice),
+        surchargeUnitPrice: numberFromField(String(surchargeUnitPrice)),
       })),
       auxiliaries: auxiliaries.map(({ id, name, isSuspended, unitId }) => ({ id, name, isSuspended, unitId })),
       updatePastNames,
@@ -135,10 +136,9 @@ export function ItemCategoryDetail({
     startTransition(async () => {
       const r = await update(toPayload(updatePastNames));
       if (r.ok) {
-        setErrors({});
+        setErrors(NO_FORM_ERRORS);
         toast.success("区分を保存しました。");
-      } else if (r.error.fieldErrors?.name) setErrors({ name: r.error.fieldErrors.name });
-      else setErrors({ message: r.error.message });
+      } else setErrors(toFormErrors(r.error));
     });
   }
 
@@ -160,12 +160,8 @@ export function ItemCategoryDetail({
             保存
           </Button>
         </div>
-        {errors.message && (
-          <p role="alert" className="text-sm text-destructive">
-            {errors.message}
-          </p>
-        )}
-        <Field id="item-category-name" label="名称" errors={errors.name}>
+        <FormMessage message={errors.message} />
+        <Field id="item-category-name" label="名称" errors={errors.fields.name}>
           <Input id="item-category-name" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         <Field id="item-category-tax" label="既定税率区分">

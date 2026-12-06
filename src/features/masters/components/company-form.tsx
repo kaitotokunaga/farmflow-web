@@ -9,11 +9,12 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
+import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
 import { BANK_ACCOUNT_TYPES, type UpdateCompanyInput } from "../rules/company-input";
 import { splitPhone, splitPostal } from "../rules/partner-input";
 import { BusyOverlay } from "./busy-overlay";
-import { Field } from "./field";
+import { Field, FormMessage } from "./field";
 
 type Profile = {
   organizationName: string;
@@ -32,7 +33,6 @@ type Profile = {
   version: number;
 };
 type CompanyFormInput = z.input<typeof UpdateCompanyInput>;
-type Errors = { message?: string; fields: Record<string, string[] | undefined> };
 
 export function CompanyForm({
   profile,
@@ -61,7 +61,7 @@ export function CompanyForm({
     bankAccountNumber: profile.bankAccountNumber ?? "",
     bankAccountHolder: profile.bankAccountHolder ?? "",
   });
-  const [errors, setErrors] = useState<Errors>({ fields: {} });
+  const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
   const [pending, startTransition] = useTransition();
   const set = <K extends keyof typeof v>(k: K, value: (typeof v)[K]) => setV((p) => ({ ...p, [k]: value }));
   const text = (k: Exclude<keyof typeof v, "hasInvoiceRegistration" | "invoiceEffectiveFrom" | "bankAccountType">) => ({
@@ -74,13 +74,11 @@ export function CompanyForm({
     startTransition(async () => {
       const r = await update({ version: profile.version, ...v } as CompanyFormInput);
       if (r.ok) {
-        setErrors({ fields: {} });
+        setErrors(NO_FORM_ERRORS);
         toast.success("組織情報を保存しました。");
-      } else setErrors({ message: r.error.message, fields: r.error.fieldErrors ?? {} });
+      } else setErrors(toFormErrors(r.error));
     });
   }
-
-  const rootErrors = errors.message ? [errors.message] : [];
 
   return (
     <form onSubmit={submit} className="flex max-w-xl flex-col gap-4">
@@ -91,11 +89,7 @@ export function CompanyForm({
           保存
         </Button>
       </div>
-      {rootErrors.map((m) => (
-        <p key={m} role="alert" className="text-sm text-destructive">
-          {m}
-        </p>
-      ))}
+      <FormMessage message={errors.message} />
       <Field id="company-name" label="組織名">
         <Input id="company-name" {...text("organizationName")} />
       </Field>

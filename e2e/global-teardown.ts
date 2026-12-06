@@ -1,0 +1,38 @@
+// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理は 2099 年以降の世代）を開発用 DB から消す（ADR 012 / F-021）
+// 向け先は preview と同じ Hyperdrive の手元の接続。手元（localhost）の、旧データ（postgres）でない DB だけに流す
+import postgres from "postgres";
+
+const URL_ENV = "CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE";
+
+export default async function globalTeardown() {
+  const url = process.env[URL_ENV];
+  if (!url) return;
+  const { hostname, pathname } = new URL(url);
+  if (!["localhost", "127.0.0.1"].includes(hostname) || pathname === "/postgres") {
+    console.warn(`E2E の後片付けを飛ばした（${URL_ENV} が手元の開発用 DB ではない）`);
+    return;
+  }
+  const sql = postgres(url, { max: 1, onnotice: () => {} });
+  try {
+    await sql.begin(async (tx) => {
+      // 組織情報の行が E2E のものなら消し、自社取引先を行が無いときの形に戻す
+      await tx`with d as (delete from company_profile where organization_name like 'E2E%' returning 1)
+        update partners set name = '自社', postal_code = null, address = null, phone = null
+        where is_system_company and exists (select 1 from d)`;
+      await tx`delete from partners where name like 'E2E%'`;
+      const categories = tx`select id from item_categories where name like 'E2E%'`;
+      const items = tx`select id from items where name like 'E2E%' or category_id in (${categories})`;
+      await tx`delete from specs where item_id in (${items})`;
+      await tx`delete from items where id in (${items})`;
+      await tx`delete from surcharge_types where item_category_id in (${categories})`;
+      await tx`delete from auxiliary_quantity_types where item_category_id in (${categories})`;
+      await tx`delete from item_categories where name like 'E2E%'`;
+      await tx`delete from consumption_tax_rates where tax_category_id in (select id from tax_categories where name like 'E2E%')`;
+      await tx`delete from tax_categories where name like 'E2E%'`;
+      await tx`delete from units where name like 'E2E%'`;
+      await tx`delete from rounding_rules where effective_from >= '2099-01-01'`;
+    });
+  } finally {
+    await sql.end();
+  }
+}

@@ -7,13 +7,15 @@ import type { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { numberFromField } from "@/core/number-field";
 import type { ActionResult } from "@/platform/action-result";
+import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
 import { UpdateItemInput } from "../rules/item-input";
 import type { SetSuspendedInput } from "../rules/master-input";
 import { NEW_SPEC_NAME } from "../rules/spec-rules";
 import { BusyOverlay } from "./busy-overlay";
-import { Field } from "./field";
+import { Field, FormMessage } from "./field";
 import { SpecCardList, type SpecCardRow } from "./spec-card-list";
 import { SuspendButton } from "./suspend-button";
 
@@ -44,8 +46,6 @@ type Detail = {
 };
 
 const SELECT_CLASS = "h-9 rounded-lg border border-input bg-background px-2 text-sm";
-/** 空欄を 0 にしない（誤りとして見せる） */
-const toNumber = (s: string) => (s.trim() === "" ? NaN : Number(s));
 
 export function ItemDetail({
   detail,
@@ -79,8 +79,7 @@ export function ItemDetail({
       stockMax: s.stockMax ?? "",
     })),
   );
-  const [errors, setErrors] = useState<Record<string, string[] | undefined>>({});
-  const [message, setMessage] = useState<string>();
+  const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
   const [pending, startTransition] = useTransition();
 
   const category = detail.categoryOptions.find((c) => c.id === categoryId);
@@ -96,16 +95,16 @@ export function ItemDetail({
       categoryId,
       unitId,
       memo,
-      basePurchaseUnitPrice: usesSpecs ? detail.basePurchaseUnitPrice : toNumber(basePurchase),
-      baseSalesUnitPrice: usesSpecs ? detail.baseSalesUnitPrice : toNumber(baseSales),
+      basePurchaseUnitPrice: usesSpecs ? detail.basePurchaseUnitPrice : numberFromField(basePurchase),
+      baseSalesUnitPrice: usesSpecs ? detail.baseSalesUnitPrice : numberFromField(baseSales),
       stockLow: tracksInventory ? stockLow : "",
       stockMax: tracksInventory ? stockMax : "",
       specs: usesSpecs
         ? specs.map((r) => ({
             id: r.id,
             name: r.name,
-            purchaseUnitPrice: toNumber(r.purchaseUnitPrice),
-            salesUnitPrice: toNumber(r.salesUnitPrice),
+            purchaseUnitPrice: numberFromField(r.purchaseUnitPrice),
+            salesUnitPrice: numberFromField(r.salesUnitPrice),
             memo: r.memo,
             isSuspended: r.isSuspended,
             stockLow: tracksInventory ? r.stockLow : "",
@@ -122,19 +121,16 @@ export function ItemDetail({
     if (!parsed.success) {
       const found: Record<string, string[]> = {};
       for (const i of parsed.error.issues) (found[i.path.join(".")] ??= []).push(i.message);
-      setErrors(found);
-      setMessage(undefined);
+      setErrors({ fields: found });
       return;
     }
     startTransition(async () => {
       const r = await update(payload);
       if (r.ok) {
-        setErrors({});
-        setMessage(undefined);
+        setErrors(NO_FORM_ERRORS);
         toast.success("品目・規格を保存しました。");
       } else {
-        setErrors(r.error.fieldErrors ?? {});
-        setMessage(r.error.message);
+        setErrors(toFormErrors(r.error));
       }
     });
   }
@@ -160,12 +156,8 @@ export function ItemDetail({
             保存
           </Button>
         </div>
-        {message && (
-          <p role="alert" className="text-sm text-destructive">
-            {message}
-          </p>
-        )}
-        <Field id="item-category" label="区分" errors={errors.categoryId}>
+        <FormMessage message={errors.message} />
+        <Field id="item-category" label="区分" errors={errors.fields.categoryId}>
           <select
             id="item-category"
             className={SELECT_CLASS}
@@ -179,10 +171,10 @@ export function ItemDetail({
             ))}
           </select>
         </Field>
-        <Field id="item-name" label="名称" errors={errors.name}>
+        <Field id="item-name" label="名称" errors={errors.fields.name}>
           <Input id="item-name" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field id="item-unit" label="単位" errors={errors.unitId}>
+        <Field id="item-unit" label="単位" errors={errors.fields.unitId}>
           <select id="item-unit" className={SELECT_CLASS} value={unitId} onChange={(e) => setUnitId(e.target.value)}>
             {detail.unitOptions.map((u) => (
               <option key={u.id} value={u.id}>
@@ -191,7 +183,7 @@ export function ItemDetail({
             ))}
           </select>
         </Field>
-        <Field id="item-memo" label="メモ" errors={errors.memo}>
+        <Field id="item-memo" label="メモ" errors={errors.fields.memo}>
           <Input id="item-memo" value={memo} onChange={(e) => setMemo(e.target.value)} />
         </Field>
 
@@ -199,7 +191,7 @@ export function ItemDetail({
           <section aria-label="在庫閾値" className="flex flex-col gap-2 rounded-lg border p-3">
             <h3 className="text-sm font-semibold">在庫閾値</h3>
             <div className="flex gap-2">
-              <Field id="item-stock-max" label="上限" errors={errors.stockMax}>
+              <Field id="item-stock-max" label="上限" errors={errors.fields.stockMax}>
                 <Input
                   id="item-stock-max"
                   inputMode="numeric"
@@ -207,7 +199,7 @@ export function ItemDetail({
                   onChange={(e) => setStockMax(e.target.value)}
                 />
               </Field>
-              <Field id="item-stock-low" label="下限" errors={errors.stockLow}>
+              <Field id="item-stock-low" label="下限" errors={errors.fields.stockLow}>
                 <Input
                   id="item-stock-low"
                   inputMode="numeric"
@@ -223,7 +215,7 @@ export function ItemDetail({
           <SpecCardList
             rows={specs}
             tracksInventory={tracksInventory}
-            errors={errors}
+            errors={errors.fields}
             onChange={setSpecs}
             onAdd={() =>
               setSpecs((rows) => [
@@ -246,7 +238,7 @@ export function ItemDetail({
           <section aria-label="単価" className="flex flex-col gap-2 rounded-lg border p-3">
             <h3 className="text-sm font-semibold">単価</h3>
             <div className="flex gap-2">
-              <Field id="item-base-purchase" label="規定仕入単価" errors={errors.basePurchaseUnitPrice}>
+              <Field id="item-base-purchase" label="規定仕入単価" errors={errors.fields.basePurchaseUnitPrice}>
                 <Input
                   id="item-base-purchase"
                   inputMode="numeric"
@@ -254,7 +246,7 @@ export function ItemDetail({
                   onChange={(e) => setBasePurchase(e.target.value)}
                 />
               </Field>
-              <Field id="item-base-sales" label="規定販売単価" errors={errors.baseSalesUnitPrice}>
+              <Field id="item-base-sales" label="規定販売単価" errors={errors.fields.baseSalesUnitPrice}>
                 <Input
                   id="item-base-sales"
                   inputMode="numeric"

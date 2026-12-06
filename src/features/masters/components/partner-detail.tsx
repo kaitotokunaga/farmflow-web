@@ -9,12 +9,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
+import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
 import type { SetSuspendedInput } from "../rules/master-input";
 
 import { splitPhone, splitPostal, type UpdatePartnerInput } from "../rules/partner-input";
 import { BusyOverlay } from "./busy-overlay";
-import { Field } from "./field";
+import { Field, FormMessage } from "./field";
 import { SuspendButton } from "./suspend-button";
 
 type Partner = {
@@ -33,7 +34,6 @@ type Partner = {
   version: number;
 };
 type PartnerFormInput = z.input<typeof UpdatePartnerInput>;
-type Errors = { message?: string; fields: Record<string, string[] | undefined> };
 
 export function PartnerDetail({
   partner,
@@ -61,7 +61,7 @@ export function PartnerDetail({
     invoiceDigits: partner.invoiceRegistrationNumber?.slice(1) ?? "",
     invoiceEffectiveFrom: partner.invoiceEffectiveFrom ?? "",
   });
-  const [errors, setErrors] = useState<Errors>({ fields: {} });
+  const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
   const [pending, startTransition] = useTransition();
   const set = <K extends keyof typeof v>(k: K, value: (typeof v)[K]) => setV((p) => ({ ...p, [k]: value }));
   const text = (
@@ -77,10 +77,9 @@ export function PartnerDetail({
     startTransition(async () => {
       const r = await update({ id: partner.id, version: partner.version, ...v });
       if (r.ok) {
-        setErrors({ fields: {} });
+        setErrors(NO_FORM_ERRORS);
         toast.success("取引先を保存しました。");
-      } else if (r.error.fieldErrors) setErrors({ fields: r.error.fieldErrors });
-      else setErrors({ message: r.error.message, fields: {} });
+      } else setErrors(toFormErrors(r.error));
     });
   }
 
@@ -94,11 +93,7 @@ export function PartnerDetail({
           保存
         </Button>
       </div>
-      {errors.message && (
-        <p role="alert" className="text-sm text-destructive">
-          {errors.message}
-        </p>
-      )}
+      <FormMessage message={errors.message} />
       <Field id="partner-name" label="名称" errors={errors.fields.name}>
         <Input id="partner-name" {...text("name")} />
       </Field>

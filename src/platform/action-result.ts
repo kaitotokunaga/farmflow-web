@@ -2,7 +2,7 @@
 // UI からは型だけ `import type { ActionResult }` で使う（型のみの import はビルドで消えるので client から可。実行時の import は Server Action のみ）
 import "server-only";
 import { z } from "zod";
-import { BusinessError, conflict, type ErrorCode } from "@/platform/errors";
+import { BusinessError, conflict, INVALID_INPUT_MESSAGE, type ErrorCode } from "@/platform/errors";
 import { uniqueViolationConstraint } from "@/platform/tx/pg-errors";
 import { VERSION_UNIQUE_CONSTRAINTS } from "@/platform/tx/version";
 
@@ -27,7 +27,7 @@ export async function handleAction<I, T>(
       error: {
         code: "invalid_input",
         // 欄に付かない誤り（path []）があれば、それを全体の文言にする
-        message: formErrors[0] ?? "入力を確かめてください",
+        message: formErrors[0] ?? INVALID_INPUT_MESSAGE,
         fieldErrors: fieldErrors as Record<string, string[]>,
       },
     };

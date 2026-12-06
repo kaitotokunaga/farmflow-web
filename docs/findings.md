@@ -85,14 +85,6 @@
 - 案: 請求・支払と仕入・販売の機能の計画で、snapshot の zod と印刷を作るときに、照合に新の印刷を足す（切替より前に）
 - 決めるのに要ること: なし（計画の順番だけ）
 
-### F-021 E2E が開発用 DB にデータを残す
-- 状態: 未検討
-- 起票: 2026-12-05
-- 今: E2E（`pnpm test:e2e`）は preview に向き、preview は `.env.local` の Hyperdrive の手元接続（`farm_flow_web_dev`）を使う。単位・税率区分・端数処理の世代を作るテストは、毎回ちがう名前・未来日で作って開発用 DB に残す（消せないマスタがあるため）。エージェントが手で消している
-- ずれ: E2E のデータが開発で触るデータに混ざる（税率区分の選択肢などに出る）。一般には E2E 用の DB を分けるか、テストの後に片付ける
-- 案: A E2E 用の DB（例: `farm_flow_web_e2e`）を作り、preview を E2E のときだけそこへ向ける（毎回作り直せて残らない / 接続先の切り替えの仕組みが要る）、B E2E の後に名前の印（`E2E` で始まる）で消す片付けを入れる（簡単 / 開発用 DB に一時的に混ざる・印の約束が要る）、C このまま
-- 決めるのに要ること: 開発用 DB を手で触って確かめる使い方をどれだけするか
-
 ### F-022 規格の基本単価を期間つきで登録する（マトリクス）
 - 状態: 未検討（依頼者の発案。伝票の画面を作る前に設計する）
 - 起票: 2026-12-06
@@ -109,9 +101,9 @@
 |---|---|---|---|---|
 | テスト専用ヘルパーの置き場が決まっていない（`src/server/test-db.ts` が本番のツリーにある） | 1 | 2026-12-04 | P1 の harness-reviewer | src/testing/（土台の計画） |
 | E2E のログイン手順の重複（`e2e/log-in.ts` に出して解消） | 1 | 2026-12-04 | P1 の harness-reviewer | |
-| 「行が見つからない」の誤りが `BusinessError("rule_violation", …)` で、単位・税率区分・区分で文言が揺れている（`NotFoundError` か共通のヘルパーが無い） | 1 | 2026-12-05 | マスタ 3 の harness-reviewer | |
-| 数値の欄（文字列→数値）の変換と誤りの文言の決まりが規約に無い（加算単価の空欄が 0 になっていたのを直した） | 1 | 2026-12-05 | マスタ 3 の harness-reviewer | |
-| マスタの詳細フォームの誤りの持ち方（`{message, name}` と `{message, fields}`）と `Field` を使うかが画面ごとに揺れている | 1 | 2026-12-06 | マスタ 5 の harness-reviewer | |
+| 「行が見つからない」の誤りが `BusinessError("rule_violation", …)` で、単位・税率区分・区分で文言が揺れている（`NotFoundError` か共通のヘルパーが無い） | 2 | 2026-12-06 | マスタ 3 の harness-reviewer・区切りの見直し | platform/errors の notFound（F-023・ADR 012） |
+| 数値の欄（文字列→数値）の変換と誤りの文言の決まりが規約に無い（加算単価の空欄が 0 になっていたのを直した） | 2 | 2026-12-06 | マスタ 3 の harness-reviewer・区切りの見直し | core/number-field と規約 F14（F-024・ADR 012） |
+| マスタの詳細フォームの誤りの持ち方（`{message, name}` と `{message, fields}`）と `Field` を使うかが画面ごとに揺れている | 2 | 2026-12-06 | マスタ 5 の harness-reviewer・区切りの見直し | toFormErrors・FormMessage と規約 F13（F-025・ADR 012） |
 
 ## クローズ済み
 
@@ -130,3 +122,7 @@
 | F-015 | 入出金の内訳の改行コード | domain は行の配列を返し、画面が並べる（ADR 006） |
 | F-016 | 清算の世代の一意索引の競合と、採番の併用期間中の衝突 | 解消。新しいスキーマで採番は Web だけ、競合は `bumpVersion` の conflict と `VERSION_UNIQUE_CONSTRAINTS`（[ADR 009](decisions/009-web-owns-schema.md)） |
 | F-009 | shadcn の生成物を規約の対象にするか | 案 A: 生成物は G1 と import 経路の対象外。lint と整形は当てる（[ADR 011](decisions/011-shadcn-generated-files.md)） |
+| F-021 | E2E が開発用 DB にデータを残す | 案 B: E2E の後に `E2E` の印で消す（`e2e/global-teardown.ts`。[ADR 012](decisions/012-masters-review-alignment.md)） |
+| F-023 | 「行が見つからない」の誤りが画面ごとに揺れる | 案 A: `platform/errors` の `notFound`（ADR 012） |
+| F-024 | 数値の欄の変換の決まりが無い | 案 A: `core/number-field` の `numberFromField` と規約 F14（ADR 012） |
+| F-025 | フォームの誤りの持ち方が画面ごとに揺れる | 案 A: `FormErrors`・`toFormErrors`・`FormMessage` と規約 F13（ADR 012） |

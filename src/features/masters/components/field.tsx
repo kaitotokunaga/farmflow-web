@@ -26,3 +26,12 @@ export function Field({
     </div>
   );
 }
+
+/** 欄に付かない誤り（競合・全体の必須など）。フォームの上に出す */
+export function FormMessage({ message }: { message?: string }) {
+  return message ? (
+    <p role="alert" className="text-sm text-destructive">
+      {message}
+    </p>
+  ) : null;
+}

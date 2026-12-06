@@ -5,7 +5,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 
 import { getDb, type Db } from "@/platform/db/client";
 import { partners } from "@/platform/db/schema";
-import { BusinessError } from "@/platform/errors";
+import { notFound } from "@/platform/errors";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { bumpVersion } from "@/platform/tx/version";
 
@@ -30,8 +30,6 @@ export type PartnerDetailData = Pick<
   | "isSuspended"
   | "version"
 >;
-
-const notFound = () => new BusinessError("rule_violation", "その行は見つかりません。開き直してください");
 
 /** 自社は画面に出さず、書き込みも拒む */
 async function assertNotSystemCompany(tx: Db, id: string): Promise<void> {

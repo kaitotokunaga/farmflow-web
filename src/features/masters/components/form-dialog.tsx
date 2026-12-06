@@ -6,11 +6,10 @@ import { useState, useTransition, type ReactElement, type ReactNode } from "reac
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { ActionResult } from "@/platform/action-result";
+import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
 import { BusyOverlay } from "./busy-overlay";
-
-export type FormErrors = { message?: string; fields: Record<string, string[] | undefined> };
-const NO_ERRORS: FormErrors = { fields: {} };
+import { FormMessage } from "./field";
 
 export function FormDialog<T>({
   trigger,
@@ -31,12 +30,12 @@ export function FormDialog<T>({
   children: (errors: FormErrors) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const [errors, setErrors] = useState<FormErrors>(NO_ERRORS);
+  const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
   const [pending, startTransition] = useTransition();
 
   function changeOpen(next: boolean) {
     if (next) onOpen?.();
-    setErrors(NO_ERRORS);
+    setErrors(NO_FORM_ERRORS);
     setOpen(next);
   }
 
@@ -47,8 +46,7 @@ export function FormDialog<T>({
       if (r.ok) {
         setOpen(false);
         onDone?.(r.data);
-      } else if (r.error.fieldErrors) setErrors({ fields: r.error.fieldErrors });
-      else setErrors({ message: r.error.message, fields: {} });
+      } else setErrors(toFormErrors(r.error));
     });
   }
 
@@ -60,7 +58,7 @@ export function FormDialog<T>({
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
-          {errors.message && <p className="text-sm text-destructive">{errors.message}</p>}
+          <FormMessage message={errors.message} />
           {children(errors)}
           <BusyOverlay show={pending} />
           <DialogFooter>

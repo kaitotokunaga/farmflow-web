@@ -7,7 +7,7 @@ import { Decimal } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
 import { getDb, type Db } from "@/platform/db/client";
 import { consumptionTaxRates, taxCategories } from "@/platform/db/schema";
-import { BusinessError } from "@/platform/errors";
+import { BusinessError, notFound } from "@/platform/errors";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { bumpVersion } from "@/platform/tx/version";
 
@@ -227,7 +227,7 @@ export async function removeTaxRate(userId: string, input: RemoveTaxRateInput, d
     const c = await lockCategoryForRates(tx, input.taxCategoryId, input.categoryVersion);
     const rates = await ratesOf(tx, input.taxCategoryId);
     const target = rates.find((r) => r.id === input.id);
-    if (!target) throw new BusinessError("rule_violation", "その世代は見つかりません。開き直してください");
+    if (!target) throw notFound("その世代は見つかりません。開き直してください");
     if (
       isInitialGeneration(
         target.effectiveFrom,

@@ -5,7 +5,7 @@ import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import { getDb, type Db } from "@/platform/db/client";
 import { itemCategories, items, specs, units } from "@/platform/db/schema";
-import { BusinessError } from "@/platform/errors";
+import { BusinessError, notFound } from "@/platform/errors";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { bumpVersion } from "@/platform/tx/version";
 
@@ -36,7 +36,6 @@ export type ItemDetailData = Pick<
 
 const guardSpecName = <T>(run: () => Promise<T>) =>
   guardUnique({ specs_item_id_name_key: { field: "specs", message: "同じ名前の規格があります" } }, run);
-const notFound = () => new BusinessError("rule_violation", "その行は見つかりません。開き直してください");
 const orNull = (s: string) => (s === "" ? null : s);
 
 /** 停止中も返す。並びは区分の並び順、品目の並び順、名前 */

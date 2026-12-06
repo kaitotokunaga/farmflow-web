@@ -6,16 +6,17 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+
 import type { ActionResult } from "@/platform/action-result";
+import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
 import type { SetSuspendedInput } from "../rules/master-input";
 import type { UpdateUnitInput } from "../rules/unit-input";
 import { BusyOverlay } from "./busy-overlay";
+import { Field, FormMessage } from "./field";
 import { SuspendButton } from "./suspend-button";
 
 type Unit = { id: string; name: string; isSuspended: boolean; version: number };
-type Errors = { message?: string; name?: string[] };
 
 export function UnitDetailForm({
   unit,
@@ -27,7 +28,7 @@ export function UnitDetailForm({
   setSuspended: (input: SetSuspendedInput) => Promise<ActionResult<void>>;
 }) {
   const [name, setName] = useState(unit.name);
-  const [errors, setErrors] = useState<Errors>({});
+  const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
   const [pending, startTransition] = useTransition();
 
   function submit(e: React.FormEvent) {
@@ -35,10 +36,9 @@ export function UnitDetailForm({
     startTransition(async () => {
       const r = await update({ id: unit.id, version: unit.version, name });
       if (r.ok) {
-        setErrors({});
+        setErrors(NO_FORM_ERRORS);
         toast.success("単位を保存しました。");
-      } else if (r.error.fieldErrors?.name) setErrors({ name: r.error.fieldErrors.name });
-      else setErrors({ message: r.error.message });
+      } else setErrors(toFormErrors(r.error));
     });
   }
 
@@ -52,20 +52,15 @@ export function UnitDetailForm({
           保存
         </Button>
       </div>
-      {errors.message && (
-        <p role="alert" className="text-sm text-destructive">
-          {errors.message}
-        </p>
-      )}
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="unit-name">名称</Label>
-        <Input id="unit-name" value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!errors.name} />
-        {errors.name?.map((m) => (
-          <p key={m} className="text-sm text-destructive">
-            {m}
-          </p>
-        ))}
-      </div>
+      <FormMessage message={errors.message} />
+      <Field id="unit-name" label="名称" errors={errors.fields.name}>
+        <Input
+          id="unit-name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          aria-invalid={!!errors.fields.name}
+        />
+      </Field>
       <div>
         <SuspendButton
           name={unit.name}

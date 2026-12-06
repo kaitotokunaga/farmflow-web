@@ -7,12 +7,13 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
+import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
 import type { GenerationStatus } from "../rules/generations";
 import type { SetSuspendedInput } from "../rules/master-input";
 import type { RemoveTaxRateInput, TaxRateInput, UpdateTaxCategoryInput, UpdateTaxRateInput } from "../rules/tax-input";
 import { BusyOverlay } from "./busy-overlay";
-import { Field } from "./field";
+import { Field, FormMessage } from "./field";
 import { GenerationHistory } from "./generation-history";
 import { SuspendButton } from "./suspend-button";
 import { TaxRateCancelButton } from "./tax-rate-cancel-button";
@@ -59,7 +60,7 @@ export function TaxCategoryDetail({
 }) {
   const [name, setName] = useState(detail.name);
   const [isZeroRate, setIsZeroRate] = useState(detail.isZeroRate);
-  const [errors, setErrors] = useState<{ message?: string; name?: string[] }>({});
+  const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
   const [pending, startTransition] = useTransition();
   const lock = { taxCategoryId: detail.id, categoryVersion: detail.version };
 
@@ -68,10 +69,9 @@ export function TaxCategoryDetail({
     startTransition(async () => {
       const r = await update({ id: detail.id, version: detail.version, name, isZeroRate });
       if (r.ok) {
-        setErrors({});
+        setErrors(NO_FORM_ERRORS);
         toast.success("税率区分を保存しました。");
-      } else if (r.error.fieldErrors?.name) setErrors({ name: r.error.fieldErrors.name });
-      else setErrors({ message: r.error.message });
+      } else setErrors(toFormErrors(r.error));
     });
   }
 
@@ -86,12 +86,8 @@ export function TaxCategoryDetail({
             保存
           </Button>
         </div>
-        {errors.message && (
-          <p role="alert" className="text-sm text-destructive">
-            {errors.message}
-          </p>
-        )}
-        <Field id="tax-category-name" label="名称" errors={errors.name}>
+        <FormMessage message={errors.message} />
+        <Field id="tax-category-name" label="名称" errors={errors.fields.name}>
           <Input id="tax-category-name" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         <ZeroRateCheckbox checked={isZeroRate} disabled={detail.isSeeded} onChange={setIsZeroRate} />

@@ -16,7 +16,7 @@ import {
   taxCategories,
   units,
 } from "@/platform/db/schema";
-import { BusinessError } from "@/platform/errors";
+import { notFound } from "@/platform/errors";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { bumpVersion } from "@/platform/tx/version";
 
@@ -41,7 +41,6 @@ export type ItemCategoryDetailData = Omit<
 };
 
 const guardName = <T>(run: () => Promise<T>) => guardUnique(duplicateName("item_categories_name_key"), run);
-const notFound = () => new BusinessError("rule_violation", "その行は見つかりません。開き直してください");
 
 /** 停止中も返す（一覧で「停止中」と出すのは WinUI 版のマスタ画面と同じ） */
 export async function listItemCategories(db: Db = getDb()): Promise<ItemCategoryListItem[]> {

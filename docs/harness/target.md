@@ -1,11 +1,11 @@
 # ハーネスの目標形
 
-最終見直し: 2026-12-04（afac797）
+最終見直し: 2026-12-06（2690065）
 
 ## プロジェクトの特性
 
 - 目的: WinUI 版 FarmFlow（`../FarmFlow`）の Web への作り直し。業務仕様の正は WinUI 版 `docs/`
-- フェーズ: 機能開発の入口（データモデル再設計の土台（スキーマ・版・採番）を新しいスキーマに合わせた。技術基盤 P1 済み。server の土台と機能で縦に切る構成（ADR 008）に移した。次は機能ごとの縦の計画。移植した domain は `src/legacy-port/` に置き、機能ごとに作り直して消す。画面 3）
+- フェーズ: マスタ（設定の 7 画面）が完了。次は伝票（期間つきの基本単価 F-022 の設計から）。移植した domain は `src/legacy-port/` に残り（services 42・models 3）、機能ごとに作り直して消す。画面 15（ページ数）。機能は masters・settlements
 - アプリ 1 つ。開発者 1 人（依頼者が唯一の決定権者）。画面はマスタ・伝票・帳票などで 10 超の見込み
 - スタック: Next.js 16 + OpenNext on Cloudflare Workers、Supabase（Postgres・Auth・Storage）、Drizzle + Hyperdrive、Tailwind + shadcn/ui
 - 層: core / features（rules・server・components）/ platform / app。移行中は legacy-port も（ADR 008）
@@ -31,9 +31,9 @@
 | P2 | verify は format:check・lint・typecheck・Vitest。CI は unit まで | lint・型・Vitest・E2E と CI | 一部済（結合テストと E2E の CI は F-007） |
 | P2 | Prettier と `format.mjs` あり | 同じ | 済（eslint-config-prettier は F-008） |
 | P3 | guard・deny あり | 同じ | 済 |
-| P4 | 層の境界の lint あり。お手本は app のみ | お手本 1 つずつ＋層の境界の lint | 新しい構成の境界は lint で守る（サーバー土台の計画 Task 2）。お手本は conventions/README.md |
+| P4 | 層の境界の lint・お手本あり。フォームの誤り・数値の欄・見つからない誤りを規約 F13〜F15 に（ADR 012） | お手本 1 つずつ＋層の境界の lint | 済 |
 | P5 | 台帳・ADR あり | 同じ | 済 |
-| P7 | Vitest の projects と Playwright（preview に向ける）あり | 同じ | 済（E2E の実行は環境変数の用意後） |
+| P7 | Vitest の projects と Playwright（preview に向ける）あり。E2E の後片付けあり（ADR 012） | 同じ | 済 |
 | P8 | 手動 | 手動 | 済 |
 
 ## フェーズごとの道筋
