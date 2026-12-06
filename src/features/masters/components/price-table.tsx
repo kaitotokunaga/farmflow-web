@@ -83,6 +83,15 @@ export function PriceTable({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string>();
   const [dialog, setDialog] = useState<Dialog>(null);
+  const openDialog = (d: Dialog) => {
+    setMessage(undefined);
+    setDialog(d);
+  };
+  /** 決めた改定の変更が通ったら、前の誤りの表示を消す */
+  const clearOnOk = <T,>(r: ActionResult<T>) => {
+    if (r.ok) setMessage(undefined);
+    return r;
+  };
   const [pending, startTransition] = useTransition();
   const dirty = Object.keys(original).some((k) => cells[k] !== original[k]);
 
@@ -167,7 +176,7 @@ export function PriceTable({
           />
           停止中も表示
         </label>
-        <Button type="button" variant="outline" disabled={dirty || pending} onClick={() => setDialog({ kind: "add" })}>
+        <Button type="button" variant="outline" disabled={dirty || pending} onClick={() => openDialog({ kind: "add" })}>
           改定日を追加
         </Button>
         <Button type="button" disabled={!dirty || pending} onClick={submit}>
@@ -182,7 +191,9 @@ export function PriceTable({
           <thead>
             <tr className="border-b">
               <th className={`${STICKY} left-0 w-48 min-w-48 p-2 text-left font-medium`}>品目・規格</th>
-              <th className={`${STICKY} left-48 w-14 min-w-14 border-r p-2 text-left font-medium`} />
+              <th className={`${STICKY} left-48 w-14 min-w-14 border-r p-2 text-left font-medium`}>
+                <span className="sr-only">仕入／販売</span>
+              </th>
               {revisions.map((v) => (
                 <th key={v.id} scope="col" className="min-w-32 p-2 text-left font-medium">
                   <div className="flex items-start gap-1">
@@ -198,10 +209,13 @@ export function PriceTable({
                         <MoreHorizontalIcon />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        <DropdownMenuItem onClick={() => setDialog({ kind: "edit", revision: v })}>
+                        <DropdownMenuItem onClick={() => openDialog({ kind: "edit", revision: v })}>
                           直す
                         </DropdownMenuItem>
-                        <DropdownMenuItem onClick={() => setDialog({ kind: "remove", revision: v })}>
+                        <DropdownMenuItem
+                          disabled={v.id === revisions[0].id}
+                          onClick={() => openDialog({ kind: "remove", revision: v })}
+                        >
                           消す
                         </DropdownMenuItem>
                       </DropdownMenuContent>
@@ -268,7 +282,7 @@ export function PriceTable({
           title="改定日を追加"
           initial={{ effectiveFrom: "", memo: "" }}
           onClose={() => setDialog(null)}
-          submit={create}
+          submit={async (values) => clearOnOk(await create(values))}
         />
       )}
       {dialog?.kind === "edit" && (
@@ -276,7 +290,9 @@ export function PriceTable({
           title="改定日を直す"
           initial={{ effectiveFrom: dialog.revision.effectiveFrom, memo: dialog.revision.memo ?? "" }}
           onClose={() => setDialog(null)}
-          submit={(values) => update({ id: dialog.revision.id, version: dialog.revision.version, ...values })}
+          submit={async (values) =>
+            clearOnOk(await update({ id: dialog.revision.id, version: dialog.revision.version, ...values }))
+          }
         />
       )}
       <ConfirmDialog
@@ -292,7 +308,8 @@ export function PriceTable({
           startTransition(async () => {
             const r = await remove({ id, version });
             setDialog(null);
-            if (!r.ok) setMessage(r.error.message);
+            if (r.ok) setMessage(undefined);
+            else setMessage(r.error.message);
           });
         }}
         onCancel={() => setDialog(null)}
