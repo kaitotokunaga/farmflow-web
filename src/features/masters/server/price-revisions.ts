@@ -127,6 +127,8 @@ export async function updatePriceRevision(
 ): Promise<void> {
   await guardSameDate(() =>
     runInTransaction(db, userId, async (tx) => {
+      // 同時の削除と合わせて「最後の 1 件」が消えないよう、全改定をロックする
+      await tx.select({ id: priceRevisions.id }).from(priceRevisions).for("update");
       await bumpVersion(tx, priceRevisions, input.id, input.version);
       await tx
         .update(priceRevisions)
@@ -146,7 +148,8 @@ export async function removePriceRevision(
     const all = await tx
       .select({ id: priceRevisions.id, version: priceRevisions.version })
       .from(priceRevisions)
-      .orderBy(asc(priceRevisions.effectiveFrom));
+      .orderBy(asc(priceRevisions.effectiveFrom))
+      .for("update");
     const target = all.find((r) => r.id === input.id);
     if (!target) throw notFound();
     if (target.version !== input.version) throw conflict();

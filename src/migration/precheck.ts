@@ -80,7 +80,7 @@ const BLOCKING: [string, string][] = [
           + (${duplicateAuxiliary("sales_line_auxiliaries", "line_id")})
           + (${duplicateAuxiliary("inventory_adjustment_auxiliaries", "inventory_adjustment_id")})`,
   ],
-  // 例外単価は引き継がない（設計 §6）。実際に使われていたら、依頼者に聞くまで止める
+  // 例外単価は引き継がない（設計 §4.5・§4.6）。実際に使われていたら、依頼者に聞くまで止める
   ["unit_price_exceptions", `SELECT count(*) FROM legacy.unit_price_exceptions`],
   [
     "applied_unit_price_lines",

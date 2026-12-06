@@ -4,10 +4,6 @@ import { z } from "zod";
 import { MasterId } from "./master-input";
 import { UnitPrice } from "./item-input";
 
-/** 切替で作る「当初」の改定（旧の単価を入れる）。旧の伝票がこれより前なら切替側でその日にする */
-export const INITIAL_REVISION_DATE = "2000-01-01";
-export const INITIAL_REVISION_MEMO = "当初";
-
 export type PriceSide = "purchase" | "sales";
 export type RevisionPrice = {
   effectiveFrom: string;

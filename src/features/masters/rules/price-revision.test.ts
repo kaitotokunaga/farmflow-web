@@ -1,3 +1,4 @@
+// 責務: 規格の単価の改定の規則（単価の引き方・表の前の値段・入力の検証）のテスト
 import { describe, expect, it } from "vitest";
 
 import { UNIT_PRICE_MESSAGE } from "./item-input";
@@ -33,6 +34,14 @@ describe("resolveUnitPrice", () => {
     expect(resolveUnitPrice(prices, S, "2026-06-15", "purchase")).toBe(320);
     expect(resolveUnitPrice(prices, S, "2026-06-15", "sales")).toBe(450);
     expect(resolveUnitPrice(prices, S, "2027-01-01", "sales")).toBe(450);
+  });
+
+  it("当初の改定 1 つなら、その日にも後の日にも同じ単価（旧の期待値）", () => {
+    const prices = [rev("2000-01-01", 100, 150)];
+    for (const d of ["2000-01-01", "2026-12-06"]) {
+      expect(resolveUnitPrice(prices, S, d, "purchase")).toBe(100);
+      expect(resolveUnitPrice(prices, S, d, "sales")).toBe(150);
+    }
   });
 
   it("別の規格の値は使わない", () => {
