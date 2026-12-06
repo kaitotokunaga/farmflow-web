@@ -44,7 +44,7 @@ export async function copyMasters(tx: Db): Promise<void> {
        s.is_suspended, t.low_quantity, t.max_quantity
      FROM legacy.specs s LEFT JOIN legacy.stock_thresholds t ON t.spec_id = s.id`,
     // 旧の規格ごとの 2 つの単価（0 も値）を「当初」の改定に入れる。日付は旧の伝票日・清算単位の発行日の最小が 2000-01-01 より前ならその日。
-    // 2000-01-01・当初は masters の規則（price-revision.ts）の「当初」と同じ値（切替のコードは機能の中身を import できない）。例外単価は引き継がない（設計 §4.5・§4.6）
+    // 2000-01-01・当初は設計 §4.6・ADR 013 の「当初」の改定（postcheck も memo = '当初' で探す）。例外単価は引き継がない（設計 §4.5・§4.6）
     `INSERT INTO price_revisions (effective_from, memo)
      SELECT LEAST(DATE '2000-01-01', (SELECT min(purchase_date) FROM legacy.purchase_document_revisions),
        (SELECT min(sales_date) FROM legacy.sales_document_revisions), (SELECT min(issue_date) FROM legacy.settlement_unit_revisions)),
