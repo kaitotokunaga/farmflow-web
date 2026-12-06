@@ -83,6 +83,7 @@ describe("SavePurchaseInput", () => {
     expect(messages(save({ purchaseDate: "" }))).toEqual([PURCHASE_DATE_REQUIRED]);
     expect(messages(save({ partnerId: "" }))).toEqual([PARTNER_REQUIRED]);
     expect(messages(save({ lines: [] }))).toEqual([LINES_REQUIRED]);
+    expect(messages(save({ lines: [line({ specId: "" })] }))).toEqual([LINES_REQUIRED]);
   });
   it("単価は必須", () => {
     expect(messages(save({ lines: [line({ unitPrice: "" })] }))).toEqual(["数値で入力してください。"]);

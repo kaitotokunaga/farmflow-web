@@ -5,7 +5,7 @@ import { addRoundingRule, RoundingRuleInput, updateRoundingRule, UpdateRoundingR
 import { handleAction, type ActionResult } from "@/platform/action-result";
 import { requireUser } from "@/platform/auth/require-user";
 
-import { refreshOnOk } from "../refresh-on-ok";
+import { refreshOnOk } from "@/app/(app)/refresh-on-ok";
 
 export async function addRoundingRuleAction(input: unknown): Promise<ActionResult<void>> {
   const { userId } = await requireUser();

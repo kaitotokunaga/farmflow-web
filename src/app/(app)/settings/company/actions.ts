@@ -5,7 +5,7 @@ import { updateCompanyProfile, UpdateCompanyInput } from "@/features/masters";
 import { handleAction, type ActionResult } from "@/platform/action-result";
 import { requireUser } from "@/platform/auth/require-user";
 
-import { refreshOnOk } from "../refresh-on-ok";
+import { refreshOnOk } from "@/app/(app)/refresh-on-ok";
 
 export async function updateCompanyProfileAction(input: unknown): Promise<ActionResult<void>> {
   const { userId } = await requireUser();

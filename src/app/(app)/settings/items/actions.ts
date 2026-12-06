@@ -16,7 +16,7 @@ import {
 import { handleAction, type ActionResult } from "@/platform/action-result";
 import { requireUser } from "@/platform/auth/require-user";
 
-import { refreshOnOk } from "../refresh-on-ok";
+import { refreshOnOk } from "@/app/(app)/refresh-on-ok";
 
 export async function createItemAction(input: unknown): Promise<ActionResult<{ id: string }>> {
   const { userId } = await requireUser();

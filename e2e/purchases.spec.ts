@@ -1,0 +1,160 @@
+// 責務: 仕入の主な流れ（区分のメニューから新規 → 保存で番号 → 開き直す → インボイス未登録は非課税 → 重量清算の未確定と確定 → 取引を削除）
+import { expect, test, type Page } from "@playwright/test";
+
+import { logIn, requireE2eUser } from "./log-in";
+
+test.beforeAll(requireE2eUser);
+
+const unique = (p: string) => `${p}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+const DETAIL_URL = /\/purchases\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/;
+const SHOT_DIR = process.env.PURCHASE_SHOT_DIR ?? "test-results";
+
+/** 区分（標準または重量清算）・品目・仕入先を作る。どれも E2E で始まる名前（後片付けが消す） */
+async function seed(page: Page, pricing: "標準" | "重量清算") {
+  const category = unique("E2E仕入区分");
+  const item = unique("E2E仕入品目");
+  const partner = unique("E2E仕入先");
+
+  await page.getByRole("link", { name: "区分", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/item-categories$/);
+  await page.getByRole("button", { name: "新規" }).click();
+  const cDialog = page.getByRole("dialog", { name: "区分を追加" });
+  await cDialog.getByLabel("名称").fill(category);
+  await cDialog.getByRole("button", { name: "保存" }).click();
+  await expect(page).toHaveURL(/\/settings\/item-categories\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  if (pricing === "重量清算") {
+    await page.getByLabel("金額計算方式").selectOption({ label: "重量清算" });
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(page.getByText("区分を保存しました。").first()).toBeVisible();
+  }
+
+  await page.getByRole("link", { name: "品目", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/items(\?|$)/);
+  await page.getByRole("button", { name: "新規" }).click();
+  const iDialog = page.getByRole("dialog", { name: "品目を追加" });
+  await iDialog.getByLabel("名称").fill(item);
+  await iDialog.getByLabel("区分").selectOption({ label: category });
+  await iDialog.getByRole("button", { name: "保存" }).click();
+  await expect(page).toHaveURL(/\/settings\/items\/[0-9a-f-]{36}/, { timeout: 30_000 });
+
+  await page.getByRole("link", { name: "取引先", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/partners$/);
+  await page.getByRole("button", { name: "新規" }).click();
+  const pDialog = page.getByRole("dialog", { name: "取引先を追加" });
+  await pDialog.getByLabel("名称").fill(partner);
+  await pDialog.getByRole("button", { name: "保存" }).click();
+  await expect(page).toHaveURL(/\/settings\/partners\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+
+  return { category, item, partner };
+}
+
+/** サイドバーの 仕入 › 区分 から一覧を開き、新規へ */
+async function openNew(page: Page, category: string) {
+  await page.goto("/"); // 作った区分をサイドバーに出すため読み直す
+  await page.getByRole("link", { name: category, exact: true }).click();
+  await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
+  await page.getByRole("link", { name: "新規" }).click();
+  await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}\/new$/);
+}
+
+async function saveDocument(page: Page) {
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  const confirm = page.getByRole("alertdialog", { name: "保存の確認" });
+  await expect(confirm.getByText("この仕入取引を保存します。")).toBeVisible();
+  await confirm.getByRole("button", { name: "保存する" }).click();
+  await expect(page).toHaveURL(DETAIL_URL, { timeout: 30_000 });
+}
+
+const line = (page: Page, n: number) => page.getByRole("group", { name: `明細 No.${String(n).padStart(2, "0")}` });
+const total = (page: Page) => page.getByRole("region", { name: "合計" });
+
+test("標準: 新規 → インボイス未登録は非課税 → 登録で区分の既定 → 保存で番号 → 開き直す → 取引を削除", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await logIn(page);
+  const { category, item, partner } = await seed(page, "標準");
+  await openNew(page, category);
+
+  await expect(page.getByLabel("仕入番号")).toHaveAttribute("placeholder", "保存後採番");
+  await page.getByLabel("仕入先").selectOption({ label: partner });
+  const card = line(page, 1);
+  await card.getByLabel("品目").selectOption({ label: `${item}：規格1` });
+  // インボイス未登録の仕入先は非課税
+  await expect(page.getByText("この仕入先はインボイス未登録です。")).toBeVisible();
+  await expect(card.getByLabel("税率").locator("option:checked")).toHaveText("非課税");
+
+  // その場で登録すると、区分の既定（新しい区分は軽減税率）に入れ直す
+  await page.getByRole("button", { name: "インボイス登録を確認" }).click();
+  const invoice = page.getByRole("dialog", { name: "インボイス登録を確認" });
+  await invoice.getByLabel("登録番号").fill("1234567890123");
+  await invoice.getByLabel("適用開始日").fill("2023-10-01");
+  await invoice.getByRole("button", { name: "保存" }).click();
+  await expect(page.getByText("この仕入先はインボイス未登録です。")).toHaveCount(0);
+  await expect(card.getByLabel("税率").locator("option:checked")).toHaveText("8%");
+
+  await card.getByLabel(/^数量/).fill("12.5");
+  await card.getByLabel("単価(円)").fill("80");
+  await expect(card.getByText("外税 1,000 円")).toBeVisible();
+  await expect(total(page)).toContainText("外税 1,000 円");
+
+  // 明細を足して消すとグレーになり、復元できる。消したまま保存すると残らない
+  await page.getByRole("button", { name: "明細を追加" }).click();
+  await line(page, 2).getByRole("button", { name: "削除" }).click();
+  await expect(line(page, 2).getByRole("button", { name: "復元" })).toBeVisible();
+  await page.screenshot({ path: `${SHOT_DIR}/purchase-standard.png`, fullPage: true });
+
+  await saveDocument(page);
+  const number = page.getByLabel("仕入番号");
+  await expect(number).toHaveValue(/^P-\d{6}-\d{3,}$/);
+  const documentNumber = await number.inputValue();
+
+  await page.reload();
+  await expect(page.getByLabel("仕入番号")).toHaveValue(documentNumber);
+  await expect(page.getByLabel("仕入先").locator("option:checked")).toHaveText(partner);
+  await expect(line(page, 1).getByLabel(/^数量/)).toHaveValue("12.5");
+  await expect(line(page, 1).getByLabel("単価(円)")).toHaveValue("80");
+  await expect(line(page, 2)).toHaveCount(0);
+
+  // 取引を削除 → 警告（約 3 秒）→ 一覧から消える
+  await page.getByRole("button", { name: "取引を削除" }).click();
+  const del = page.getByRole("alertdialog", { name: "削除の確認" });
+  await expect(del.getByText("この仕入取引を削除します。")).toBeVisible();
+  await expect(del.getByRole("button", { name: "削除する" })).toBeEnabled({ timeout: 5000 });
+  await del.getByRole("button", { name: "削除する" }).click();
+  await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  await expect(page.getByText(documentNumber)).toHaveCount(0);
+});
+
+test("重量清算: 清算重量が空なら合計は未確定 → 入れて保存すると金額が出る", async ({ page }) => {
+  test.setTimeout(180_000);
+  await logIn(page);
+  const { category, item, partner } = await seed(page, "重量清算");
+  await openNew(page, category);
+
+  await page.getByLabel("仕入先").selectOption({ label: partner });
+  const card = line(page, 1);
+  await card.getByLabel("品目").selectOption({ label: `${item}：規格1` });
+  await card.getByLabel(/^総重量/).fill("50");
+  await card.getByLabel("単価(円)").fill("10");
+  await saveDocument(page);
+
+  await expect(line(page, 1).getByText("未確定")).toBeVisible();
+  await expect(total(page)).toContainText("未確定");
+  await expect(total(page)).toContainText("清算重量未確定");
+  await page.screenshot({ path: `${SHOT_DIR}/purchase-weight-unconfirmed.png`, fullPage: true });
+
+  await line(page, 1)
+    .getByLabel(/^清算重量/)
+    .fill("40");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  // 合計は画面がその場で出すので、保存（Server Action）の応答を待ってから読み直す
+  const saved = page.waitForResponse((r) => r.request().method() === "POST" && DETAIL_URL.test(r.url()));
+  await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
+  await saved;
+  await expect(total(page)).toContainText("外税 400 円");
+  await page.reload();
+  await expect(line(page, 1).getByLabel(/^清算重量/)).toHaveValue("40");
+  await expect(total(page)).toContainText("外税 400 円");
+  await expect(total(page)).not.toContainText("未確定");
+});

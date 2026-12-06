@@ -26,14 +26,17 @@ import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { appendVersion, bumpVersion } from "@/platform/tx/version";
 
 import { lineAmount, normalizeQuantities } from "../rules/purchase-amounts";
-import { DECIMAL_MESSAGE, lineQuantityError, type SavePurchaseInput } from "../rules/purchase-input";
+import {
+  DECIMAL_MESSAGE,
+  lineQuantityError,
+  settledMessage,
+  VOIDED_MESSAGE,
+  type SavePurchaseInput,
+} from "../rules/purchase-input";
 import { formatPurchaseNumber, needsRenumber, periodOf } from "../rules/purchase-number";
 import { PurchaseSnapshot } from "../rules/version-snapshot";
 
-export const VOIDED_MESSAGE = "この仕入は削除されています。";
 export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要ります";
-export const settledMessage = (unitNumber: string) =>
-  `支払 ${unitNumber} に入っているため、支払の画面ができるまで直せません。`;
 
 const orNull = (s: string) => (s.trim() === "" ? null : s);
 

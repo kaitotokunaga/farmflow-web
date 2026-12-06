@@ -10,7 +10,7 @@ const NAME = "#item-category-name";
 
 async function openCategories(page: Page) {
   await logIn(page);
-  await page.getByRole("link", { name: "区分" }).click();
+  await page.getByRole("link", { name: "区分", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/item-categories$/);
 }
 
@@ -36,7 +36,9 @@ test("作る → 既定 → 調整項目 → 加算・付帯 → 過去の名前
   await expect(page.getByRole("checkbox", { name: "在庫管理を利用する" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "規格を利用する" })).toBeChecked();
   await expect(page.getByLabel("既定税率区分")).toHaveValue("12121212-1212-1212-1212-121212121202");
-  await expect(page.getByRole("link", { name: name, exact: false })).toContainText("在庫 / 規格 / 標準");
+  await expect(page.getByRole("main").getByRole("link", { name: name, exact: false })).toContainText(
+    "在庫 / 規格 / 標準",
+  );
 
   // 在庫 OFF → 仕入先・入庫厳密が消える。標準では入庫厳密は押せない
   await expect(page.getByRole("checkbox", { name: "入庫重量を厳密に管理する" })).toBeDisabled();
@@ -54,7 +56,7 @@ test("作る → 既定 → 調整項目 → 加算・付帯 → 過去の名前
   await expect(page.getByRole("checkbox", { name: "在庫管理を利用する" })).toBeDisabled();
   await expect(page.getByRole("checkbox", { name: "規格を利用する" })).toBeDisabled();
   await save(page);
-  await expect(page.getByRole("link", { name: name, exact: false })).toContainText("調整 / 標準");
+  await expect(page.getByRole("main").getByRole("link", { name: name, exact: false })).toContainText("調整 / 標準");
 
   // 調整を OFF → 加算
   await page.getByRole("checkbox", { name: "調整項目として利用する" }).click();
@@ -113,7 +115,7 @@ test("重量清算のときだけ入庫重量の厳密を押せる", async ({ pa
 
 test("種まきの区分（諸経費）も開ける", async ({ page }) => {
   await openCategories(page);
-  await page.getByRole("link", { name: "諸経費" }).first().click();
+  await page.getByRole("main").getByRole("link", { name: "諸経費" }).first().click();
   await expect(page).toHaveURL(/\/settings\/item-categories\/[0-9a-f-]{36}$/);
   await expect(page.locator(NAME)).toHaveValue("諸経費");
 });

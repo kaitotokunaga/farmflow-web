@@ -1,0 +1,508 @@
+"use client";
+
+// 責務: 仕入の詳細（新規・編集）。ヘッダ・インボイスの確認・明細のカード・合計・保存／キャンセル／取引を削除（設計 §4.2–§4.8、SPEC-003 §3 の 7〜12）
+import { useRouter } from "next/navigation";
+import { useState, useTransition } from "react";
+import { toast } from "sonner";
+import type { z } from "zod";
+
+import { BusyOverlay } from "@/components/form/busy-overlay";
+import { ConfirmDialog } from "@/components/form/confirm-dialog";
+import { DANGER_BUTTON } from "@/components/form/danger";
+import { Field, FormMessage } from "@/components/form/field";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Decimal } from "@/core/decimal";
+import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
+import { resolveRoundingMethod, resolveTaxRatePercent, type RoundingMethod } from "@/core/money-rounding";
+import { resolveUnitPrice, type RevisionPrice } from "@/core/unit-price";
+import type { ActionResult } from "@/platform/action-result";
+import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
+
+import { documentTotals, formatLineAmount, lineAmount, totalLines, weightStatus } from "../rules/purchase-amounts";
+import { SavePurchaseInput, settledMessage, VOIDED_MESSAGE } from "../rules/purchase-input";
+import { needsRenumber } from "../rules/purchase-number";
+import { defaultTaxCategoryId } from "../rules/tax-default";
+import { InvoiceConfirmDialog, type ConfirmInvoiceValues } from "./invoice-confirm-dialog";
+import { PurchaseLineCard, type LineCategory, type LineState, type TaxMode } from "./purchase-line-card";
+
+// server の型は components から import できないので、画面が使う形だけ受ける（getPurchaseForm の戻り値が当てはまる）
+type Category = LineCategory & { allowsAuxiliaryQuantity: boolean; defaultTaxCategoryId: string };
+type FormLine = {
+  id: string;
+  categoryId: string;
+  specId: string;
+  grossQuantity: string | null;
+  inboundQuantity: string;
+  quantity: string | null;
+  unitPrice: string;
+  unitPriceTaxMode: TaxMode;
+  taxCategoryId: string;
+  memo: string | null;
+  internalMemo: string | null;
+  auxiliaries: { typeId: string; quantity: string }[];
+};
+export type PurchaseFormValues = {
+  category: Category;
+  otherCategories: Category[];
+  document: {
+    id: string;
+    version: number;
+    documentNumber: string;
+    purchaseDate: string;
+    deliveryDate: string | null;
+    partnerId: string | null;
+    memo: string | null;
+    internalMemo: string | null;
+    roundingMethod: RoundingMethod;
+    voided: boolean;
+    settlementUnitNumber: string | null;
+    lines: FormLine[];
+  } | null;
+  partners: { id: string; name: string; hasInvoiceRegistration: boolean; version: number }[];
+  specs: { id: string; categoryId: string; itemName: string; specName: string | null; unitName: string }[];
+  auxiliaryTypes: { id: string; categoryId: string; name: string; unitName: string }[];
+  taxCategories: { id: string; name: string; isZeroRate: boolean }[];
+  taxRates: { taxCategoryId: string; effectiveFrom: string; ratePercent: string }[];
+  prices: RevisionPrice[];
+  payableRoundingRules: { effectiveFrom: string; method: RoundingMethod }[];
+};
+/** 送る前の入力（数量は文字列）。検証と変換はサーバーでもう一度する */
+type RawSaveInput = z.input<typeof SavePurchaseInput>;
+
+type Dialog = "renumber" | "save" | "delete" | "cancel" | null;
+
+const fromLine = (l: FormLine): LineState => ({
+  key: l.id,
+  id: l.id,
+  categoryId: l.categoryId,
+  specId: l.specId,
+  quantity: l.quantity ?? "",
+  grossQuantity: l.grossQuantity ?? "",
+  inboundQuantity: l.inboundQuantity,
+  unitPrice: l.unitPrice,
+  unitPriceTaxMode: l.unitPriceTaxMode,
+  taxCategoryId: l.taxCategoryId,
+  memo: l.memo ?? "",
+  internalMemo: l.internalMemo ?? "",
+  auxiliaries: Object.fromEntries(l.auxiliaries.map((a) => [a.typeId, a.quantity])),
+  deleted: false,
+});
+
+export function PurchaseForm({
+  data,
+  today,
+  save,
+  remove,
+  confirmInvoice,
+}: {
+  data: PurchaseFormValues;
+  today: string;
+  save: (input: RawSaveInput) => Promise<ActionResult<{ id: string; documentNumber: string }>>;
+  remove: (input: { id: string; version: number }) => Promise<ActionResult<void>>;
+  confirmInvoice: (input: ConfirmInvoiceValues) => Promise<ActionResult<void>>;
+}) {
+  const router = useRouter();
+  const doc = data.document;
+  const listHref = `/purchases/${data.category.id}`;
+  const readOnlyMessage = doc?.voided
+    ? VOIDED_MESSAGE
+    : doc?.settlementUnitNumber
+      ? settledMessage(doc.settlementUnitNumber)
+      : null;
+  const readOnly = readOnlyMessage !== null;
+  const categories = new Map([data.category, ...data.otherCategories].map((c) => [c.id, c]));
+
+  const [header, setHeader] = useState({
+    purchaseDate: doc?.purchaseDate ?? today,
+    deliveryDate: doc?.deliveryDate ?? "",
+    partnerId: doc?.partnerId ?? "",
+    memo: doc?.memo ?? "",
+    internalMemo: doc?.internalMemo ?? "",
+  });
+  const partner = data.partners.find((p) => p.id === header.partnerId);
+  const taxDefault = (categoryId: string, hasInvoice: boolean | null) =>
+    defaultTaxCategoryId({
+      categoryDefaultTaxCategoryId: categories.get(categoryId)!.defaultTaxCategoryId,
+      partnerHasInvoiceRegistration: hasInvoice,
+    });
+  const newLine = (key: string): LineState => ({
+    key,
+    id: null,
+    categoryId: data.category.id,
+    specId: "",
+    quantity: "",
+    grossQuantity: "",
+    inboundQuantity: "",
+    unitPrice: "",
+    unitPriceTaxMode: "exclusive",
+    taxCategoryId: taxDefault(data.category.id, partner?.hasInvoiceRegistration ?? null),
+    memo: "",
+    internalMemo: "",
+    auxiliaries: {},
+    deleted: false,
+  });
+  const [lines, setLines] = useState<LineState[]>(() => (doc ? doc.lines.map(fromLine) : [newLine("new-0")]));
+  const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
+  const [dialog, setDialog] = useState<Dialog>(null);
+  const [pendingInput, setPendingInput] = useState<RawSaveInput | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const date = header.purchaseDate || today;
+  // 既存は記録した端数処理、新規は保存のときサーバーが引くのと同じ（仕入日以前で一番新しい支払の端数処理）
+  const method =
+    doc?.roundingMethod ??
+    resolveRoundingMethod(
+      data.payableRoundingRules.map((r) => ({ ...r, target: "payable" as const })),
+      "payable",
+      date,
+    );
+  const taxOptions = data.taxCategories.map((t) => {
+    if (t.isZeroRate) return { id: t.id, label: t.name };
+    const rates = data.taxRates
+      .filter((r) => r.taxCategoryId === t.id)
+      .map((r) => ({ effectiveFrom: r.effectiveFrom, ratePercent: Decimal.parse(r.ratePercent) }));
+    return { id: t.id, label: `${resolveTaxRatePercent(t, rates, date).toKey()}%` };
+  });
+
+  const categoryOf = (l: LineState) => categories.get(l.categoryId)!;
+  const auxTypesOf = (l: LineState) =>
+    categoryOf(l).allowsAuxiliaryQuantity ? data.auxiliaryTypes.filter((t) => t.categoryId === l.categoryId) : [];
+  const amountOf = (l: LineState): number | null => {
+    const q = tryParseDecimalInput(l.quantity);
+    const price = tryParseDecimalInput(l.unitPrice) ?? Decimal.ZERO;
+    try {
+      return lineAmount(categoryOf(l).pricingMode === "standard" ? (q ?? Decimal.ZERO) : q, price, method);
+    } catch {
+      return null; // 円の範囲を越える入力。保存はサーバーが止める
+    }
+  };
+  const active = lines.filter((l) => !l.deleted);
+  const totals = documentTotals(active.map((l) => ({ lineAmount: amountOf(l), unitPriceTaxMode: l.unitPriceTaxMode })));
+  const weight = weightStatus(
+    active.map((l) => ({ pricingMode: categoryOf(l).pricingMode, quantity: tryParseDecimalInput(l.quantity) })),
+  );
+
+  const patchLine = (key: string, patch: Partial<LineState>) =>
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  /** 仕入先を変えた・インボイスを登録したとき、消していない明細の税率を既定に入れ直す（手で変えたものも） */
+  const resetTaxes = (hasInvoice: boolean | null) =>
+    setLines((ls) => ls.map((l) => (l.deleted ? l : { ...l, taxCategoryId: taxDefault(l.categoryId, hasInvoice) })));
+
+  function selectSpec(l: LineState, specId: string) {
+    patchLine(l.key, {
+      specId,
+      // 仕入日を後で変えても引き直さない（WinUI 版と同じ）
+      unitPrice: specId === "" ? l.unitPrice : String(resolveUnitPrice(data.prices, specId, date, "purchase")),
+      unitPriceTaxMode: "exclusive",
+      taxCategoryId: taxDefault(l.categoryId, partner?.hasInvoiceRegistration ?? null),
+    });
+  }
+
+  function selectPartner(partnerId: string) {
+    setHeader((h) => ({ ...h, partnerId }));
+    resetTaxes(data.partners.find((p) => p.id === partnerId)?.hasInvoiceRegistration ?? null);
+  }
+
+  /** 画面で先に確かめ、誤りは明細のその欄に出す。通れば送る値 */
+  function validate(): RawSaveInput | null {
+    const sent = active.map((l) => {
+      const c = categoryOf(l);
+      return {
+        line: l,
+        input: {
+          id: l.id,
+          specId: l.specId,
+          pricingMode: c.pricingMode,
+          requiresStrictInboundQuantity: c.requiresStrictInboundQuantity,
+          quantity: l.quantity,
+          grossQuantity: c.pricingMode === "standard" ? "" : l.grossQuantity,
+          inboundQuantity: c.pricingMode === "standard" ? "" : l.inboundQuantity,
+          unitPrice: l.unitPrice,
+          unitPriceTaxMode: l.unitPriceTaxMode,
+          taxCategoryId: l.taxCategoryId,
+          memo: l.memo,
+          internalMemo: l.internalMemo,
+          auxiliaries: auxTypesOf(l).map((t) => ({ typeId: t.id, quantity: l.auxiliaries[t.id] ?? "" })),
+        },
+      };
+    });
+    const input: RawSaveInput = {
+      id: doc?.id ?? null,
+      version: doc?.version ?? null,
+      categoryId: data.category.id,
+      purchaseDate: header.purchaseDate,
+      deliveryDate: header.deliveryDate === "" ? null : header.deliveryDate,
+      partnerId: header.partnerId,
+      memo: header.memo,
+      internalMemo: header.internalMemo,
+      lines: sent.map((s) => s.input),
+      renumberConfirmed: false,
+    };
+    const r = SavePurchaseInput.safeParse(input);
+    if (r.success) return input;
+    const fields: Record<string, string[]> = {};
+    let message: string | undefined;
+    for (const issue of r.error.issues) {
+      const [head, i, field, j] = issue.path;
+      let key = head === undefined ? null : String(head);
+      if (head === "lines" && typeof i === "number") {
+        const s = sent[i];
+        key =
+          field === "auxiliaries" && typeof j === "number"
+            ? `${s.line.key}.aux-${s.input.auxiliaries[j].typeId}`
+            : `${s.line.key}.${String(field)}`;
+      }
+      if (key === null) message ??= issue.message;
+      else (fields[key] ??= []).push(issue.message);
+    }
+    setErrors({ message, fields });
+    return null;
+  }
+
+  function startSave() {
+    const input = validate();
+    if (!input) return;
+    setErrors(NO_FORM_ERRORS);
+    setPendingInput(input);
+    setDialog(doc && needsRenumber(doc.documentNumber, header.purchaseDate) ? "renumber" : "save");
+  }
+
+  function runSave() {
+    const input = pendingInput!;
+    setDialog(null);
+    startTransition(async () => {
+      const r = await save(input);
+      if (r.ok) {
+        toast.success("仕入を保存しました。");
+        router.push(`${listHref}/${r.data.id}`);
+      } else setErrors(toFormErrors(r.error));
+    });
+  }
+
+  function runDelete() {
+    setDialog(null);
+    startTransition(async () => {
+      const r = await remove({ id: doc!.id, version: doc!.version });
+      if (r.ok) router.push(listHref);
+      else setErrors(toFormErrors(r.error));
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      <BusyOverlay show={pending} />
+      <div className="flex items-center gap-2">
+        <h2 className="flex-1 text-base font-semibold">
+          仕入 › {data.category.name} › {doc ? doc.documentNumber : "新規"}
+        </h2>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={pending}
+          onClick={() => (readOnly ? router.push(listHref) : setDialog("cancel"))}
+        >
+          キャンセル
+        </Button>
+        {!readOnly && (
+          <Button type="button" disabled={pending} onClick={startSave}>
+            保存
+          </Button>
+        )}
+      </div>
+      {readOnlyMessage && (
+        <p role="status" className="rounded-lg border bg-muted px-4 py-3 text-sm">
+          {readOnlyMessage}
+        </p>
+      )}
+      <FormMessage message={errors.message} />
+
+      <section aria-label="取引" className="flex flex-col gap-4 rounded-xl border bg-card p-4">
+        {partner && !partner.hasInvoiceRegistration && (
+          <div className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm dark:border-blue-900 dark:bg-blue-950">
+            <span className="flex-1">この仕入先はインボイス未登録です。</span>
+            {!readOnly && (
+              <InvoiceConfirmDialog partner={partner} confirm={confirmInvoice} onDone={() => resetTaxes(true)} />
+            )}
+          </div>
+        )}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+          <Field id="purchase-number" label="仕入番号">
+            <Input id="purchase-number" value={doc?.documentNumber ?? ""} placeholder="保存後採番" disabled />
+          </Field>
+          <Field id="purchase-date" label="仕入日" errors={errors.fields.purchaseDate}>
+            <Input
+              id="purchase-date"
+              type="date"
+              value={header.purchaseDate}
+              disabled={readOnly}
+              aria-invalid={!!errors.fields.purchaseDate}
+              onChange={(e) => setHeader((h) => ({ ...h, purchaseDate: e.target.value }))}
+            />
+          </Field>
+          <Field id="purchase-partner" label="仕入先" errors={errors.fields.partnerId}>
+            <select
+              id="purchase-partner"
+              className="h-9 w-full rounded-lg border border-input bg-background px-2 text-sm disabled:opacity-50"
+              value={header.partnerId}
+              disabled={readOnly}
+              aria-invalid={!!errors.fields.partnerId}
+              onChange={(e) => selectPartner(e.target.value)}
+            >
+              <option value="">（選択）</option>
+              {data.partners.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field id="purchase-delivery" label="納品日" errors={errors.fields.deliveryDate}>
+            <Input
+              id="purchase-delivery"
+              type="date"
+              value={header.deliveryDate}
+              disabled={readOnly}
+              onChange={(e) => setHeader((h) => ({ ...h, deliveryDate: e.target.value }))}
+            />
+          </Field>
+        </div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field id="purchase-memo" label="メモ">
+            <Input
+              id="purchase-memo"
+              value={header.memo}
+              disabled={readOnly}
+              onChange={(e) => setHeader((h) => ({ ...h, memo: e.target.value }))}
+            />
+          </Field>
+          <Field id="purchase-internal-memo" label="内部メモ">
+            <Input
+              id="purchase-internal-memo"
+              value={header.internalMemo}
+              disabled={readOnly}
+              onChange={(e) => setHeader((h) => ({ ...h, internalMemo: e.target.value }))}
+            />
+          </Field>
+        </div>
+      </section>
+
+      <FormMessage message={errors.fields.lines?.[0]} />
+      {lines.map((l, i) => {
+        const c = categoryOf(l);
+        return (
+          <PurchaseLineCard
+            key={l.key}
+            no={i + 1}
+            line={l}
+            category={c}
+            specs={data.specs
+              .filter((s) => s.categoryId === l.categoryId)
+              .map((s) => ({
+                id: s.id,
+                label: s.specName ? `${s.itemName}：${s.specName}` : s.itemName,
+                unitName: s.unitName,
+              }))}
+            auxiliaryTypes={auxTypesOf(l)}
+            taxOptions={taxOptions}
+            amountText={formatLineAmount(amountOf(l), l.unitPriceTaxMode)}
+            errors={(field) => errors.fields[`${l.key}.${field}`]}
+            readOnly={readOnly}
+            onChange={(patch) => patchLine(l.key, patch)}
+            onSpecChange={(specId) => selectSpec(l, specId)}
+            onToggleDeleted={() => patchLine(l.key, { deleted: !l.deleted })}
+          />
+        );
+      })}
+      {!readOnly && (
+        <Button
+          type="button"
+          variant="outline"
+          className="border-dashed"
+          onClick={() => setLines((ls) => [...ls, newLine(`new-${crypto.randomUUID()}`)])}
+        >
+          ＋ 明細を追加
+        </Button>
+      )}
+
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          {doc && !readOnly && (
+            <Button type="button" className={DANGER_BUTTON} disabled={pending} onClick={() => setDialog("delete")}>
+              取引を削除
+            </Button>
+          )}
+        </div>
+        <section aria-label="合計" className="ml-auto flex min-w-72 flex-col gap-2 rounded-xl border bg-card p-4">
+          <div className="flex gap-2">
+            <Badge variant={doc?.settlementUnitNumber ? "default" : "secondary"}>
+              {doc?.settlementUnitNumber ? "算入済" : "未算入"}
+            </Badge>
+            {weight === "unconfirmed" && <Badge variant="outline">清算重量未確定</Badge>}
+          </div>
+          <div className="flex justify-between gap-8 text-sm">
+            <span>支払番号</span>
+            <span>{doc?.settlementUnitNumber ?? "-"}</span>
+          </div>
+          <div className="flex justify-between gap-8">
+            <span>合計</span>
+            <div className="text-right font-semibold tabular-nums">
+              {totalLines(totals).map((t) => (
+                <div key={t}>{t}</div>
+              ))}
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <ConfirmDialog
+        open={dialog === "renumber"}
+        title="番号の付け直し"
+        fact="仕入日の年月が変わったため、番号を付け直します。"
+        caption={`いまの番号「${doc?.documentNumber ?? ""}」は使われなくなり、欠番になります。新しい番号は保存したときに決まります。元の番号には戻せません。`}
+        prompt="この仕入取引の番号を付け直して保存しますか？"
+        confirmLabel="付け直す"
+        cancelLabel="戻る"
+        warning
+        onConfirm={() => {
+          setPendingInput((p) => p && { ...p, renumberConfirmed: true });
+          setDialog("save");
+        }}
+        onCancel={() => setDialog(null)}
+      />
+      <ConfirmDialog
+        open={dialog === "save"}
+        title="保存の確認"
+        fact="この仕入取引を保存します。"
+        prompt="この内容で保存しますか？"
+        confirmLabel="保存する"
+        cancelLabel="戻る"
+        onConfirm={runSave}
+        onCancel={() => setDialog(null)}
+      />
+      <ConfirmDialog
+        open={dialog === "delete"}
+        title="削除の確認"
+        fact="この仕入取引を削除します。"
+        caption="一覧に表示されなくなります。"
+        prompt="この内容で削除しますか？"
+        confirmLabel="削除する"
+        cancelLabel="戻る"
+        warning
+        onConfirm={runDelete}
+        onCancel={() => setDialog(null)}
+      />
+      <ConfirmDialog
+        open={dialog === "cancel"}
+        title="キャンセルの確認"
+        fact="入力内容は保存されません。"
+        prompt="一覧へ戻りますか？"
+        confirmLabel="一覧へ戻る"
+        cancelLabel="入力を続ける"
+        onConfirm={() => router.push(listHref)}
+        onCancel={() => setDialog(null)}
+      />
+    </div>
+  );
+}

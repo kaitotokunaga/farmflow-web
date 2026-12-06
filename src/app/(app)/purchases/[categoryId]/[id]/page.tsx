@@ -1,0 +1,36 @@
+// 責務: 仕入の詳細（編集・読むだけ・削除）と作業中の確認。値を読み、画面は機能の部品に任せる
+import { notFound } from "next/navigation";
+
+import { leavePresenceAction, touchPresenceAction } from "@/app/(app)/presence-actions";
+import { todayJst } from "@/core/date-only";
+import { EditPresence, MasterId } from "@/features/masters";
+import { getPurchaseForm, PurchaseForm } from "@/features/purchases";
+import { requireUser } from "@/platform/auth/require-user";
+
+import { confirmInvoiceAction, deletePurchaseAction, savePurchaseAction } from "../actions";
+
+export default async function PurchaseDetailPage({ params }: PageProps<"/purchases/[categoryId]/[id]">) {
+  await requireUser();
+  const { categoryId, id } = await params;
+  if (!MasterId.safeParse(categoryId).success || !MasterId.safeParse(id).success) notFound();
+  const data = await getPurchaseForm(categoryId, id);
+  if (!data?.document) notFound();
+  return (
+    <>
+      <PurchaseForm
+        key={`${id}:${data.document.version}`}
+        data={data}
+        today={todayJst(new Date())}
+        save={savePurchaseAction}
+        remove={deletePurchaseAction}
+        confirmInvoice={confirmInvoiceAction}
+      />
+      <EditPresence
+        target={{ targetType: "purchase", targetId: id }}
+        touch={touchPresenceAction}
+        leave={leavePresenceAction}
+        backHref={`/purchases/${categoryId}`}
+      />
+    </>
+  );
+}

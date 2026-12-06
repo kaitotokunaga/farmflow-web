@@ -6,6 +6,7 @@ import { and, asc, desc, eq, exists, gte, inArray, isNull, lt, or, sql } from "d
 import { addMonths } from "@/core/date-only";
 import { Decimal } from "@/core/decimal";
 import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
+import type { RoundingMethod } from "@/core/money-rounding";
 import type { RevisionPrice } from "@/core/unit-price";
 import { getDb, type Db } from "@/platform/db/client";
 import {
@@ -19,6 +20,7 @@ import {
   purchaseDocuments,
   purchaseLineAuxiliaries,
   purchaseLines,
+  roundingRules,
   settlementUnits,
   specs,
   taxCategories,
@@ -60,7 +62,15 @@ export type PurchaseFormLine = Pick<
 type DocumentRow = typeof purchaseDocuments.$inferSelect;
 export type PurchaseFormDocument = Pick<
   DocumentRow,
-  "id" | "version" | "documentNumber" | "purchaseDate" | "deliveryDate" | "partnerId" | "memo" | "internalMemo"
+  | "id"
+  | "version"
+  | "documentNumber"
+  | "purchaseDate"
+  | "deliveryDate"
+  | "partnerId"
+  | "memo"
+  | "internalMemo"
+  | "roundingMethod"
 > & { voided: boolean; settlementUnitNumber: string | null; lines: PurchaseFormLine[] };
 
 export type PurchaseFormData = {
@@ -70,11 +80,13 @@ export type PurchaseFormData = {
   otherCategories: PurchaseFormCategory[];
   document: PurchaseFormDocument | null;
   partners: { id: string; name: string; hasInvoiceRegistration: boolean; version: number }[];
-  specs: { id: string; categoryId: string; itemName: string; specName: string | null }[];
+  specs: { id: string; categoryId: string; itemName: string; specName: string | null; unitName: string }[];
   auxiliaryTypes: { id: string; categoryId: string; name: string; unitName: string }[];
   taxCategories: { id: string; name: string; isZeroRate: boolean }[];
   taxRates: { taxCategoryId: string; effectiveFrom: string; ratePercent: string }[];
   prices: RevisionPrice[];
+  /** 支払の端数処理の歴代。新規の金額のプレビューに使う（保存のときサーバーが仕入日で引くのと同じ） */
+  payableRoundingRules: { effectiveFrom: string; method: RoundingMethod }[];
 };
 
 const dec = (s: string) => Decimal.parse(s).toKey();
@@ -203,6 +215,7 @@ async function readDocument(db: Db, id: string): Promise<PurchaseFormDocument | 
     partnerId: d.partnerId,
     memo: d.memo,
     internalMemo: d.internalMemo,
+    roundingMethod: d.roundingMethod,
     voided: d.voidedAt !== null,
     settlementUnitNumber: doc.settlementUnitNumber,
     lines: lines.map(({ line: l, categoryId }) => ({
@@ -281,9 +294,11 @@ export async function getPurchaseForm(
       itemName: items.name,
       specName: specs.name,
       isBase: specs.isBase,
+      unitName: units.name,
     })
     .from(specs)
     .innerJoin(items, eq(items.id, specs.itemId))
+    .innerJoin(units, eq(units.id, items.unitId))
     .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
     .where(
       or(
@@ -351,6 +366,11 @@ export async function getPurchaseForm(
           .innerJoin(priceRevisions, eq(priceRevisions.id, priceRevisionLines.revisionId))
           .where(inArray(priceRevisionLines.specId, specIds));
 
+  const payableRoundingRules = await db
+    .select({ effectiveFrom: roundingRules.effectiveFrom, method: roundingRules.method })
+    .from(roundingRules)
+    .where(eq(roundingRules.target, "payable"));
+
   return {
     category,
     otherCategories: categories.filter((c) => c.id !== categoryId),
@@ -361,5 +381,6 @@ export async function getPurchaseForm(
     taxCategories: taxCategoryRows,
     taxRates,
     prices,
+    payableRoundingRules,
   };
 }

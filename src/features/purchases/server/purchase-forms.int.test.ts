@@ -192,6 +192,7 @@ describe("getPurchaseForm", () => {
       expect(partnerIds).not.toContain(stopped);
       expect(partnerIds).not.toContain(customer);
       expect(f.specs.map((s) => s.id)).toEqual([c.specId]);
+      expect(f.specs[0].unitName).toMatch(/^単位T/);
       expect(f.specs.map((s) => s.id)).not.toContain(stoppedSpec);
       expect(f.auxiliaryTypes).toEqual([
         expect.objectContaining({ id: aux.id, categoryId: c.categoryId, name: "コンテナ" }),
@@ -229,6 +230,7 @@ describe("getPurchaseForm", () => {
         partnerId,
         voided: false,
         settlementUnitNumber: null,
+        roundingMethod: "floor",
       });
       expect(f.document!.lines[0]).toMatchObject({
         categoryId: c.categoryId,

@@ -18,6 +18,10 @@ export const LINES_REQUIRED = "明細に区分・品目を入力してくださ�
 export const GROSS_QUANTITY_MESSAGE = "重量清算の明細には総重量（0以外）を入力してください。";
 export const INBOUND_QUANTITY_MESSAGE = "重量清算の明細には入庫重量（0以外）を入力してください。";
 export const QUANTITY_MESSAGE = "明細に数量（0以外）を入力してください。";
+/** 読むだけの仕入の文言（画面に出し、サーバーは保存・削除を拒む） */
+export const VOIDED_MESSAGE = "この仕入は削除されています。";
+export const settledMessage = (unitNumber: string) =>
+  `支払 ${unitNumber} に入っているため、支払の画面ができるまで直せません。`;
 
 // DB の numeric(18,4) に丸めずに入る桁。末尾の 0 は数えない
 const fitsColumn = (d: Decimal): boolean => {
@@ -60,7 +64,7 @@ export const lineQuantityError = (category: LineCategory, q: Quantities): string
 const PurchaseLineInput = z
   .object({
     id: Id.nullable(),
-    specId: Id,
+    specId: z.guid(LINES_REQUIRED), // 品目を選んでいない明細
     pricingMode: z.enum(["standard", "weight_settlement"]),
     requiresStrictInboundQuantity: z.boolean(),
     quantity: DecimalText,

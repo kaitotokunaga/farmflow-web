@@ -36,3 +36,4 @@ export {
 export { savePurchase } from "./server/save-purchase";
 export { deletePurchase } from "./server/delete-purchase";
 export { PurchaseList } from "./components/purchase-list";
+export { PurchaseForm } from "./components/purchase-form";

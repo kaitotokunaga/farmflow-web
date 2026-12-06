@@ -1,4 +1,4 @@
-// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降）を開発用 DB から消す（ADR 012 / F-021）
+// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降・E2E の仕入先と品目の仕入）を開発用 DB から消す（ADR 012 / F-021）
 // 向け先は preview と同じ Hyperdrive の手元の接続。手元（localhost）の、旧データ（postgres）でない DB だけに流す
 import postgres from "postgres";
 
@@ -19,9 +19,17 @@ export default async function globalTeardown() {
       await tx`with d as (delete from company_profile where organization_name like 'E2E%' returning 1)
         update partners set name = '自社', postal_code = null, address = null, phone = null
         where is_system_company and exists (select 1 from d)`;
-      await tx`delete from partners where name like 'E2E%'`;
       const categories = tx`select id from item_categories where name like 'E2E%'`;
       const items = tx`select id from items where name like 'E2E%' or category_id in (${categories})`;
+      // E2E の仕入先・品目の仕入。版の表は追記だけ（トリガーが削除を拒む）なので、版を消す間だけトリガーを止める
+      // replica は外部キーの連鎖も止めるので、仕入（明細・付帯は連鎖で消える）は戻してから消す
+      const purchases = tx`select id from purchase_documents where partner_id in (select id from partners where name like 'E2E%')
+        or id in (select document_id from purchase_lines where spec_id in (select id from specs where item_id in (${items})))`;
+      await tx`set local session_replication_role = replica`;
+      await tx`delete from purchase_document_versions where document_id in (${purchases})`;
+      await tx`set local session_replication_role = origin`;
+      await tx`delete from purchase_documents where id in (${purchases})`;
+      await tx`delete from partners where name like 'E2E%'`;
       // 単価表の E2E の改定（2099 年以降）と、E2E の規格の単価
       await tx`delete from price_revision_lines where revision_id in (select id from price_revisions where effective_from >= '2099-01-01')
         or spec_id in (select id from specs where item_id in (${items}))`;
