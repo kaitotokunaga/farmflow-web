@@ -22,10 +22,10 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | DecimalInputParsing | 11 | 11 | 0 | 4 | TS 15 行のうち移植 11、Web 版のみ 4 |
 | DeliveryStatusRules | 8 | 8 | 0 | 0 |  |
 | DocumentAmountService | 9 | 9 | 0 | 1 | 2026-12-06 仕入の部分（Compute 2・ApplyPurchase 4・多桁の 1）の期待値を `src/features/purchases/rules/purchase-amounts.test.ts` へ移した（「数量 0 = 未確定」は「null = 未確定」。未確定の行の金額は 0 でなく null）。販売の部分（ApplySales 3）は販売の計画で移す。legacy は他の legacy が import するので残し、テストも残す |
-| DocumentLineDetailDisplay | 10 | 10 | 0 | 0 |  |
+| DocumentLineDetailDisplay | 10 | 10 | 0 | 0 | 2026-12-07 仕入の 4 つ（`FormatPurchaseLine_puts_quantity_on_caption`・`_appends_auxiliary_on_caption`・`_weight_settlement_caption_has_gross_and_settlement`・`_weight_unconfirmed_uses_unconfirmed_label`）の期待値を `purchase-list.test.ts` の `lineCaption` へ移した。販売・収穫の分と legacy は残す |
 | DocumentNumbering | 19 | 19 | 0 | 9 | `NeedsRenumber_*` の 5 行は `document-number-rules.test.ts`（関数）と `store/document-numbering.test.ts`（store 経由）の 2 か所にある。移植済みには 1 回だけ数え、store 側の 5 を Web 版のみに入れた。ほかの Web 版のみ 4 は `allocateSequence` 2・リビジョンと作成日時・範囲外の削除 2026-12-06 `NeedsRenumber_*` の 5 行は `src/features/purchases/rules/purchase-number.test.ts` へ移した（採番の store 側は残す） |
 | DocumentQuery | 3 | 3 | 0 | 1 | Web 版のみ 1 は取引先の絞り込み |
-| DocumentTotalsDisplay | 10 | 10 | 0 | 1 | 2026-12-06 `purchase-amounts.test.ts` の `totalLines`・`formatLineAmount` へ移した（`format`・`isMixed` などは使わないので移さない。未確定の表示を足した）。legacy は残す |
+| DocumentTotalsDisplay | 10 | 10 | 0 | 1 | 2026-12-06 `purchase-amounts.test.ts` の `totalLines`・`formatLineAmount` へ移した（`format`・`isMixed` などは使わないので移さない。未確定の表示を足した）。legacy は残す。2026-12-07 `Format_*` 4 つ（`／` でつなぐ形）の期待値を `purchase-list.test.ts` の `summaryText` へ移した |
 | HarvestDocumentUseCase | 3 | 0 | 3 | 0 |  |
 | InventoryBalance | 6 | 0 | 6 | 0 | server の結合テスト・MATVIEW（`aggregates.inventoryBalances` で受ける。ADR 003） |
 | InventoryChangeLog | 2 | 2 | 0 | 2 | Web 版のみ 2 は棚卸ログの要約と、集計なしの在庫カード |
