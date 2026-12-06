@@ -1,4 +1,4 @@
-// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理は 2099 年以降の世代）を開発用 DB から消す（ADR 012 / F-021）
+// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降）を開発用 DB から消す（ADR 012 / F-021）
 // 向け先は preview と同じ Hyperdrive の手元の接続。手元（localhost）の、旧データ（postgres）でない DB だけに流す
 import postgres from "postgres";
 
@@ -22,6 +22,10 @@ export default async function globalTeardown() {
       await tx`delete from partners where name like 'E2E%'`;
       const categories = tx`select id from item_categories where name like 'E2E%'`;
       const items = tx`select id from items where name like 'E2E%' or category_id in (${categories})`;
+      // 単価表の E2E の改定（2099 年以降）と、E2E の規格の単価
+      await tx`delete from price_revision_lines where revision_id in (select id from price_revisions where effective_from >= '2099-01-01')
+        or spec_id in (select id from specs where item_id in (${items}))`;
+      await tx`delete from price_revisions where effective_from >= '2099-01-01'`;
       await tx`delete from specs where item_id in (${items})`;
       await tx`delete from items where id in (${items})`;
       await tx`delete from surcharge_types where item_category_id in (${categories})`;

@@ -115,3 +115,4 @@ export {
   SavePriceCellsInput,
   UpdatePriceRevisionInput,
 } from "./rules/price-revision";
+export { PriceTable } from "./components/price-table";

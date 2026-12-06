@@ -1,6 +1,7 @@
 "use client";
 
 // 責務: 品目の詳細。区分・名称・単位・メモ・在庫閾値、規格を使う区分は規格のカード（区分の旗で出し分け）。保存は品目と規格を 1 回で
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import type { z } from "zod";
@@ -173,6 +174,12 @@ export function ItemDetail({
         <Field id="item-memo" label="メモ" errors={errors.fields.memo}>
           <Input id="item-memo" value={memo} onChange={(e) => setMemo(e.target.value)} />
         </Field>
+
+        <p className="text-sm">
+          <Link href={`/settings/prices?category=${detail.categoryId}`} className="underline">
+            単価は単価表で直します
+          </Link>
+        </p>
 
         {tracksInventory && (
           <section aria-label="在庫閾値" className="flex flex-col gap-2 rounded-lg border p-3">

@@ -12,6 +12,7 @@ export const NAV_ITEMS: readonly NavItem[] = [
       { href: "/settings/partners", label: "取引先" },
       { href: "/settings/item-categories", label: "区分" },
       { href: "/settings/items", label: "品目" },
+      { href: "/settings/prices", label: "単価" },
       { href: "/settings/units", label: "単位" },
       { href: "/settings/tax-categories", label: "消費税" },
       { href: "/settings/rounding", label: "端数処理" },
