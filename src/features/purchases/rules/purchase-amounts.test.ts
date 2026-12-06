@@ -83,7 +83,7 @@ describe("documentTotals", () => {
 describe("weightStatus", () => {
   const w = (quantity: string | null) => ({
     pricingMode: "weight_settlement" as const,
-    quantity: quantity && d(quantity),
+    quantity: quantity === null ? null : d(quantity),
   });
   const s = { pricingMode: "standard" as const, quantity: d("5") };
   it("標準だけなら対象外", () => expect(weightStatus([s])).toBe("not_applicable"));
@@ -97,8 +97,11 @@ describe("weightStatus", () => {
     expect(weightStatus([s, w(null)])).toBe("unconfirmed");
   });
   it("表示名", () => {
-    expect(WEIGHT_STATUS_LABEL.not_applicable).toContain("-");
-    expect(Object.keys(WEIGHT_STATUS_LABEL).sort()).toEqual(["confirmed", "not_applicable", "unconfirmed"]);
+    expect(WEIGHT_STATUS_LABEL).toEqual({
+      confirmed: "清算重量確定済み",
+      not_applicable: "-",
+      unconfirmed: "清算重量未確定",
+    });
   });
 });
 

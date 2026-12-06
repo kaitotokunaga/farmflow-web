@@ -46,9 +46,9 @@ export function documentTotals(lines: readonly { lineAmount: number | null; unit
 export type WeightStatus = "confirmed" | "not_applicable" | "unconfirmed";
 
 export const WEIGHT_STATUS_LABEL: Record<WeightStatus, string> = {
-  confirmed: "確定",
+  confirmed: "清算重量確定済み",
   not_applicable: "-",
-  unconfirmed: "未確定",
+  unconfirmed: "清算重量未確定",
 };
 
 /** 重量清算の行がなければ対象外、清算数量が未入力の行があれば未確定、なければ確定 */
