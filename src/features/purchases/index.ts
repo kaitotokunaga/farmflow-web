@@ -15,3 +15,11 @@ export {
 } from "./rules/purchase-amounts";
 export { formatPurchaseNumber, needsRenumber, periodOf } from "./rules/purchase-number";
 export { defaultTaxCategoryId } from "./rules/tax-default";
+export {
+  DecimalText,
+  DeletePurchaseInput,
+  SavePurchaseInput,
+  lineQuantityError,
+  type PurchaseLineInput,
+} from "./rules/purchase-input";
+export { PurchaseSnapshot } from "./rules/version-snapshot";
