@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 
 import type { Db } from "@/platform/db/client";
-import { itemCategories, priceRevisionLines, priceRevisions, specs, units } from "@/platform/db/schema";
+import { itemCategories, items, priceRevisionLines, priceRevisions, specs, units } from "@/platform/db/schema";
 import type { BusinessError } from "@/platform/errors";
 import { withRollback } from "@/testing/with-rollback";
 
@@ -56,7 +56,7 @@ async function specIdOf(db: Db, itemId: string, base: boolean) {
   return all.find((s) => s.isBase === base)!.id;
 }
 
-test("改定を作る・同じ日付は拒む・日付とメモを直す・古い版は競合", () =>
+test("改定を作る・同じ日付は拒む", () =>
   withRollback(async (db) => {
     await clean(db);
     await rev(db, "2026-04-01", "春");
@@ -106,7 +106,8 @@ test("一番古い改定は消せない。日付を直して入れ替わると�
     await removePriceRevision(USER, { id: a.id, version: await versionOf(db, a.id) }, db);
     expect((await getPriceTable(ALL, db)).revisions.map((r) => r.id)).toEqual([b.id]);
     expect(await db.select().from(priceRevisionLines).where(eq(priceRevisionLines.specId, spec))).toEqual([]);
-    expect((await fail(removePriceRevision(USER, { id: a.id, version: 1 }, db)))?.code).toBe("rule_violation");
+    const oldest = await fail(removePriceRevision(USER, { id: b.id, version: await versionOf(db, b.id) }, db));
+    expect([oldest?.code, oldest?.message]).toEqual(["rule_violation", "一番古い改定は消せません。"]);
   }));
 
 test("セルの保存: 書く・片側だけ null・両方 null で行が消える・古い版は競合・別の改定は別の版", () =>
@@ -207,4 +208,46 @@ test("表の読み出し: 裏の規格の出し分け・並び・停止中・区
     expect(mine(await getPriceTable(ALL, db))).toEqual([["規格品", "規格1", [10], [20]]]);
     const withSusp = await getPriceTable({ categoryId: null, includeSuspended: true }, db);
     expect(withSusp.rows.find((r) => r.specId === base2)?.isSuspended).toBe(true);
+  }));
+
+test("停止中の区分・規格は既定で隠し、includeSuspended で出す", () =>
+  withRollback(async (db) => {
+    await clean(db);
+    const live = await category(db, "区分生", false);
+    const stopped = await category(db, "区分停", false);
+    const a = await specIdOf(db, await item(db, live, "品生"), true);
+    const b = await specIdOf(db, await item(db, stopped, "品停"), true);
+    await db.update(itemCategories).set({ isSuspended: true }).where(eq(itemCategories.id, stopped));
+    const withSpecs = await category(db, "区分規格", true);
+    const [s1] = (await getItem(await item(db, withSpecs, "規格品"), db))!.specs;
+    await db.update(specs).set({ isSuspended: true }).where(eq(specs.id, s1.id));
+    const ids = async (includeSuspended: boolean) =>
+      (await getPriceTable({ categoryId: null, includeSuspended }, db)).rows
+        .map((r) => r.specId)
+        .filter((id) => [a, b, s1.id].includes(id));
+    expect(await ids(false)).toEqual([a]);
+    expect(await ids(true)).toEqual(expect.arrayContaining([a, b, s1.id]));
+  }));
+
+test("並びは名前でなく sortOrder 順（区分 → 品目 → 規格）", () =>
+  withRollback(async (db) => {
+    await clean(db);
+    // 名前の順なら A → B だが sortOrder は B → A
+    const ca = await category(db, "区分A", true);
+    const cb = await category(db, "区分B", true);
+    await db.update(itemCategories).set({ sortOrder: 9001 }).where(eq(itemCategories.id, ca));
+    await db.update(itemCategories).set({ sortOrder: 9000 }).where(eq(itemCategories.id, cb));
+    const ia1 = await item(db, ca, "品A1");
+    const ia2 = await item(db, ca, "品A2");
+    await item(db, cb, "品B");
+    await db.update(items).set({ sortOrder: 1 }).where(eq(items.id, ia1));
+    await db.update(items).set({ sortOrder: 0 }).where(eq(items.id, ia2));
+    // 品A2 の規格は名前の順なら M → S だが sortOrder は S → M
+    const [first] = (await getItem(ia2, db))!.specs;
+    await db.update(specs).set({ name: "S", sortOrder: 1 }).where(eq(specs.id, first.id));
+    await db.insert(specs).values({ itemId: ia2, name: "M", sortOrder: 2 });
+    const names = (await getPriceTable(ALL, db)).rows
+      .filter((r) => ["品A1", "品A2", "品B"].includes(r.itemName))
+      .map((r) => `${r.itemName}/${r.specName}`);
+    expect(names).toEqual(["品B/規格1", "品A2/S", "品A2/M", "品A1/規格1"]);
   }));

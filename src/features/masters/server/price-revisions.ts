@@ -175,7 +175,8 @@ export async function savePriceCells(userId: string, input: SavePriceCellsInput,
       );
     if (known.length !== input.revisions.length) throw notFound();
 
-    for (const rev of input.revisions) {
+    // 同時の保存でロックの順が食い違わないよう id 順に処理する
+    for (const rev of [...input.revisions].sort((x, y) => x.id.localeCompare(y.id))) {
       await bumpVersion(tx, priceRevisions, rev.id, rev.version);
       for (const c of rev.cells) {
         if (c.purchaseUnitPrice === null && c.salesUnitPrice === null) {
