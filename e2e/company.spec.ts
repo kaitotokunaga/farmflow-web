@@ -92,8 +92,11 @@ test("組織情報を必須で止め、保存して開き直すと欄が分か�
     expect(await readAll(page)).toEqual(mine);
 
     // インボイス
+    // 始まりの状態（前の実行や手で入れた値）に頼らず、OFF にしてから見る
+    const invoice = page.getByRole("checkbox", { name: "適格請求書発行事業者" });
+    if (await invoice.isChecked()) await invoice.click();
     await expect(page.getByLabel("登録番号")).toHaveCount(0);
-    await page.getByRole("checkbox", { name: "適格請求書発行事業者" }).click();
+    await invoice.click();
     await expect(page.getByLabel("登録番号")).toBeVisible();
     await expect(page.getByLabel("適用開始日")).toBeVisible();
     await page.getByLabel("登録番号").fill("123456789012");

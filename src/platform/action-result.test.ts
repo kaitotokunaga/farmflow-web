@@ -22,6 +22,12 @@ describe("handleAction", () => {
     expect(run).not.toHaveBeenCalled();
   });
 
+  it("uses a form-level (path []) error as the message", async () => {
+    const whole = z.object({ a: z.string() }).refine(() => false, "全体の誤り");
+    const r = await handleAction(whole, { a: "x" }, vi.fn());
+    expect(r).toMatchObject({ ok: false, error: { code: "invalid_input", message: "全体の誤り" } });
+  });
+
   it("maps BusinessError", async () => {
     const r = await handleAction(schema, { name: "a" }, async () => {
       throw new BusinessError("rule_violation", "だめです");

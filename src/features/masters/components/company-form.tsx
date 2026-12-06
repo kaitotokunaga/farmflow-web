@@ -76,12 +76,11 @@ export function CompanyForm({
       if (r.ok) {
         setErrors({ fields: {} });
         toast.success("組織情報を保存しました。");
-      } else if (r.error.fieldErrors) setErrors({ fields: r.error.fieldErrors });
-      else setErrors({ message: r.error.message, fields: {} });
+      } else setErrors({ message: r.error.message, fields: r.error.fieldErrors ?? {} });
     });
   }
 
-  const rootErrors = [...(errors.fields[""] ?? []), ...(errors.message ? [errors.message] : [])];
+  const rootErrors = errors.message ? [errors.message] : [];
 
   return (
     <form onSubmit={submit} className="flex max-w-xl flex-col gap-4">

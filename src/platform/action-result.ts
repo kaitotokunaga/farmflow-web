@@ -26,9 +26,9 @@ export async function handleAction<I, T>(
       ok: false,
       error: {
         code: "invalid_input",
-        message: "入力を確かめてください",
-        // 全体の誤り（path []）は "" のキーで返す
-        fieldErrors: { ...(formErrors.length ? { "": formErrors } : {}), ...fieldErrors } as Record<string, string[]>,
+        // 欄に付かない誤り（path []）があれば、それを全体の文言にする
+        message: formErrors[0] ?? "入力を確かめてください",
+        fieldErrors: fieldErrors as Record<string, string[]>,
       },
     };
   }
