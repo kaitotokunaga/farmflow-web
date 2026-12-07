@@ -164,50 +164,83 @@ test("重量清算: 清算重量が 0（空と同じ）なら合計は未確定 
 });
 
 test("一覧: 明細ごと⇄取引ごと・キーワードで絞る・合計・詳細から戻ると条件が残る", async ({ page }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   await logIn(page);
-  const { category, item, partner } = await seed(page, "標準");
+  const { category, item, partner } = await seed(page, "重量清算");
   const memo = unique("E2E一覧メモ");
+  const spec = `${item}：規格1`;
 
   await openNew(page, category);
   const listUrl = page.url().replace(/\/new$/, "");
-  for (const m of [memo, ""]) {
-    if (!m) await page.goto(`${listUrl}/new`);
-    await page.getByLabel("仕入先").selectOption({ label: partner });
-    await line(page, 1)
-      .getByLabel("品目")
-      .selectOption({ label: `${item}：規格1` });
-    await line(page, 1).getByLabel(/^数量/).fill("10");
-    await line(page, 1).getByLabel("単価(円)").fill("100");
-    if (m) await page.getByRole("region", { name: "取引" }).getByLabel("メモ", { exact: true }).fill(m);
-    await saveDocument(page);
-  }
+  const fillLine = async (n: number, gross: string, settled: string) => {
+    await line(page, n).getByLabel("品目").selectOption({ label: spec });
+    await line(page, n)
+      .getByLabel(/^総重量/)
+      .fill(gross);
+    await line(page, n)
+      .getByLabel(/^清算重量/)
+      .fill(settled);
+    await line(page, n).getByLabel("単価(円)").fill("10");
+  };
+  // A: メモに一意の語・確定
+  await page.getByLabel("仕入先").selectOption({ label: partner });
+  await fillLine(1, "50", "40");
+  await page.getByRole("region", { name: "取引" }).getByLabel("メモ", { exact: true }).fill(memo);
+  await saveDocument(page);
+  // B: 納品日あり・外税と内税の 2 行の合計
+  await page.goto(`${listUrl}/new`);
+  await page.getByLabel("仕入先").selectOption({ label: partner });
+  await page.getByLabel("納品日").fill(await page.getByLabel("仕入日").inputValue());
+  await fillLine(1, "50", "40");
+  await page.getByRole("button", { name: "明細を追加" }).click();
+  await fillLine(2, "20", "20");
+  await line(page, 2).getByRole("button", { name: "内税", exact: true }).click();
+  await saveDocument(page);
+  // C: 清算重量が未確定
+  await page.goto(`${listUrl}/new`);
+  await page.getByLabel("仕入先").selectOption({ label: partner });
+  await fillLine(1, "50", "");
+  await saveDocument(page);
 
   await page.goto(listUrl);
   const rows = page.locator("tbody tr");
-  await expect(rows).toHaveCount(2);
+  const pencil = (n: number) => rows.nth(n).getByRole("link", { name: /の詳細$/ });
+  await expect(rows).toHaveCount(4);
   const summary = page.getByRole("status", { name: "合計" });
-  await expect(summary).toContainText("2 件 / 外税");
+  await expect(summary).toContainText("4 件 / 外税");
+  await expect(summary).toContainText("（うち未確定 1 件）");
+  await expect(page.getByRole("columnheader", { name: "数量" })).toBeVisible();
+  await expect(pencil(0)).toBeInViewport();
+  await page.screenshot({ path: `${SHOT_DIR}/purchase-list-lines.png`, fullPage: true });
 
+  await page.getByRole("link", { name: "取引ごと" }).click();
+  await expect(page).toHaveURL(/view=documents/);
+  await expect(rows).toHaveCount(3);
+  await expect(page.getByText("清算重量未確定")).toBeVisible();
+  await expect(pencil(0)).toBeInViewport();
+  await page.screenshot({ path: `${SHOT_DIR}/purchase-list-documents.png`, fullPage: true });
+  await page.getByRole("link", { name: "明細ごと" }).click();
+  await expect(rows).toHaveCount(4);
+
+  // 既定の URL のままでも、条件をクリアは未適用の入力を戻す
   await page.getByRole("button", { name: "絞り込み" }).click();
+  await page.getByLabel("キーワード").fill("未適用");
+  await page.getByRole("button", { name: "条件をクリア" }).click();
+  await expect(page.getByLabel("キーワード")).toHaveValue("");
+
   await page.getByLabel("キーワード").fill(memo);
   await page.getByRole("button", { name: "条件を適用" }).click();
   await expect(page).toHaveURL(/[?&]q=/);
   await expect(rows).toHaveCount(1);
   await expect(summary).toContainText("1 件 / ");
-  await page.screenshot({ path: `${SHOT_DIR}/purchase-list-lines.png`, fullPage: true });
 
   await page.getByRole("link", { name: "取引ごと" }).click();
   await expect(page).toHaveURL(/view=documents/);
   await expect(page).toHaveURL(/[?&]q=/);
   await expect(page.getByRole("columnheader", { name: "仕入番号" })).toBeVisible();
   await expect(rows).toHaveCount(1);
-  await page.screenshot({ path: `${SHOT_DIR}/purchase-list-documents.png`, fullPage: true });
 
-  await rows
-    .first()
-    .getByRole("link", { name: /の詳細$/ })
-    .click();
+  await pencil(0).click();
   await expect(page).toHaveURL(DETAIL_URL);
   await page.goBack();
   await expect(page).toHaveURL(/view=documents/);

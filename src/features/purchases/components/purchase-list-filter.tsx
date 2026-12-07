@@ -58,6 +58,8 @@ export function PurchaseListFilter({
   suppliers: Supplier[];
 }) {
   const [open, setOpen] = useState(false);
+  const router = useRouter();
+  const pathname = usePathname();
   const labels = isFiltered(filter, today) ? filterLabels(filter, today, suppliers) : [];
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="rounded-xl border bg-card">
@@ -68,6 +70,22 @@ export function PurchaseListFilter({
           <ChevronDownIcon className={open ? "rotate-180" : undefined} />
         </CollapsibleTrigger>
         {labels.length > 0 && <span className="text-sm text-muted-foreground">{labels.join("・")}</span>}
+        {/* 閉じたままでも使えるよう見出しの右に置く。押すと適用済みの条件の期間だけを替える（未適用の入力は捨てる） */}
+        <div className="ml-auto flex gap-1">
+          {PRESETS.map(([label, back]) => (
+            <Button
+              key={label}
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                router.push(`${pathname}?${toListQuery({ ...filter, ...periodPreset(today, back), page: 1 }, today)}`)
+              }
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
       </div>
       <CollapsibleContent>
         {/* URL が変わったら（適用・戻る）入力を URL の条件に戻す */}
@@ -99,19 +117,6 @@ function FilterForm({ today, filter, suppliers }: { today: DateOnly; filter: Fil
         <Field id="list-to" label="期間（終了）">
           <Input id="list-to" type="date" value={v.to} onChange={(e) => set("to", e.target.value)} />
         </Field>
-        <div className="flex items-end gap-2 sm:col-span-2">
-          {PRESETS.map(([label, back]) => (
-            <Button
-              key={label}
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => apply({ ...v, ...periodPreset(today, back) })}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
         <Field id="list-partner" label="仕入先">
           <NativeSelect
             id="list-partner"
@@ -172,7 +177,12 @@ function FilterForm({ today, filter, suppliers }: { today: DateOnly; filter: Fil
         <Button
           type="button"
           variant="outline"
-          onClick={() => apply({ ...defaultListFilter(today), view: filter.view })}
+          onClick={() => {
+            // URL が既定のままだと再マウントされないので、未適用の入力もここで戻す
+            const def = { ...defaultListFilter(today), view: filter.view };
+            setV(def);
+            apply(def);
+          }}
         >
           条件をクリア
         </Button>

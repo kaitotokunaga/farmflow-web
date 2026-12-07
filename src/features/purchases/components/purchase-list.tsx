@@ -39,14 +39,14 @@ export type PurchaseListPage = Page<"documents", DocumentRow> | Page<"lines", Li
 
 const head = "sticky top-0 z-10 bg-background";
 // 名前・品目は折り返して、金額とバッジを画面に収める
-const wrap = "min-w-40 whitespace-normal";
+const wrap = "min-w-24 whitespace-normal";
 
 function WeightBadge({ status }: { status: WeightStatus }) {
-  if (status === "not_applicable") return <span>-</span>;
+  if (status === "not_applicable") return <span className="inline-flex w-28 justify-center">-</span>;
   return (
     <Badge
       variant={status === "confirmed" ? "secondary" : "outline"}
-      className={cn(status === "unconfirmed" && "border-notice-border bg-notice text-notice-foreground")}
+      className={cn("w-28", status === "unconfirmed" && "border-notice-border bg-notice text-notice-foreground")}
     >
       {WEIGHT_STATUS_LABEL[status]}
     </Badge>
@@ -54,7 +54,15 @@ function WeightBadge({ status }: { status: WeightStatus }) {
 }
 
 const SettledBadge = ({ settled }: { settled: boolean }) =>
-  settled ? <Badge variant="secondary">算入済</Badge> : <Badge variant="outline">未算入</Badge>;
+  settled ? (
+    <Badge variant="secondary" className="w-14">
+      算入済
+    </Badge>
+  ) : (
+    <Badge variant="outline" className="w-14">
+      未算入
+    </Badge>
+  );
 
 const TwoLines = ({ title, caption }: { title: string; caption: string }) => (
   <div>
@@ -89,6 +97,7 @@ function LineTable({ base, rows }: { base: string; rows: LineRow[] }) {
           <TableHead className={head}>仕入日</TableHead>
           <TableHead className={head}>仕入先</TableHead>
           <TableHead className={head}>品目・規格</TableHead>
+          <TableHead className={head}>数量</TableHead>
           <TableHead className={cn(head, "text-right")}>単価</TableHead>
           <TableHead className={cn(head, "text-right")}>金額</TableHead>
           <TableHead className={head}>状態</TableHead>
@@ -96,14 +105,13 @@ function LineTable({ base, rows }: { base: string; rows: LineRow[] }) {
         </TableRow>
       </TableHeader>
       <TableBody>
-        {rows.length === 0 && <Empty cols={7} />}
+        {rows.length === 0 && <Empty cols={8} />}
         {rows.map((r) => (
           <TableRow key={r.id}>
             <TableCell className="tabular-nums">{r.purchaseDate}</TableCell>
             <TableCell className={wrap}>{r.partnerName ?? ""}</TableCell>
-            <TableCell className={wrap}>
-              <TwoLines title={r.itemLabel} caption={r.caption} />
-            </TableCell>
+            <TableCell className={wrap}>{r.itemLabel}</TableCell>
+            <TableCell className={cn(wrap, "tabular-nums")}>{r.caption}</TableCell>
             <TableCell className="text-right tabular-nums">{r.unitPrice}</TableCell>
             <TableCell className="text-right tabular-nums">{r.amount}</TableCell>
             <TableCell>
@@ -133,8 +141,8 @@ function DocumentTable({ base, rows }: { base: string; rows: DocumentRow[] }) {
           <TableHead className={head}>仕入先</TableHead>
           <TableHead className={head}>詳細</TableHead>
           <TableHead className={cn(head, "text-right")}>合計</TableHead>
-          <TableHead className={head}>重量ステータス</TableHead>
-          <TableHead className={head}>算入ステータス</TableHead>
+          <TableHead className={head}>重量</TableHead>
+          <TableHead className={head}>算入</TableHead>
           <TableHead className={cn(head, "w-12")} />
         </TableRow>
       </TableHeader>
