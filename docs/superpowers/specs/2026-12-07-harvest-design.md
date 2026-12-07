@@ -60,7 +60,7 @@
 ### 4.4 保存（1 トランザクション。伝票 1 の `savePurchase` と同じ並び）
 - 種別 `harvest`、仕入先は自社（`is_system_company` の取引先。明細の `partner_id` も自社）、`settlement_unit_id` は NULL
 - 明細の税率区分は非課税（`NON_TAXABLE_TAX_CATEGORY_ID`。WinUI `HarvestDetailPage` と同じ）。数量: `inbound_quantity = quantity`、`gross_quantity` は NULL（重量清算の区分でも数量をそのまま。WinUI と同じ）
-- 端数処理: **切り捨て固定**（WinUI `HarvestDetailPage` の `RoundingMethod.Floor`。SPEC-010 は「支払側歴代」と書くが WinUI の動きに合わせる。**提案者の判断**、依頼者に確認）
+- 端数処理: **切り捨て固定**（WinUI `HarvestDetailPage` の `RoundingMethod.Floor`。SPEC-010 は「支払側歴代」と書くが WinUI の動きに合わせる。依頼者 2026-12-07、ADR 014）
 - 原価金額 = `roundYen(数量 × 原価単価, floor)`。桁あふれは伝票 1 と同じ BusinessError
 - 採番: 保存時に `H-{yyyyMM}-{D3}`（`number_scope = 'harvest'`。仕入と別）。編集で収穫日の年月が番号とずれたら確認なしで再採番（いまの番号は欠番）
 - 信頼の境界: 伝票 1 と同じ検査（区分が対象か、規格が見えるか・その区分か、付帯の種類、版）。収穫でない ID・取消済みは notFound
@@ -76,4 +76,4 @@
 - 見た目（伝票 2 にそろえる）
 
 ## 7. 依頼者に確認すること
-- 端数処理を WinUI どおり切り捨て固定にするか、SPEC-010 どおり支払側の端数処理（歴代）にするか（今は前者で作る）
+- なし（端数処理は ADR 014 で切り捨て固定に決まった）
