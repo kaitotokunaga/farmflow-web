@@ -4,6 +4,7 @@ import { PlusIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { formatDateSlash } from "@/core/date-only";
 import type { DateOnly } from "@/core/primitives";
 import { cn } from "@/lib/utils";
 import {
@@ -82,8 +83,8 @@ export function HarvestList({
             {page.rows.map((r) => (
               <TableRow key={r.id} className="align-top">
                 <TableCell className="tabular-nums">{r.documentNumber}</TableCell>
-                <TableCell className="tabular-nums">{r.purchaseDate}</TableCell>
-                <TableCell className="tabular-nums">{r.deliveryDate ?? ""}</TableCell>
+                <TableCell className="tabular-nums">{formatDateSlash(r.purchaseDate)}</TableCell>
+                <TableCell className="tabular-nums">{r.deliveryDate ? formatDateSlash(r.deliveryDate) : ""}</TableCell>
                 <TableCell className="min-w-24 whitespace-normal">
                   <div className="flex flex-col gap-1">
                     {r.details.map((d, i) => (

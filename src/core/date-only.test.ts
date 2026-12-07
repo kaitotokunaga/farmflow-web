@@ -1,12 +1,16 @@
 // 責務: date-only.ts のテスト（Web 版のみ）
 import { describe, expect, it } from "vitest";
-import { addDays, addMonths, dateOnly, dayOfWeek, todayJst, toYearMonth } from "./date-only";
+import { addDays, addMonths, dateOnly, dayOfWeek, formatDateSlash, todayJst, toYearMonth } from "./date-only";
 
 describe("date-only", () => {
   it("addMonths は月末に寄せる", () => {
     expect(addMonths("2026-01-31", 1)).toBe("2026-02-28");
     expect(addMonths("2028-01-31", 1)).toBe("2028-02-29");
     expect(addMonths("2026-01-15", -2)).toBe("2025-11-15");
+  });
+  it("formatDateSlash は yyyy/MM/dd（ADR 014）", () => {
+    expect(formatDateSlash("2026-08-01")).toBe("2026/08/01");
+    expect(formatDateSlash("0001-01-01")).toBe("0001/01/01");
   });
   it("addDays", () => {
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");

@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { formatDateSlash } from "@/core/date-only";
 import type { DateOnly } from "@/core/primitives";
 import { WEIGHT_STATUS_LABEL, type WeightStatus } from "../rules/purchase-amounts";
 import {
@@ -39,7 +40,7 @@ type Supplier = { id: string; name: string };
 function filterLabels(f: Filter, today: DateOnly, suppliers: Supplier[]): string[] {
   const def = defaultListFilter(today);
   return [
-    f.from !== def.from || f.to !== def.to ? `${f.from}〜${f.to}` : null,
+    f.from !== def.from || f.to !== def.to ? `${formatDateSlash(f.from)}〜${formatDateSlash(f.to)}` : null,
     f.partnerId ? (suppliers.find((s) => s.id === f.partnerId)?.name ?? "仕入先") : null,
     f.weight ? WEIGHT_OPTIONS.find(([v]) => v === f.weight)![1] : null,
     f.settled ? SETTLED_LABEL[f.settled] : null,

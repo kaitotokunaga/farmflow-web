@@ -190,7 +190,8 @@ test("一覧: 明細ごと⇄取引ごと・キーワードで絞る・合計・
   // B: 納品日あり・外税と内税の 2 行の合計
   await page.goto(`${listUrl}/new`);
   await page.getByLabel("仕入先").selectOption({ label: partner });
-  await page.getByLabel("納品日").fill(await page.getByLabel("仕入日").inputValue());
+  const purchaseDate = await page.getByLabel("仕入日").inputValue();
+  await page.getByLabel("納品日").fill(purchaseDate);
   await fillLine(1, "50", "40");
   await page.getByRole("button", { name: "明細を追加" }).click();
   await fillLine(2, "20", "20");
@@ -209,6 +210,9 @@ test("一覧: 明細ごと⇄取引ごと・キーワードで絞る・合計・
   const summary = page.getByRole("status", { name: "合計" });
   await expect(summary).toContainText("4 件 / 外税");
   await expect(summary).toContainText("（うち未確定 1 件）");
+  // 日付は yyyy/MM/dd（ADR 014）
+  const slashDate = purchaseDate.replaceAll("-", "/");
+  await expect(rows.nth(0)).toContainText(slashDate);
   await expect(page.getByRole("columnheader", { name: "数量" })).toBeVisible();
   await expect(pencil(0)).toBeInViewport();
   await page.screenshot({ path: `${SHOT_DIR}/purchase-list-lines.png`, fullPage: true });
@@ -217,6 +221,7 @@ test("一覧: 明細ごと⇄取引ごと・キーワードで絞る・合計・
   await expect(page).toHaveURL(/view=documents/);
   await expect(rows).toHaveCount(3);
   await expect(page.getByText("清算重量未確定")).toBeVisible();
+  await expect(rows.filter({ hasText: `${slashDate}${slashDate}` })).toHaveCount(1);
   await expect(pencil(0)).toBeInViewport();
   await page.screenshot({ path: `${SHOT_DIR}/purchase-list-documents.png`, fullPage: true });
   await page.getByRole("link", { name: "明細ごと" }).click();
@@ -244,6 +249,7 @@ test("一覧: 明細ごと⇄取引ごと・キーワードで絞る・合計・
   await pencil(0).click();
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}\/[0-9a-f-]{36}\?list=/);
   await page.getByRole("button", { name: "キャンセル" }).click();
+  await expect(page.getByRole("button", { name: "編集を続ける" })).toBeVisible();
   await page.getByRole("button", { name: "一覧へ戻る" }).click();
   await expect(page).toHaveURL(/view=documents/);
   await expect(page).toHaveURL(/[?&]q=/);

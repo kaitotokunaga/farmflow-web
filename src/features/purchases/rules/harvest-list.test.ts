@@ -57,4 +57,12 @@ describe("specQuantityText", () => {
     expect(specQuantityText({ label: "紅はるか：2L", unitName: "kg", quantity: Decimal.parse("120.5") })).toBe(
       "紅はるか：2L 120.5kg",
     ));
+  // WinUI の月次カード {g.Quantity:0.#}
+  it.each([
+    ["1.25", "1.3"],
+    ["1.24", "1.2"],
+    ["3.0", "3"],
+  ])("数量は小数 1 桁まで（%s → %s）", (q, text) =>
+    expect(specQuantityText({ label: "a", unitName: "kg", quantity: Decimal.parse(q) })).toBe(`a ${text}kg`),
+  );
 });

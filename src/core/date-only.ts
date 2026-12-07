@@ -64,3 +64,8 @@ export function todayJst(now: Date): DateOnly {
   const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000);
   return dateOnly(jst.getUTCFullYear(), jst.getUTCMonth() + 1, jst.getUTCDate());
 }
+
+/** 画面に文字で出す日付 "yyyy/MM/dd"（WinUI と同じ。ADR 014） */
+export function formatDateSlash(d: DateOnly): string {
+  return d.replaceAll("-", "/");
+}

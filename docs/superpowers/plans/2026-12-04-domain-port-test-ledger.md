@@ -26,7 +26,7 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | DocumentNumbering | 19 | 19 | 0 | 9 | `NeedsRenumber_*` の 5 行は `document-number-rules.test.ts`（関数）と `store/document-numbering.test.ts`（store 経由）の 2 か所にある。移植済みには 1 回だけ数え、store 側の 5 を Web 版のみに入れた。ほかの Web 版のみ 4 は `allocateSequence` 2・リビジョンと作成日時・範囲外の削除 2026-12-06 `NeedsRenumber_*` の 5 行は `src/features/purchases/rules/purchase-number.test.ts` へ移した（採番の store 側は残す） |
 | DocumentQuery | 3 | 3 | 0 | 1 | Web 版のみ 1 は取引先の絞り込み |
 | DocumentTotalsDisplay | 10 | 10 | 0 | 1 | 2026-12-06 `purchase-amounts.test.ts` の `totalLines`・`formatLineAmount` へ移した（`format`・`isMixed` などは使わないので移さない。未確定の表示を足した）。legacy は残す。2026-12-07 `Format_*` 4 つ（`／` でつなぐ形）の期待値を `purchase-list.test.ts` の `summaryText` へ移した |
-| HarvestDocumentUseCase | 3 | 0 | 3 | 0 |  |
+| HarvestDocumentUseCase | 3 | 0 | 3 | 0 | 2026-12-07 server 段階で `save-harvest.int.test.ts` へ 3 つとも移した: `Save_harvest_keeps_cost_unit_price_and_separate_number`（5×100=500 の原価金額と、H- と P- の連番が別 → 「保存すると H- の番号…」「編集で収穫日の月を変えると…P- の連番は進まない」）、`Harvest_increases_inventory_by_inbound`（入庫数量だけ在庫が増える → 「保存すると…在庫が増える」）、`Save_harvest_keeps_optional_delivery_date`（納品日 → 「納品日は任意で…」。年はテストの範囲の 2092 に読み替え） |
 | InventoryBalance | 6 | 0 | 6 | 0 | server の結合テスト・MATVIEW（`aggregates.inventoryBalances` で受ける。ADR 003） |
 | InventoryChangeLog | 2 | 2 | 0 | 2 | Web 版のみ 2 は棚卸ログの要約と、集計なしの在庫カード |
 | ItemCategoryRules | 2 | 2 | 0 | 0 | 2026-12-05 `src/features/masters/rules/item-category-rules.test.ts` へ移した（旗の依存の正規化。入力は依存を満たす形）。legacy は削除 |

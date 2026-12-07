@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { formatDateSlash } from "@/core/date-only";
 import type { DateOnly } from "@/core/primitives";
 import { defaultHarvestFilter, toHarvestQuery, type HarvestListFilter as Filter } from "../rules/harvest-list";
 import { periodPreset } from "../rules/purchase-list";
@@ -26,7 +27,7 @@ const PRESETS = [
 function filterLabels(f: Filter, today: DateOnly, categories: Category[], specs: Record<string, SpecOption[]>) {
   const def = defaultHarvestFilter(today);
   return [
-    f.from !== def.from || f.to !== def.to ? `${f.from}〜${f.to}` : null,
+    f.from !== def.from || f.to !== def.to ? `${formatDateSlash(f.from)}〜${formatDateSlash(f.to)}` : null,
     f.categoryId ? (categories.find((c) => c.id === f.categoryId)?.name ?? "区分") : null,
     f.categoryId && f.specId ? (specs[f.categoryId]?.find((s) => s.id === f.specId)?.label ?? "品目") : null,
     f.q ? `「${f.q}」` : null,

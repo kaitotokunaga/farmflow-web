@@ -520,7 +520,7 @@ export function PurchaseForm({
         fact="入力内容は保存されません。"
         prompt="一覧へ戻りますか？"
         confirmLabel="一覧へ戻る"
-        cancelLabel="入力を続ける"
+        cancelLabel="編集を続ける"
         onConfirm={() => router.push(listHref)}
         onCancel={() => setDialog(null)}
       />

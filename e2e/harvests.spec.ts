@@ -64,13 +64,16 @@ test("新規 → 保存で H- の番号 → 開き直す → 一覧の合計と�
 
   await expect(page.getByLabel("収穫番号")).toHaveAttribute("placeholder", "保存後採番");
   await expect(page.getByLabel("仕入先")).toBeDisabled();
+  // 合計が 0 の間は出さない（WinUI と同じ）
+  await expect(total(page)).toHaveCount(0);
+  const harvestDate = await page.getByLabel("収穫日").inputValue();
   await fillLine(page, 1, category, spec, "10", "100");
   await expect(line(page, 1).getByText("1,000", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "明細を追加" }).click();
   await fillLine(page, 2, category, spec, "5", "110");
   await line(page, 2).getByRole("button", { name: "内税", exact: true }).click();
-  await expect(total(page)).toContainText("外税 1,000 円");
-  await expect(total(page)).toContainText("内税 550 円");
+  // 外税と内税が混在すると 1 行に「／」でつなぐ
+  await expect(total(page)).toContainText("外税 1,000 円／内税 550 円");
   const memo = unique("E2E収穫メモ");
   await page.getByLabel("メモ", { exact: true }).first().fill(memo);
 
@@ -99,6 +102,8 @@ test("新規 → 保存で H- の番号 → 開き直す → 一覧の合計と�
   await page.goto("/harvests");
   const row = page.locator("tbody tr").filter({ hasText: documentNumber });
   await expect(row).toContainText(`${category} ${spec}`);
+  // 日付は yyyy/MM/dd（ADR 014）
+  await expect(row).toContainText(harvestDate.replaceAll("-", "/"));
   await expect(row).toContainText("外税 1,000 円");
   await expect(row).toContainText("内税 550 円");
 
@@ -124,6 +129,7 @@ test("新規 → 保存で H- の番号 → 開き直す → 一覧の合計と�
     .click();
   await expect(page).toHaveURL(/\/harvests\/[0-9a-f-]{36}\?list=/);
   await page.getByRole("button", { name: "キャンセル" }).click();
+  await expect(page.getByRole("button", { name: "編集を続ける" })).toBeVisible();
   await page.getByRole("button", { name: "一覧へ戻る" }).click();
   await expect(page).toHaveURL(/[?&]category=/);
   await expect(rows).toHaveCount(1);

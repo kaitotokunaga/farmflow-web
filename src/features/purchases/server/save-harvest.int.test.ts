@@ -70,11 +70,11 @@ describe("saveHarvest", () => {
         lineNo: 1,
         partnerId: company,
         taxCategoryId: NON_TAXABLE_TAX_CATEGORY_ID,
-        grossQuantity: null,
         lineAmount: 100,
         unitPriceTaxMode: "exclusive",
       });
       expect(Number(l.quantity)).toBe(3);
+      expect(Number(l.grossQuantity)).toBe(3);
       expect(Number(l.inboundQuantity)).toBe(3);
       expect(Number(l.unitPrice)).toBe(33.5);
       expect(Number(await stock(db, c.specId))).toBe(3);
@@ -188,6 +188,45 @@ describe("saveHarvest", () => {
       await expect(
         saveHarvest(USER, harvestForm({ id, version: 3, lines: [harvestLine({ id: lineId, specId: c.specId })] }), db),
       ).rejects.toThrow(VOIDED_MESSAGE);
+    }));
+
+  it("既存は保存済みの端数処理で原価金額を計算し直し、端数処理は変えない（WinUI HarvestDetailPage）", () =>
+    withRollback(async (db) => {
+      const c = await seedHarvestCategory(db);
+      const { id } = await saveHarvest(USER, harvestForm({ lines: [harvestLine({ specId: c.specId })] }), db);
+      await db.update(purchaseDocuments).set({ roundingMethod: "ceiling" }).where(eq(purchaseDocuments.id, id));
+      const lineId = (await linesOf(db, id))[0].id;
+      await saveHarvest(
+        USER,
+        harvestForm({
+          id,
+          version: 1,
+          lines: [harvestLine({ id: lineId, specId: c.specId, quantity: "3", unitPrice: "33.5" })],
+        }),
+        db,
+      );
+      expect((await doc(db, id)).roundingMethod).toBe("ceiling");
+      expect((await linesOf(db, id))[0].lineAmount).toBe(101);
+    }));
+
+  // WinUI HarvestDocumentUseCaseTests.Save_harvest_keeps_optional_delivery_date（年はテストの範囲の 2092 に読み替え）
+  it("納品日は任意で、保存し直して null にすると null に戻る", () =>
+    withRollback(async (db) => {
+      const c = await seedHarvestCategory(db);
+      const lines = (id: string | null = null) => [harvestLine({ id, specId: c.specId })];
+      const { id } = await saveHarvest(
+        USER,
+        harvestForm({ purchaseDate: "2092-08-21", deliveryDate: "2092-08-23", lines: lines() }),
+        db,
+      );
+      expect(await doc(db, id)).toMatchObject({ purchaseDate: "2092-08-21", deliveryDate: "2092-08-23" });
+      const lineId = (await linesOf(db, id))[0].id;
+      await saveHarvest(
+        USER,
+        harvestForm({ id, version: 1, purchaseDate: "2092-08-21", deliveryDate: null, lines: lines(lineId) }),
+        db,
+      );
+      expect((await doc(db, id)).deliveryDate).toBeNull();
     }));
 
   it("自社の取引先が無ければ BusinessError", () =>

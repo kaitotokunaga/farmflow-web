@@ -3,6 +3,7 @@ import "server-only";
 
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
+import type { RoundingMethod } from "@/core/money-rounding";
 import { getDb, type Db } from "@/platform/db/client";
 import { auxiliaryQuantityTypes, itemCategories, items, partners, specs, units } from "@/platform/db/schema";
 
@@ -28,7 +29,8 @@ export type HarvestFormData = {
   auxiliaryTypes: { id: string; categoryId: string; name: string; unitName: string }[];
   /** 仕入先に出す自社の名前（WinUI と同じく、無ければ「自社」） */
   companyName: string;
-  roundingMethod: "floor";
+  /** 新規は切り捨て、既存は保存済みの端数処理（WinUI HarvestDetailPage） */
+  roundingMethod: RoundingMethod;
 };
 
 export async function listHarvestCategories(db: Db = getDb()): Promise<{ id: string; name: string }[]> {
@@ -125,6 +127,6 @@ export async function getHarvestForm(id: string | null, db: Db = getDb()): Promi
     specs: specRows.map(({ isBase, ...s }) => ({ ...s, specName: isBase ? null : s.specName })),
     auxiliaryTypes,
     companyName: company?.name ?? "自社",
-    roundingMethod: "floor",
+    roundingMethod: document?.roundingMethod ?? "floor",
   };
 }

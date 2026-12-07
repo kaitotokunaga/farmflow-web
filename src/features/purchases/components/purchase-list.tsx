@@ -5,6 +5,7 @@ import { PencilIcon, PlusIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { formatDateSlash } from "@/core/date-only";
 import type { DateOnly } from "@/core/primitives";
 import { cn } from "@/lib/utils";
 import { WEIGHT_STATUS_LABEL, type WeightStatus } from "../rules/purchase-amounts";
@@ -108,7 +109,7 @@ function LineTable({ detail, rows }: { detail: (id: string) => string; rows: Lin
         {rows.length === 0 && <Empty cols={8} />}
         {rows.map((r) => (
           <TableRow key={r.id}>
-            <TableCell className="tabular-nums">{r.purchaseDate}</TableCell>
+            <TableCell className="tabular-nums">{formatDateSlash(r.purchaseDate)}</TableCell>
             <TableCell className={wrap}>{r.partnerName ?? ""}</TableCell>
             <TableCell className={wrap}>{r.itemLabel}</TableCell>
             <TableCell className={cn(wrap, "tabular-nums")}>{r.caption}</TableCell>
@@ -151,8 +152,8 @@ function DocumentTable({ detail, rows }: { detail: (id: string) => string; rows:
         {rows.map((r) => (
           <TableRow key={r.id} className="align-top">
             <TableCell className="tabular-nums">{r.documentNumber}</TableCell>
-            <TableCell className="tabular-nums">{r.purchaseDate}</TableCell>
-            <TableCell className="tabular-nums">{r.deliveryDate ?? ""}</TableCell>
+            <TableCell className="tabular-nums">{formatDateSlash(r.purchaseDate)}</TableCell>
+            <TableCell className="tabular-nums">{r.deliveryDate ? formatDateSlash(r.deliveryDate) : ""}</TableCell>
             <TableCell className={wrap}>
               <TwoLines title={r.partnerName ?? ""} caption={r.partnerDetail} />
             </TableCell>

@@ -25,8 +25,8 @@ import {
   yenLineAmount,
 } from "./save-purchase";
 
-/** 収穫の端数処理は切り捨て固定（WinUI HarvestDetailPage の RoundingMethod.Floor） */
-const ROUNDING = "floor";
+/** 新規の収穫の端数処理は切り捨て。既存は保存済みの端数処理（WinUI HarvestDetailPage） */
+const NEW_ROUNDING = "floor";
 
 const orNull = (s: string | null) => (s === null || s.trim() === "" ? null : s);
 
@@ -40,6 +40,7 @@ export async function saveHarvest(
     const existing = input.id === null ? null : await lockEditablePurchase(tx, input.id, input.version ?? 0, "harvest");
     const { oldLines, keptIds, storedSpecIds, storedTypeIds } = await readStoredLines(tx, input.id, input.lines);
     const oldIds = new Set(oldLines.map((l) => l.id));
+    const rounding = existing?.roundingMethod ?? NEW_ROUNDING;
 
     const [company] = await tx.select({ id: partners.id }).from(partners).where(eq(partners.isSystemCompany, true));
     if (!company) throw new BusinessError("rule_violation", COMPANY_PARTNER_MISSING);
@@ -72,13 +73,13 @@ export async function saveHarvest(
         values: {
           specId: line.specId,
           partnerId: company.id,
-          grossQuantity: null,
+          grossQuantity: quantity.toString(),
           inboundQuantity: quantity.toString(),
           quantity: quantity.toString(),
           unitPrice: unitPrice.toString(),
           unitPriceTaxMode: line.unitPriceTaxMode,
           taxCategoryId: NON_TAXABLE_TAX_CATEGORY_ID,
-          lineAmount: yenLineAmount(quantity, unitPrice, ROUNDING),
+          lineAmount: yenLineAmount(quantity, unitPrice, rounding),
           memo: orNull(line.memo),
         },
       };
@@ -102,7 +103,7 @@ export async function saveHarvest(
     if (id === null) {
       const [row] = await tx
         .insert(purchaseDocuments)
-        .values({ ...header, kind: "harvest", roundingMethod: ROUNDING })
+        .values({ ...header, kind: "harvest", roundingMethod: rounding })
         .returning({ id: purchaseDocuments.id });
       id = row.id;
     } else {

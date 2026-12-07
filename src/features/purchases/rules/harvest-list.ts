@@ -50,4 +50,4 @@ export const harvestLineTitle = (categoryName: string, itemSpec: string): string
 export type SpecQuantityTotal = { label: string; unitName: string; quantity: Decimal };
 
 export const specQuantityText = (t: SpecQuantityTotal): string =>
-  `${t.label} ${t.quantity.formatMaxFraction(3)}${t.unitName}`;
+  `${t.label} ${t.quantity.formatMaxFraction(1)}${t.unitName}`;

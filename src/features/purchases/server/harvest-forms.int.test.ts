@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import type { Db } from "@/platform/db/client";
-import { itemCategories, items, partners, specs } from "@/platform/db/schema";
+import { itemCategories, items, partners, purchaseDocuments, specs } from "@/platform/db/schema";
 import {
   harvestForm,
   harvestLine,
@@ -106,7 +106,10 @@ describe("getHarvestForm", () => {
         db,
       );
       await db.update(itemCategories).set({ isSuspended: true }).where(eq(itemCategories.id, c.categoryId));
+      // 既存は保存済みの端数処理で計算し直す（WinUI HarvestDetailPage）
+      await db.update(purchaseDocuments).set({ roundingMethod: "ceiling" }).where(eq(purchaseDocuments.id, id));
       const f = (await getHarvestForm(id, db))!;
+      expect(f.roundingMethod).toBe("ceiling");
       expect(f.document).toMatchObject({ id, version: 1, documentNumber: "H-209201-001", voided: false });
       expect(f.document!.lines).toMatchObject([
         { categoryId: c.categoryId, specId: c.specId, quantity: "3", unitPrice: "33.5", lineAmount: 100 },

@@ -16,6 +16,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Decimal, formatN0 } from "@/core/decimal";
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
+import type { RoundingMethod } from "@/core/money-rounding";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
@@ -50,7 +51,8 @@ export type HarvestFormValues = {
   specs: { id: string; categoryId: string; itemName: string; specName: string | null; unitName: string }[];
   auxiliaryTypes: { id: string; categoryId: string; name: string; unitName: string }[];
   companyName: string;
-  roundingMethod: "floor";
+  /** 新規は切り捨て、既存は保存済みの端数処理（WinUI HarvestDetailPage） */
+  roundingMethod: RoundingMethod;
 };
 type RawSaveInput = z.input<typeof SaveHarvestInput>;
 
@@ -158,7 +160,13 @@ export function HarvestForm({
       tooLarge: a === "too_large",
     };
   });
-  const totalTexts = amounts.some((a) => a.tooLarge) ? [AMOUNT_TOO_LARGE_MESSAGE] : totalLines(documentTotals(amounts));
+  const totals = documentTotals(amounts);
+  // WinUI と同じく、両方 0 なら出さず、混在は 1 行に「／」でつなぐ（DocumentTotalsDisplay.Format）
+  const totalText = amounts.some((a) => a.tooLarge)
+    ? AMOUNT_TOO_LARGE_MESSAGE
+    : totals.taxExcluded === 0 && totals.taxIncluded === 0
+      ? null
+      : totalLines(totals).join("／");
 
   const patchLine = (key: string, patch: Partial<LineState>) =>
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -285,6 +293,7 @@ export function HarvestForm({
               type="date"
               value={header.deliveryDate}
               disabled={readOnly}
+              aria-invalid={!!errors.fields.deliveryDate}
               onChange={(e) => setHeader((h) => ({ ...h, deliveryDate: e.target.value }))}
             />
           </Field>
@@ -339,16 +348,14 @@ export function HarvestForm({
             </Button>
           )}
         </div>
-        <section aria-label="合計" className="ml-auto flex min-w-72 flex-col gap-2 rounded-xl border bg-card p-4">
-          <div className="flex justify-between gap-8">
-            <span>合計</span>
-            <div className="text-right font-semibold tabular-nums">
-              {totalTexts.map((t) => (
-                <div key={t}>{t}</div>
-              ))}
+        {totalText !== null && (
+          <section aria-label="合計" className="ml-auto flex min-w-72 flex-col gap-2 rounded-xl border bg-card p-4">
+            <div className="flex justify-between gap-8">
+              <span>合計</span>
+              <div className="text-right font-semibold tabular-nums">{totalText}</div>
             </div>
-          </div>
-        </section>
+          </section>
+        )}
       </div>
 
       <ConfirmDialog
@@ -379,7 +386,7 @@ export function HarvestForm({
         fact="入力内容は保存されません。"
         prompt="一覧へ戻りますか？"
         confirmLabel="一覧へ戻る"
-        cancelLabel="入力を続ける"
+        cancelLabel="編集を続ける"
         onConfirm={() => router.push(listHref)}
         onCancel={() => setDialog(null)}
       />
