@@ -126,14 +126,16 @@
 | `src/migration` が機能の定数を import できず、値を SQL に写している（当初の日付・メモ。照合は memo = '当初' で探す） | 1 | 2026-12-06 | 単価の改定の harness-reviewer | |
 | 選択の欄の作りが揃っていない（素の `<select>` と `SELECT_CLASS` の写しが 5 ファイル、高さが Input と 1px 違い、フォーカスと誤りの色が無い） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | `NativeSelect` と規約 A5（UI は依頼者が任せた） |
 | 色の直書き（`bg-blue-50 dark:bg-blue-950` など） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | トークン `amount`・`notice` と規約 A5 |
-| ID の検査が 2 通り（masters は `MasterId`、purchases は rules の中の `z.guid()`。purchases の rules は client から使うので masters を読めない。仕入一覧の `parseListFilter` も `z.guid()`） | 2 | 2026-12-07 | 仕入の入力・仕入一覧の harness-reviewer | F-028 |
+| ID の検査が 2 通り（masters は `MasterId`、purchases は rules の中の `z.guid()`。purchases の rules は client から使うので masters を読めない。仕入一覧の `parseListFilter` も `z.guid()`） | 3 | 2026-12-07 | 仕入の入力・仕入一覧・収穫の harness-reviewer | F-028 |
 | core の日付の型が混ざる（`core/unit-price.ts` は `string`、`core/money-rounding.ts` は `DateOnly`） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
 | 日付の計算が app に出ている（仕入の一覧の月送り `shift`。A2 は app の整形だけ） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | 解消（仕入一覧で `periodPreset` を rules に） |
 | E2E のスクリーンショットの置き場が揃っていない（purchases.spec は環境変数、他は `test-results/` 直書き） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
 | 画面の中で規則の判断をしている（仕入先を変えたときの税率の入れ直し `resetTaxes` が purchase-form.tsx にあり単体テストが無い） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
-| 画面の部品が server の戻り値の型を import できず、行の型を手で二重に書いている（仕入一覧の `DocumentRow`・`LineRow` と server の `PurchaseDocumentRow`・`PurchaseLineRow`。伝票 1 の一覧の `Row` も同じ） | 2 | 2026-12-07 | 仕入の入力・仕入一覧の harness-reviewer | F-027 |
-| 金額の集計を server の SQL で書いている（仕入一覧の合計の `sum`）。設計 §6 は許すが、F7「server で金額の計算を書かない」の例外が規約に無い | 1 | 2026-12-07 | 仕入一覧の harness-reviewer | |
-| 規則が表示の文字列を返す（`summaryText`・`lineCaption`。既存の `totalLines` と同じ流儀）。C5 の例外の範囲が規約に無い | 1 | 2026-12-07 | 仕入一覧の harness-reviewer | |
+| 画面の部品が server の戻り値の型を import できず、行の型を手で二重に書いている（仕入一覧の `DocumentRow`・`LineRow` と server の `PurchaseDocumentRow`・`PurchaseLineRow`。収穫の `Row`・`HarvestFormValues`。伝票 1 の一覧の `Row` も同じ） | 3 | 2026-12-07 | 仕入の入力・仕入一覧・収穫の harness-reviewer | F-027 |
+| 金額・数量の集計を server の SQL で書いている（仕入一覧の合計の `sum`、収穫の品目×規格の `sum(quantity)`）。設計は許すが、F7「server で金額の計算を書かない」の例外が規約に無い | 2 | 2026-12-07 | 仕入一覧・収穫の harness-reviewer | 昇格待ち（F7 に例外を書くか） |
+| 規則が表示の文字列を返す（`summaryText`・`lineCaption`・`specQuantityText`・`harvestLineTitle`。既存の `totalLines` と同じ流儀）。C5 の例外の範囲が規約に無い | 2 | 2026-12-07 | 仕入一覧・収穫の harness-reviewer | 昇格待ち（C5 に例外を書くか） |
+| 「規格を使う区分は裏の規格を出さない」の条件 `isBase <> usesSpecs` が 3 か所に写されている（harvest-forms・save-harvest・purchase-forms） | 1 | 2026-12-07 | 収穫の harness-reviewer | |
+| 収穫のフォーム（harvest-form.tsx）と `validate()` が仕入のフォームの写しに近い。部品を共有するか決まっていない | 1 | 2026-12-07 | 収穫の harness-reviewer | |
 
 ## クローズ済み
 
