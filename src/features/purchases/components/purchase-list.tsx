@@ -1,105 +1,257 @@
-// 責務: 仕入の一覧（区分ごと・取引ごと）。新規・行から詳細・ページ送り。表示だけで、読み出しは app のページが行う
+// 責務: 仕入の一覧（区分ごと。明細ごと⇄取引ごと・絞り込み・合計・ページ送り）。表示だけで、読み出しは app のページが行う
 import Link from "next/link";
 import { PencilIcon, PlusIcon } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { WEIGHT_STATUS_LABEL } from "../rules/purchase-amounts";
+import type { DateOnly } from "@/core/primitives";
+import { cn } from "@/lib/utils";
+import { WEIGHT_STATUS_LABEL, type WeightStatus } from "../rules/purchase-amounts";
+import { summaryText, toListQuery, type ListSummary, type PurchaseListFilter as Filter } from "../rules/purchase-list";
+import { PurchaseListFilter } from "./purchase-list-filter";
 
-// 型は rules の値から引けないため、server の型は index 経由でなく形だけ受ける
-type Row = {
+// server の型は components から import できないので、画面が使う形だけ受ける（listPurchaseDocuments・listPurchaseLines の戻り値が当てはまる）
+type Status = { weightStatus: WeightStatus; settled: boolean };
+type DocumentRow = Status & {
   id: string;
   documentNumber: string;
   purchaseDate: string;
+  deliveryDate: string | null;
   partnerName: string | null;
+  partnerDetail: string;
+  details: { title: string; caption: string }[];
   totalLines: string[];
-  weightStatus: keyof typeof WEIGHT_STATUS_LABEL;
-  settled: boolean;
 };
+type LineRow = Status & {
+  id: string;
+  documentId: string;
+  documentNumber: string;
+  purchaseDate: string;
+  partnerName: string | null;
+  itemLabel: string;
+  caption: string;
+  unitPrice: string;
+  amount: string;
+};
+type Page<V, R> = { view: V; rows: R[]; hasNext: boolean; summary: ListSummary };
+export type PurchaseListPage = Page<"documents", DocumentRow> | Page<"lines", LineRow>;
+
+const head = "sticky top-0 z-10 bg-background";
+// 名前・品目は折り返して、金額とバッジを画面に収める
+const wrap = "min-w-40 whitespace-normal";
+
+function WeightBadge({ status }: { status: WeightStatus }) {
+  if (status === "not_applicable") return <span>-</span>;
+  return (
+    <Badge
+      variant={status === "confirmed" ? "secondary" : "outline"}
+      className={cn(status === "unconfirmed" && "border-notice-border bg-notice text-notice-foreground")}
+    >
+      {WEIGHT_STATUS_LABEL[status]}
+    </Badge>
+  );
+}
+
+const SettledBadge = ({ settled }: { settled: boolean }) =>
+  settled ? <Badge variant="secondary">算入済</Badge> : <Badge variant="outline">未算入</Badge>;
+
+const TwoLines = ({ title, caption }: { title: string; caption: string }) => (
+  <div>
+    <div>{title}</div>
+    {caption && <div className="text-xs text-muted-foreground">{caption}</div>}
+  </div>
+);
+
+function EditLink({ href, documentNumber }: { href: string; documentNumber: string }) {
+  return (
+    <Button variant="ghost" size="icon-sm" aria-label={`${documentNumber} の詳細`} render={<Link href={href} />}>
+      <PencilIcon />
+    </Button>
+  );
+}
+
+function Empty({ cols }: { cols: number }) {
+  return (
+    <TableRow>
+      <TableCell colSpan={cols} className="text-center text-muted-foreground">
+        条件に合う仕入はありません
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function LineTable({ base, rows }: { base: string; rows: LineRow[] }) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead className={head}>仕入日</TableHead>
+          <TableHead className={head}>仕入先</TableHead>
+          <TableHead className={head}>品目・規格</TableHead>
+          <TableHead className={cn(head, "text-right")}>単価</TableHead>
+          <TableHead className={cn(head, "text-right")}>金額</TableHead>
+          <TableHead className={head}>状態</TableHead>
+          <TableHead className={cn(head, "w-12")} />
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.length === 0 && <Empty cols={7} />}
+        {rows.map((r) => (
+          <TableRow key={r.id}>
+            <TableCell className="tabular-nums">{r.purchaseDate}</TableCell>
+            <TableCell className={wrap}>{r.partnerName ?? ""}</TableCell>
+            <TableCell className={wrap}>
+              <TwoLines title={r.itemLabel} caption={r.caption} />
+            </TableCell>
+            <TableCell className="text-right tabular-nums">{r.unitPrice}</TableCell>
+            <TableCell className="text-right tabular-nums">{r.amount}</TableCell>
+            <TableCell>
+              <div className="flex items-center gap-1">
+                <WeightBadge status={r.weightStatus} />
+                <SettledBadge settled={r.settled} />
+              </div>
+            </TableCell>
+            <TableCell>
+              <EditLink href={`${base}/${r.documentId}`} documentNumber={r.documentNumber} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function DocumentTable({ base, rows }: { base: string; rows: DocumentRow[] }) {
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead className={head}>仕入番号</TableHead>
+          <TableHead className={head}>仕入日</TableHead>
+          <TableHead className={head}>納品日</TableHead>
+          <TableHead className={head}>仕入先</TableHead>
+          <TableHead className={head}>詳細</TableHead>
+          <TableHead className={cn(head, "text-right")}>合計</TableHead>
+          <TableHead className={head}>重量ステータス</TableHead>
+          <TableHead className={head}>算入ステータス</TableHead>
+          <TableHead className={cn(head, "w-12")} />
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.length === 0 && <Empty cols={9} />}
+        {rows.map((r) => (
+          <TableRow key={r.id} className="align-top">
+            <TableCell className="tabular-nums">{r.documentNumber}</TableCell>
+            <TableCell className="tabular-nums">{r.purchaseDate}</TableCell>
+            <TableCell className="tabular-nums">{r.deliveryDate ?? ""}</TableCell>
+            <TableCell className={wrap}>
+              <TwoLines title={r.partnerName ?? ""} caption={r.partnerDetail} />
+            </TableCell>
+            <TableCell className={wrap}>
+              <div className="flex flex-col gap-1">
+                {r.details.map((d, i) => (
+                  <TwoLines key={i} title={d.title} caption={d.caption} />
+                ))}
+              </div>
+            </TableCell>
+            <TableCell className="text-right tabular-nums">
+              {r.totalLines.map((t) => (
+                <div key={t}>{t}</div>
+              ))}
+            </TableCell>
+            <TableCell>
+              <WeightBadge status={r.weightStatus} />
+            </TableCell>
+            <TableCell>
+              <SettledBadge settled={r.settled} />
+            </TableCell>
+            <TableCell>
+              <EditLink href={`${base}/${r.id}`} documentNumber={r.documentNumber} />
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
 
 export function PurchaseList({
   categoryId,
+  today,
+  filter,
+  suppliers,
   page,
-  hasNext,
-  rows,
 }: {
   categoryId: string;
-  page: number;
-  hasNext: boolean;
-  rows: Row[];
+  today: DateOnly;
+  filter: Filter;
+  suppliers: { id: string; name: string }[];
+  page: PurchaseListPage;
 }) {
   const base = `/purchases/${categoryId}`;
+  const href = (f: Partial<Filter>) => `${base}?${toListQuery({ ...filter, ...f }, today)}`;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="ml-auto flex items-center gap-2">
+        <nav aria-label="表示" className="inline-flex rounded-lg border p-0.5">
+          {(
+            [
+              ["lines", "明細ごと"],
+              ["documents", "取引ごと"],
+            ] as const
+          ).map(([view, label]) => (
+            <Button
+              key={view}
+              size="sm"
+              variant={filter.view === view ? "secondary" : "ghost"}
+              aria-current={filter.view === view ? "page" : undefined}
+              render={<Link href={href({ view, page: 1 })} />}
+            >
+              {label}
+            </Button>
+          ))}
+        </nav>
+        <div className="ml-auto">
           <Button size="sm" render={<Link href={`${base}/new`} />}>
             <PlusIcon />
             新規
           </Button>
         </div>
       </div>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>仕入番号</TableHead>
-            <TableHead>仕入日</TableHead>
-            <TableHead>仕入先</TableHead>
-            <TableHead className="text-right">合計</TableHead>
-            <TableHead>重量ステータス</TableHead>
-            <TableHead>算入ステータス</TableHead>
-            <TableHead className="w-12" />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {rows.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={7} className="text-center text-muted-foreground">
-                条件に合う仕入はありません
-              </TableCell>
-            </TableRow>
-          )}
-          {rows.map((r) => (
-            <TableRow key={r.id}>
-              <TableCell>{r.documentNumber}</TableCell>
-              <TableCell>{r.purchaseDate}</TableCell>
-              <TableCell>{r.partnerName ?? ""}</TableCell>
-              <TableCell className="text-right tabular-nums">
-                {r.totalLines.map((t) => (
-                  <div key={t}>{t}</div>
-                ))}
-              </TableCell>
-              <TableCell>{WEIGHT_STATUS_LABEL[r.weightStatus]}</TableCell>
-              <TableCell>{r.settled ? "算入済" : "未算入"}</TableCell>
-              <TableCell>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={`${r.documentNumber} の詳細`}
-                  render={<Link href={`${base}/${r.id}`} />}
-                >
-                  <PencilIcon />
-                </Button>
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      {(page > 1 || hasNext) && (
-        <div className="flex items-center justify-center gap-2">
-          {page > 1 && (
-            <Button variant="outline" size="sm" render={<Link href={`${base}?page=${page - 1}`} />}>
-              前のページ
-            </Button>
-          )}
-          <span className="tabular-nums">{page}</span>
-          {hasNext && (
-            <Button variant="outline" size="sm" render={<Link href={`${base}?page=${page + 1}`} />}>
-              次のページ
-            </Button>
-          )}
-        </div>
-      )}
+      <PurchaseListFilter today={today} filter={filter} suppliers={suppliers} />
+      {/* 見出しを固定するため、縦のスクロールはこの枠で持つ（表の既定の枠は横だけ） */}
+      <div className="max-h-[70svh] overflow-auto rounded-xl border [&>[data-slot=table-container]]:overflow-visible">
+        {page.view === "documents" ? (
+          <DocumentTable base={base} rows={page.rows} />
+        ) : (
+          <LineTable base={base} rows={page.rows} />
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <p
+          role="status"
+          aria-label="合計"
+          className="rounded-lg bg-amount px-3 py-1.5 text-sm text-amount-foreground tabular-nums"
+        >
+          {summaryText(page.summary)}
+        </p>
+        {(filter.page > 1 || page.hasNext) && (
+          <div className="ml-auto flex items-center gap-2">
+            {filter.page > 1 && (
+              <Button variant="outline" size="sm" render={<Link href={href({ page: filter.page - 1 })} />}>
+                前のページ
+              </Button>
+            )}
+            <span className="tabular-nums">{filter.page}</span>
+            {page.hasNext && (
+              <Button variant="outline" size="sm" render={<Link href={href({ page: filter.page + 1 })} />}>
+                次のページ
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

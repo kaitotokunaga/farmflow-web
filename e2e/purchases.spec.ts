@@ -123,7 +123,7 @@ test("標準: 新規 → インボイス未登録は非課税 → 登録で区�
   await expect(del.getByRole("button", { name: "削除する" })).toBeEnabled({ timeout: 5000 });
   await del.getByRole("button", { name: "削除する" }).click();
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/, { timeout: 30_000 });
-  await expect(page.getByText(documentNumber)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: `${documentNumber} の詳細` })).toHaveCount(0);
 });
 
 test("重量清算: 清算重量が 0（空と同じ）なら合計は未確定 → 入れて保存すると金額が出る", async ({ page }) => {
@@ -161,4 +161,56 @@ test("重量清算: 清算重量が 0（空と同じ）なら合計は未確定 
   await expect(line(page, 1).getByLabel(/^清算重量/)).toHaveValue("40");
   await expect(total(page)).toContainText("外税 400 円");
   await expect(total(page)).not.toContainText("未確定");
+});
+
+test("一覧: 明細ごと⇄取引ごと・キーワードで絞る・合計・詳細から戻ると条件が残る", async ({ page }) => {
+  test.setTimeout(180_000);
+  await logIn(page);
+  const { category, item, partner } = await seed(page, "標準");
+  const memo = unique("E2E一覧メモ");
+
+  await openNew(page, category);
+  const listUrl = page.url().replace(/\/new$/, "");
+  for (const m of [memo, ""]) {
+    if (!m) await page.goto(`${listUrl}/new`);
+    await page.getByLabel("仕入先").selectOption({ label: partner });
+    await line(page, 1)
+      .getByLabel("品目")
+      .selectOption({ label: `${item}：規格1` });
+    await line(page, 1).getByLabel(/^数量/).fill("10");
+    await line(page, 1).getByLabel("単価(円)").fill("100");
+    if (m) await page.getByRole("region", { name: "取引" }).getByLabel("メモ", { exact: true }).fill(m);
+    await saveDocument(page);
+  }
+
+  await page.goto(listUrl);
+  const rows = page.locator("tbody tr");
+  await expect(rows).toHaveCount(2);
+  const summary = page.getByRole("status", { name: "合計" });
+  await expect(summary).toContainText("2 件 / 外税");
+
+  await page.getByRole("button", { name: "絞り込み" }).click();
+  await page.getByLabel("キーワード").fill(memo);
+  await page.getByRole("button", { name: "条件を適用" }).click();
+  await expect(page).toHaveURL(/[?&]q=/);
+  await expect(rows).toHaveCount(1);
+  await expect(summary).toContainText("1 件 / ");
+  await page.screenshot({ path: `${SHOT_DIR}/purchase-list-lines.png`, fullPage: true });
+
+  await page.getByRole("link", { name: "取引ごと" }).click();
+  await expect(page).toHaveURL(/view=documents/);
+  await expect(page).toHaveURL(/[?&]q=/);
+  await expect(page.getByRole("columnheader", { name: "仕入番号" })).toBeVisible();
+  await expect(rows).toHaveCount(1);
+  await page.screenshot({ path: `${SHOT_DIR}/purchase-list-documents.png`, fullPage: true });
+
+  await rows
+    .first()
+    .getByRole("link", { name: /の詳細$/ })
+    .click();
+  await expect(page).toHaveURL(DETAIL_URL);
+  await page.goBack();
+  await expect(page).toHaveURL(/view=documents/);
+  await expect(rows).toHaveCount(1);
+  await expect(summary).toContainText("1 件 / ");
 });

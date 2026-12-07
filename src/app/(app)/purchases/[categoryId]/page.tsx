@@ -2,7 +2,14 @@
 import { notFound } from "next/navigation";
 
 import { todayJst } from "@/core/date-only";
-import { listPurchaseCategories, listPurchaseDocuments, parseListFilter, PurchaseList } from "@/features/purchases";
+import {
+  listPurchaseCategories,
+  listPurchaseDocuments,
+  listPurchaseLines,
+  listPurchaseSuppliers,
+  parseListFilter,
+  PurchaseList,
+} from "@/features/purchases";
 import { requireUser } from "@/platform/auth/require-user";
 
 export default async function PurchasesPage({ params, searchParams }: PageProps<"/purchases/[categoryId]">) {
@@ -10,7 +17,13 @@ export default async function PurchasesPage({ params, searchParams }: PageProps<
   const [{ categoryId }, query] = await Promise.all([params, searchParams]);
   const category = (await listPurchaseCategories()).find((c) => c.id === categoryId);
   if (!category) notFound();
-  const filter = parseListFilter(query, todayJst(new Date()));
-  const { rows, hasNext } = await listPurchaseDocuments(categoryId, filter);
-  return <PurchaseList categoryId={categoryId} page={filter.page} hasNext={hasNext} rows={rows} />;
+  const today = todayJst(new Date());
+  const filter = parseListFilter(query, today);
+  const [page, suppliers] = await Promise.all([
+    filter.view === "documents"
+      ? listPurchaseDocuments(categoryId, filter).then((p) => ({ view: "documents" as const, ...p }))
+      : listPurchaseLines(categoryId, filter).then((p) => ({ view: "lines" as const, ...p })),
+    listPurchaseSuppliers(),
+  ]);
+  return <PurchaseList categoryId={categoryId} today={today} filter={filter} suppliers={suppliers} page={page} />;
 }
