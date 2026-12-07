@@ -240,10 +240,19 @@ test("一覧: 明細ごと⇄取引ごと・キーワードで絞る・合計・
   await expect(page.getByRole("columnheader", { name: "仕入番号" })).toBeVisible();
   await expect(rows).toHaveCount(1);
 
+  // 画面の キャンセル → 一覧へ戻る でも条件が残る
   await pencil(0).click();
-  await expect(page).toHaveURL(DETAIL_URL);
+  await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}\/[0-9a-f-]{36}\?list=/);
+  await page.getByRole("button", { name: "キャンセル" }).click();
+  await page.getByRole("button", { name: "一覧へ戻る" }).click();
+  await expect(page).toHaveURL(/view=documents/);
+  await expect(page).toHaveURL(/[?&]q=/);
+  await expect(rows).toHaveCount(1);
+  await expect(summary).toContainText("1 件 / ");
+  // ブラウザの戻るでも残る
+  await pencil(0).click();
+  await expect(page).toHaveURL(/\?list=/);
   await page.goBack();
   await expect(page).toHaveURL(/view=documents/);
   await expect(rows).toHaveCount(1);
-  await expect(summary).toContainText("1 件 / ");
 });

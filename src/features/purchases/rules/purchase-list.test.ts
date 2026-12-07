@@ -57,6 +57,7 @@ describe("表示の文", () => {
     expect(itemSpecLabel("紅はるか", null)).toBe("紅はるか");
     expect(partnerDetail({ phone: "090", postalCode: null, address: "東京" })).toBe("090 / 東京");
     expect(partnerDetail({ phone: null, postalCode: null, address: null })).toBe("");
+    expect(partnerDetail({ phone: "  ", postalCode: "060", address: "" })).toBe("060");
     expect(unitPriceLabel(d("0"))).toBe("単価未入力");
     expect(unitPriceLabel(d("120.50"))).toBe("120.5 円");
   });
@@ -100,6 +101,13 @@ describe("条件", () => {
     expect(parseListFilter({ q: ["a", "b"] }, TODAY).q).toBe("a");
     expect(parseListFilter({ q: "  x  " }, TODAY).q).toBe("x");
     expect(parseListFilter({ q: "a".repeat(150) }, TODAY).q).toHaveLength(100);
+  });
+  it("片方だけ有効で逆転するなら、無い側をその月の初め・終わりにする", () => {
+    expect(parseListFilter({ from: "2027-02-10" }, TODAY)).toMatchObject({ from: "2027-02-10", to: "2027-02-28" });
+    expect(parseListFilter({ to: "2026-10-05", from: "x" }, TODAY)).toMatchObject({
+      from: "2026-10-01",
+      to: "2026-10-05",
+    });
   });
   it("toListQuery は往復する", () => {
     expect(toListQuery(defaultListFilter(TODAY), TODAY)).toBe("");

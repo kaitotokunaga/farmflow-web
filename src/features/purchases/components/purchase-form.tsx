@@ -105,16 +105,20 @@ export function PurchaseForm({
   save,
   remove,
   confirmInvoice,
+  listQuery = "",
 }: {
   data: PurchaseFormValues;
   today: string;
   save: (input: RawSaveInput) => Promise<ActionResult<{ id: string; documentNumber: string }>>;
   remove: (input: { id: string; version: number }) => Promise<ActionResult<void>>;
   confirmInvoice: (input: ConfirmInvoiceValues) => Promise<ActionResult<void>>;
+  /** 一覧の条件（検証済みの toListQuery）。戻り先と、保存後の詳細の URL に引き継ぐ */
+  listQuery?: string;
 }) {
   const router = useRouter();
   const doc = data.document;
-  const listHref = `/purchases/${data.category.id}`;
+  const base = `/purchases/${data.category.id}`;
+  const listHref = listQuery ? `${base}?${listQuery}` : base;
   const readOnlyMessage = doc?.voided
     ? VOIDED_MESSAGE
     : doc?.settlementUnitNumber
@@ -294,7 +298,7 @@ export function PurchaseForm({
       const r = await save(input);
       if (r.ok) {
         toast.success("仕入を保存しました。");
-        router.push(`${listHref}/${r.data.id}`);
+        router.push(`${base}/${r.data.id}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`);
       } else setErrors(toFormErrors(r.error));
     });
   }

@@ -89,7 +89,7 @@ function Empty({ cols }: { cols: number }) {
   );
 }
 
-function LineTable({ base, rows }: { base: string; rows: LineRow[] }) {
+function LineTable({ detail, rows }: { detail: (id: string) => string; rows: LineRow[] }) {
   return (
     <Table>
       <TableHeader>
@@ -121,7 +121,7 @@ function LineTable({ base, rows }: { base: string; rows: LineRow[] }) {
               </div>
             </TableCell>
             <TableCell>
-              <EditLink href={`${base}/${r.documentId}`} documentNumber={r.documentNumber} />
+              <EditLink href={detail(r.documentId)} documentNumber={r.documentNumber} />
             </TableCell>
           </TableRow>
         ))}
@@ -130,7 +130,7 @@ function LineTable({ base, rows }: { base: string; rows: LineRow[] }) {
   );
 }
 
-function DocumentTable({ base, rows }: { base: string; rows: DocumentRow[] }) {
+function DocumentTable({ detail, rows }: { detail: (id: string) => string; rows: DocumentRow[] }) {
   return (
     <Table>
       <TableHeader>
@@ -175,7 +175,7 @@ function DocumentTable({ base, rows }: { base: string; rows: DocumentRow[] }) {
               <SettledBadge settled={r.settled} />
             </TableCell>
             <TableCell>
-              <EditLink href={`${base}/${r.id}`} documentNumber={r.documentNumber} />
+              <EditLink href={detail(r.id)} documentNumber={r.documentNumber} />
             </TableCell>
           </TableRow>
         ))}
@@ -199,6 +199,9 @@ export function PurchaseList({
 }) {
   const base = `/purchases/${categoryId}`;
   const href = (f: Partial<Filter>) => `${base}?${toListQuery({ ...filter, ...f }, today)}`;
+  // 詳細から戻ったときに条件を残すため、今の条件を詳細へ渡す
+  const listQuery = toListQuery(filter, today);
+  const detail = (id: string) => `${base}/${id}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -231,9 +234,9 @@ export function PurchaseList({
       {/* 見出しを固定するため、縦のスクロールはこの枠で持つ（表の既定の枠は横だけ） */}
       <div className="max-h-[70svh] overflow-auto rounded-xl border [&>[data-slot=table-container]]:overflow-visible">
         {page.view === "documents" ? (
-          <DocumentTable base={base} rows={page.rows} />
+          <DocumentTable detail={detail} rows={page.rows} />
         ) : (
-          <LineTable base={base} rows={page.rows} />
+          <LineTable detail={detail} rows={page.rows} />
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">

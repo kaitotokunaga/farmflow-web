@@ -55,9 +55,16 @@ export function parseListFilter(
   today: DateOnly,
 ): PurchaseListFilter {
   const def = defaultListFilter(today);
-  let from = pick(dateSchema, query.from) ?? def.from;
-  let to = pick(dateSchema, query.to) ?? def.to;
-  if (from > to) [from, to] = [to, from];
+  const qFrom = pick(dateSchema, query.from);
+  const qTo = pick(dateSchema, query.to);
+  let from = qFrom ?? def.from;
+  let to = qTo ?? def.to;
+  // 片方だけ有効なら、無い側を既定でなくその月に寄せる
+  if (from > to) {
+    if (qFrom && !qTo) to = monthEnd(qFrom);
+    else if (qTo && !qFrom) from = monthStart(qTo);
+    else [from, to] = [to, from];
+  }
   return {
     view: pick(z.enum(["lines", "documents"]), query.view) ?? def.view,
     from,
@@ -120,7 +127,7 @@ export function lineCaption(line: {
 }
 
 export function partnerDetail(p: { phone: string | null; postalCode: string | null; address: string | null }): string {
-  return [p.phone, p.postalCode, p.address].filter((s): s is string => !!s).join(" / ");
+  return [p.phone, p.postalCode, p.address].filter((s): s is string => !!s?.trim()).join(" / ");
 }
 
 export function unitPriceLabel(unitPrice: Decimal): string {

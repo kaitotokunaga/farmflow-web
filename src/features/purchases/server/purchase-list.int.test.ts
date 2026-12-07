@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Db } from "@/platform/db/client";
 import {
   items,
+  partners,
   purchaseDocuments,
   purchaseLineAuxiliaries,
   purchaseLines,
@@ -51,12 +52,22 @@ type LineIn = {
   unitPrice?: string;
   unitPriceTaxMode?: "exclusive" | "inclusive";
   lineAmount?: number | null;
+  partnerId?: string;
+  memo?: string;
+  internalMemo?: string;
 };
 
 /** 直接足す仕入（画面を通さずに値を決める）。明細の金額は既定で数量 × 単価 */
 async function insertDoc(
   db: Db,
-  d: { documentNumber: string; purchaseDate: string; partnerId: string; memo?: string; settlementUnitId?: string },
+  d: {
+    documentNumber: string;
+    purchaseDate: string;
+    partnerId: string;
+    memo?: string;
+    internalMemo?: string;
+    settlementUnitId?: string;
+  },
   lines: LineIn[],
 ): Promise<{ id: string; lineIds: string[] }> {
   const [doc] = await db
@@ -73,7 +84,9 @@ async function insertDoc(
           documentId: doc.id,
           lineNo: i + 1,
           specId: l.specId,
-          partnerId: d.partnerId,
+          partnerId: l.partnerId ?? d.partnerId,
+          memo: l.memo,
+          internalMemo: l.internalMemo,
           grossQuantity: l.grossQuantity === undefined ? (quantity ?? "1") : l.grossQuantity,
           inboundQuantity: quantity ?? "1",
           quantity,
@@ -272,7 +285,7 @@ describe("listPurchaseDocuments / listPurchaseLines", () => {
       ]);
     }));
 
-  it("取引ごとと明細ごとで合計の金額が一致し、未確定は件数に入って金額に入らない", () =>
+  it("未確定は件数に入って金額に入らない。取引ごとは未確定の取引をまるごと、明細ごとは未確定の明細だけ金額から除く（WinUI SumConfirmed）", () =>
     withRollback(async (db) => {
       const w = await seedCategory(db, { pricingMode: "weight_settlement" });
       const st = await seedCategory(db);
@@ -283,7 +296,7 @@ describe("listPurchaseDocuments / listPurchaseLines", () => {
       ]);
       const docs = await listPurchaseDocuments(w.categoryId, filter("2091-03", { view: "documents" }), db);
       const lines = await listPurchaseLines(w.categoryId, filter("2091-03"), db);
-      expect(docs.summary).toEqual({ count: 1, unconfirmedCount: 1, taxExcluded: 300, taxIncluded: 0 });
+      expect(docs.summary).toEqual({ count: 1, unconfirmedCount: 1, taxExcluded: 0, taxIncluded: 0 });
       expect(lines.summary).toEqual({ count: 2, unconfirmedCount: 1, taxExcluded: 300, taxIncluded: 0 });
     }));
 
@@ -344,6 +357,17 @@ describe("listPurchaseDocuments / listPurchaseLines", () => {
         (await listPurchaseLines(categoryId, filter("2091-05", o), db)).rows.map((r) => r.id);
 
       expect(await docIds({ partnerId: p1 })).toEqual([unconf.id]);
+      // 明細の仕入先でも当たる（WinUI 版と同じ）
+      const p3 = await seedPartner(db);
+      const viaLine = await insertDoc(
+        db,
+        { documentNumber: "P-T-0910504", purchaseDate: "2091-05-04", partnerId: p2 },
+        [{ specId: w.specId, grossQuantity: "10", quantity: "9", partnerId: p3 }],
+      );
+      expect(await docIds({ partnerId: p3 })).toEqual([viaLine.id]);
+      expect(await lineIds({ partnerId: p3 })).toEqual(viaLine.lineIds);
+      await db.delete(purchaseLines).where(eq(purchaseLines.documentId, viaLine.id));
+      await db.delete(purchaseDocuments).where(eq(purchaseDocuments.id, viaLine.id));
       expect(await docIds({ settled: "settled" })).toEqual([conf.id]);
       expect(await docIds({ settled: "unsettled" })).toEqual([unconf.id]);
       expect(await docIds({ weight: "unconfirmed" })).toEqual([unconf.id]);
@@ -359,7 +383,7 @@ describe("listPurchaseDocuments / listPurchaseLines", () => {
       expect(await lineIds({ settled: "unsettled" }, st.categoryId)).toEqual([std.lineIds[0], ...unconf.lineIds]);
     }));
 
-  it("キーワードは仕入番号・仕入先名・メモの部分一致で、% と _ は文字として扱う", () =>
+  it("キーワードは仕入番号・仕入先名・メモ・社内メモ・明細のメモと社内メモの部分一致で、% と _ は文字として扱う", () =>
     withRollback(async (db) => {
       const a = await seedCategory(db);
       const p1 = await seedPartner(db, { name: "キーワード農園T" });
@@ -385,6 +409,17 @@ describe("listPurchaseDocuments / listPurchaseLines", () => {
       expect(await ids("農園")).toEqual([named.id]);
       expect(await ids("t-qq")).toEqual([numbered.id]);
       expect(await ids("\\")).toEqual([]);
+      const internal = await insertDoc(
+        db,
+        { documentNumber: "P-T-0910604", purchaseDate: "2091-06-04", partnerId: p2, internalMemo: "社内イ" },
+        [
+          { specId: a.specId, memo: "明細ロ" },
+          { specId: a.specId, internalMemo: "明細社内ハ" },
+        ],
+      );
+      expect(await ids("社内イ")).toEqual([internal.id]);
+      expect(await ids("明細ロ")).toEqual([internal.id]);
+      expect(await ids("社内ハ")).toEqual([internal.id]);
       expect((await listPurchaseLines(a.categoryId, filter("2091-06", { q: "農園" }), db)).rows).toHaveLength(1);
     }));
 });
@@ -395,8 +430,12 @@ describe("listPurchaseSuppliers", () => {
       const b = await seedPartner(db, { name: "ん仕入先T2" });
       const a = await seedPartner(db, { name: "ん仕入先T1", isSuspended: true });
       const customer = await seedPartner(db, { name: "ん得意先T", isSupplier: false, isCustomer: true });
+      // 自社は 1 件だけ持てる。無ければ足す
+      const [own] = await db.select({ id: partners.id }).from(partners).where(eq(partners.isSystemCompany, true));
+      const self = own?.id ?? (await seedPartner(db, { name: "ん自社T", isSystemCompany: true }));
       const list = await listPurchaseSuppliers(db);
       const ids = list.map((p) => p.id);
+      expect(ids).not.toContain(self);
       expect(ids).toContain(a);
       expect(ids).not.toContain(customer);
       expect(ids.indexOf(a)).toBe(ids.indexOf(b) - 1);

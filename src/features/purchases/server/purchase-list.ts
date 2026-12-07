@@ -20,6 +20,7 @@ import {
 } from "drizzle-orm";
 
 import { Decimal } from "@/core/decimal";
+import { BASE_SPEC_NAME } from "@/features/masters";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   itemCategories,
@@ -105,7 +106,10 @@ function documentScope(db: Db, categoryId: string, f: PurchaseListFilter): SQL[]
     gte(purchaseDocuments.purchaseDate, f.from),
     lte(purchaseDocuments.purchaseDate, f.to),
     lineExists(db, eq(items.categoryId, categoryId)),
-    ...(f.partnerId ? [eq(purchaseDocuments.partnerId, f.partnerId)] : []),
+    // 仕入先は取引の既定か、どれかの明細の仕入先（WinUI 版と同じ）
+    ...(f.partnerId
+      ? [or(eq(purchaseDocuments.partnerId, f.partnerId), lineExists(db, eq(purchaseLines.partnerId, f.partnerId)))!]
+      : []),
     ...(f.settled === "settled" ? [isNotNull(purchaseDocuments.settlementUnitId)] : []),
     ...(f.settled === "unsettled" ? [isNull(purchaseDocuments.settlementUnitId)] : []),
     ...(f.q
@@ -114,6 +118,8 @@ function documentScope(db: Db, categoryId: string, f: PurchaseListFilter): SQL[]
             ilike(purchaseDocuments.documentNumber, pattern),
             ilike(partners.name, pattern),
             ilike(purchaseDocuments.memo, pattern),
+            ilike(purchaseDocuments.internalMemo, pattern),
+            lineExists(db, or(ilike(purchaseLines.memo, pattern), ilike(purchaseLines.internalMemo, pattern))!),
           )!,
         ]
       : []),
@@ -144,7 +150,8 @@ const amountSums = {
   taxExcluded: sql<string>`coalesce(sum(${purchaseLines.lineAmount}) filter (where ${purchaseLines.unitPriceTaxMode} = 'exclusive'), 0)`,
   taxIncluded: sql<string>`coalesce(sum(${purchaseLines.lineAmount}) filter (where ${purchaseLines.unitPriceTaxMode} = 'inclusive'), 0)`,
 };
-const toSummary = (r: { count: number; unconfirmedCount: number; taxExcluded: string; taxIncluded: string }) => ({
+// count・sum は bigint / numeric なので文字列で届く
+const toSummary = (r: { count: string; unconfirmedCount: string; taxExcluded: string; taxIncluded: string }) => ({
   count: Number(r.count),
   unconfirmedCount: Number(r.unconfirmedCount),
   taxExcluded: Number(r.taxExcluded),
@@ -191,12 +198,13 @@ async function readAuxiliaries(db: Db, lineIds: string[]) {
           quantity: purchaseLineAuxiliaries.quantity,
         })
         .from(purchaseLineAuxiliaries)
-        .where(inArray(purchaseLineAuxiliaries.lineId, lineIds));
+        .where(inArray(purchaseLineAuxiliaries.lineId, lineIds))
+        .orderBy(asc(purchaseLineAuxiliaries.lineId), asc(purchaseLineAuxiliaries.name));
 }
 
 function describeLine(l: LineData, auxiliaries: Awaited<ReturnType<typeof readAuxiliaries>>) {
   return {
-    title: itemSpecLabel(l.itemName, l.usesSpecs && !l.isBase ? l.specName : null),
+    title: itemSpecLabel(l.itemName, l.usesSpecs && !l.isBase && l.specName !== BASE_SPEC_NAME ? l.specName : null),
     caption: lineCaption({
       pricingMode: l.pricingMode,
       unitName: l.unitName,
@@ -217,34 +225,47 @@ export async function listPurchaseDocuments(
   db: Db = getDb(),
 ): Promise<ListPage<PurchaseDocumentRow>> {
   const where = and(...documentScope(db, categoryId, filter), ...documentFilters(db, filter));
-  const docs = await db
+  // 金額は未確定の明細がひとつも無い取引だけを足す（WinUI 版 PurchaseListPage SumConfirmed）
+  const perDoc = db
     .select({
-      id: purchaseDocuments.id,
-      documentNumber: purchaseDocuments.documentNumber,
-      purchaseDate: purchaseDocuments.purchaseDate,
-      deliveryDate: purchaseDocuments.deliveryDate,
-      partnerName: partners.name,
-      phone: partners.phone,
-      postalCode: partners.postalCode,
-      address: partners.address,
-      settlementUnitId: purchaseDocuments.settlementUnitId,
-    })
-    .from(purchaseDocuments)
-    .leftJoin(partners, eq(partners.id, purchaseDocuments.partnerId))
-    .where(where)
-    .orderBy(desc(purchaseDocuments.purchaseDate), desc(purchaseDocuments.documentNumber))
-    .limit(PAGE_SIZE + 1)
-    .offset(offset(filter.page));
-  const [summary] = await db
-    .select({
-      count: sql<number>`count(distinct ${purchaseDocuments.id})`,
-      unconfirmedCount: sql<number>`count(distinct ${purchaseDocuments.id}) filter (where ${purchaseLines.lineAmount} is null)`,
-      ...amountSums,
+      unconfirmed: sql<boolean>`bool_or(${purchaseLines.lineAmount} is null)`.as("unconfirmed"),
+      taxExcluded: amountSums.taxExcluded.as("tax_excluded"),
+      taxIncluded: amountSums.taxIncluded.as("tax_included"),
     })
     .from(purchaseDocuments)
     .leftJoin(partners, eq(partners.id, purchaseDocuments.partnerId))
     .innerJoin(purchaseLines, eq(purchaseLines.documentId, purchaseDocuments.id))
-    .where(where);
+    .where(where)
+    .groupBy(purchaseDocuments.id)
+    .as("d");
+  const [docs, [summary]] = await Promise.all([
+    db
+      .select({
+        id: purchaseDocuments.id,
+        documentNumber: purchaseDocuments.documentNumber,
+        purchaseDate: purchaseDocuments.purchaseDate,
+        deliveryDate: purchaseDocuments.deliveryDate,
+        partnerName: partners.name,
+        phone: partners.phone,
+        postalCode: partners.postalCode,
+        address: partners.address,
+        settlementUnitId: purchaseDocuments.settlementUnitId,
+      })
+      .from(purchaseDocuments)
+      .leftJoin(partners, eq(partners.id, purchaseDocuments.partnerId))
+      .where(where)
+      .orderBy(desc(purchaseDocuments.purchaseDate), desc(purchaseDocuments.documentNumber))
+      .limit(PAGE_SIZE + 1)
+      .offset(offset(filter.page)),
+    db
+      .select({
+        count: sql<string>`count(*)`,
+        unconfirmedCount: sql<string>`count(*) filter (where ${perDoc.unconfirmed})`,
+        taxExcluded: sql<string>`coalesce(sum(${perDoc.taxExcluded}) filter (where not ${perDoc.unconfirmed}), 0)`,
+        taxIncluded: sql<string>`coalesce(sum(${perDoc.taxIncluded}) filter (where not ${perDoc.unconfirmed}), 0)`,
+      })
+      .from(perDoc),
+  ]);
 
   const shown = docs.slice(0, PAGE_SIZE);
   const lines =
@@ -292,40 +313,42 @@ export async function listPurchaseLines(
   db: Db = getDb(),
 ): Promise<ListPage<PurchaseLineRow>> {
   const where = and(...documentScope(db, categoryId, filter), ...lineFilters(filter));
-  const lines = await db
-    .select({
-      ...lineFields,
-      documentNumber: purchaseDocuments.documentNumber,
-      purchaseDate: purchaseDocuments.purchaseDate,
-      partnerName: partners.name,
-      settlementUnitId: purchaseDocuments.settlementUnitId,
-    })
-    .from(purchaseLines)
-    .innerJoin(purchaseDocuments, eq(purchaseDocuments.id, purchaseLines.documentId))
-    .leftJoin(partners, eq(partners.id, purchaseDocuments.partnerId))
-    .innerJoin(specs, eq(specs.id, purchaseLines.specId))
-    .innerJoin(items, eq(items.id, specs.itemId))
-    .innerJoin(units, eq(units.id, items.unitId))
-    .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
-    .where(where)
-    .orderBy(desc(purchaseDocuments.purchaseDate), desc(purchaseDocuments.documentNumber), asc(purchaseLines.lineNo))
-    .limit(PAGE_SIZE + 1)
-    .offset(offset(filter.page));
-  // 明細の数え方で、同じ結合・条件の全ページ分
-  const [summary] = await db
-    .select({
-      count: sql<number>`count(*)`,
-      unconfirmedCount: sql<number>`count(*) filter (where ${purchaseLines.lineAmount} is null)`,
-      ...amountSums,
-    })
-    .from(purchaseLines)
-    .innerJoin(purchaseDocuments, eq(purchaseDocuments.id, purchaseLines.documentId))
-    .leftJoin(partners, eq(partners.id, purchaseDocuments.partnerId))
-    .innerJoin(specs, eq(specs.id, purchaseLines.specId))
-    .innerJoin(items, eq(items.id, specs.itemId))
-    .innerJoin(units, eq(units.id, items.unitId))
-    .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
-    .where(where);
+  const [lines, [summary]] = await Promise.all([
+    db
+      .select({
+        ...lineFields,
+        documentNumber: purchaseDocuments.documentNumber,
+        purchaseDate: purchaseDocuments.purchaseDate,
+        partnerName: partners.name,
+        settlementUnitId: purchaseDocuments.settlementUnitId,
+      })
+      .from(purchaseLines)
+      .innerJoin(purchaseDocuments, eq(purchaseDocuments.id, purchaseLines.documentId))
+      .leftJoin(partners, eq(partners.id, purchaseDocuments.partnerId))
+      .innerJoin(specs, eq(specs.id, purchaseLines.specId))
+      .innerJoin(items, eq(items.id, specs.itemId))
+      .innerJoin(units, eq(units.id, items.unitId))
+      .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
+      .where(where)
+      .orderBy(desc(purchaseDocuments.purchaseDate), desc(purchaseDocuments.documentNumber), asc(purchaseLines.lineNo))
+      .limit(PAGE_SIZE + 1)
+      .offset(offset(filter.page)),
+    // 明細の数え方で、同じ結合・条件の全ページ分
+    db
+      .select({
+        count: sql<string>`count(*)`,
+        unconfirmedCount: sql<string>`count(*) filter (where ${purchaseLines.lineAmount} is null)`,
+        ...amountSums,
+      })
+      .from(purchaseLines)
+      .innerJoin(purchaseDocuments, eq(purchaseDocuments.id, purchaseLines.documentId))
+      .leftJoin(partners, eq(partners.id, purchaseDocuments.partnerId))
+      .innerJoin(specs, eq(specs.id, purchaseLines.specId))
+      .innerJoin(items, eq(items.id, specs.itemId))
+      .innerJoin(units, eq(units.id, items.unitId))
+      .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
+      .where(where),
+  ]);
 
   const shown = lines.slice(0, PAGE_SIZE);
   const auxiliaries = await readAuxiliaries(

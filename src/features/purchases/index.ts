@@ -2,7 +2,7 @@
 export { DeletePurchaseInput, SavePurchaseInput } from "./rules/purchase-input";
 export { getPurchaseForm, listPurchaseCategories } from "./server/purchase-forms";
 export { listPurchaseDocuments, listPurchaseLines, listPurchaseSuppliers } from "./server/purchase-list";
-export { defaultListFilter, parseListFilter } from "./rules/purchase-list";
+export { parseListFilter, toListQuery } from "./rules/purchase-list";
 export { savePurchase } from "./server/save-purchase";
 export { deletePurchase } from "./server/delete-purchase";
 export { PurchaseList } from "./components/purchase-list";
