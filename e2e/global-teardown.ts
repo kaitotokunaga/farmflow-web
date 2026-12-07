@@ -1,4 +1,4 @@
-// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降・E2E の仕入先の仕入）を開発用 DB から消す（ADR 012 / F-021）
+// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降・E2E の仕入先の仕入・E2E の品目の収穫）を開発用 DB から消す（ADR 012 / F-021）
 // 向け先は preview と同じ Hyperdrive の手元の接続。手元（localhost）の、旧データ（postgres）でない DB だけに流す
 import postgres from "postgres";
 
@@ -23,7 +23,9 @@ export default async function globalTeardown() {
       const items = tx`select id from items where name like 'E2E%' or category_id in (${categories})`;
       // E2E の仕入先の仕入（明細・付帯は連鎖で消える）。版の表は追記だけ（guard_append_only が削除を拒む）なので、
       // このトランザクションの中で版を消す間だけそのトリガーを外す（表の持ち主で足りる。superuser は要らない）
-      const purchases = tx`select id from purchase_documents where partner_id in (select id from partners where name like 'E2E%')`;
+      // 収穫は仕入先が自社なので、E2E の品目の明細を持つ伝票も消す
+      const purchases = tx`select id from purchase_documents where partner_id in (select id from partners where name like 'E2E%')
+        or id in (select document_id from purchase_lines where spec_id in (select id from specs where item_id in (${items})))`;
       await tx`alter table purchase_document_versions disable trigger guard_append_only`;
       await tx`delete from purchase_document_versions where document_id in (${purchases})`;
       await tx`alter table purchase_document_versions enable trigger guard_append_only`;

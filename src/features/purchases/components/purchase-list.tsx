@@ -64,14 +64,14 @@ const SettledBadge = ({ settled }: { settled: boolean }) =>
     </Badge>
   );
 
-const TwoLines = ({ title, caption }: { title: string; caption: string }) => (
+export const TwoLines = ({ title, caption }: { title: string; caption: string }) => (
   <div>
     <div>{title}</div>
     {caption && <div className="text-xs text-muted-foreground">{caption}</div>}
   </div>
 );
 
-function EditLink({ href, documentNumber }: { href: string; documentNumber: string }) {
+export function EditLink({ href, documentNumber }: { href: string; documentNumber: string }) {
   return (
     <Button variant="ghost" size="icon-sm" aria-label={`${documentNumber} の詳細`} render={<Link href={href} />}>
       <PencilIcon />

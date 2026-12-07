@@ -12,3 +12,5 @@ export { saveHarvest } from "./server/save-harvest";
 export { deleteHarvest, deletePurchase } from "./server/delete-purchase";
 export { PurchaseList } from "./components/purchase-list";
 export { PurchaseForm } from "./components/purchase-form";
+export { HarvestList } from "./components/harvest-list";
+export { HarvestForm } from "./components/harvest-form";
