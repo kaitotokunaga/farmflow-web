@@ -33,7 +33,7 @@ import {
   VOIDED_MESSAGE,
   type SavePurchaseInput,
 } from "../rules/purchase-input";
-import { formatPurchaseNumber, needsRenumber, periodOf } from "../rules/purchase-number";
+import { formatDocumentNumber, needsRenumber, periodOf } from "../rules/purchase-number";
 import { PurchaseSnapshot } from "../rules/version-snapshot";
 
 export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要ります";
@@ -260,7 +260,7 @@ export async function savePurchase(
     if (documentNumber === undefined || needsRenumber(documentNumber, input.purchaseDate)) {
       if (existing && !input.renumberConfirmed) throw new BusinessError("rule_violation", RENUMBER_REQUIRED_MESSAGE);
       const sequence = await allocateSequence(tx, "purchase", periodOf(input.purchaseDate));
-      documentNumber = formatPurchaseNumber(input.purchaseDate, sequence);
+      documentNumber = formatDocumentNumber("P", input.purchaseDate, sequence);
     }
 
     const header = {

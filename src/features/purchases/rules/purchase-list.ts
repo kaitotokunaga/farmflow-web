@@ -44,27 +44,40 @@ export function defaultListFilter(today: DateOnly): PurchaseListFilter {
 
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 // 項目ごとに不正なら undefined（= 既定）
-const pick = <T>(schema: z.ZodType<T>, v: string | string[] | undefined): T | undefined => {
+export const pick = <T>(schema: z.ZodType<T>, v: string | string[] | undefined): T | undefined => {
   const r = schema.safeParse(first(v));
   return r.success ? r.data : undefined;
 };
 const dateSchema = z.string().refine(isDate);
 
-export function parseListFilter(
-  query: Record<string, string | string[] | undefined>,
-  today: DateOnly,
-): PurchaseListFilter {
-  const def = defaultListFilter(today);
+type Query = Record<string, string | string[] | undefined>;
+
+/** 期間（from・to）。片方だけ有効なら、無い側を既定でなくその月に寄せる */
+export function parsePeriod(query: Query, today: DateOnly): { from: DateOnly; to: DateOnly } {
+  const def = periodPreset(today, 0);
   const qFrom = pick(dateSchema, query.from);
   const qTo = pick(dateSchema, query.to);
   let from = qFrom ?? def.from;
   let to = qTo ?? def.to;
-  // 片方だけ有効なら、無い側を既定でなくその月に寄せる
   if (from > to) {
     if (qFrom && !qTo) to = monthEnd(qFrom);
     else if (qTo && !qFrom) from = monthStart(qTo);
     else [from, to] = [to, from];
   }
+  return { from, to };
+}
+
+export const parseKeyword = (query: Query): string => (first(query.q) ?? "").trim().slice(0, Q_MAX).trim();
+
+export const parsePage = (query: Query): number =>
+  pick(
+    z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(Number.MAX_SAFE_INTEGER)),
+    query.page,
+  ) ?? 1;
+
+export function parseListFilter(query: Query, today: DateOnly): PurchaseListFilter {
+  const def = defaultListFilter(today);
+  const { from, to } = parsePeriod(query, today);
   return {
     view: pick(z.enum(["lines", "documents"]), query.view) ?? def.view,
     from,
@@ -73,12 +86,8 @@ export function parseListFilter(
     weight: pick(z.enum(["confirmed", "not_applicable", "unconfirmed"]), query.weight) ?? null,
     settled: pick(z.enum(["unsettled", "settled"]), query.settled) ?? null,
     unpriced: first(query.unpriced) === "1",
-    q: (first(query.q) ?? "").trim().slice(0, Q_MAX).trim(),
-    page:
-      pick(
-        z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(Number.MAX_SAFE_INTEGER)),
-        query.page,
-      ) ?? 1,
+    q: parseKeyword(query),
+    page: parsePage(query),
   };
 }
 
