@@ -1,9 +1,8 @@
-// 責務: 仕入の読み出し（入口の区分・最小の一覧・詳細の画面の値）。設計 §4.1–§4.3
+// 責務: 仕入の読み出し（入口の区分・詳細の画面の値）。設計 §4.1–§4.3
 import "server-only";
 
-import { and, asc, desc, eq, exists, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
-import { addMonths } from "@/core/date-only";
 import { Decimal } from "@/core/decimal";
 import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
 import type { RoundingMethod } from "@/core/money-rounding";
@@ -26,20 +25,6 @@ import {
   taxCategories,
   units,
 } from "@/platform/db/schema";
-
-import { documentTotals, totalLines, weightStatus, type WeightStatus } from "../rules/purchase-amounts";
-
-const PAGE_SIZE = 50;
-
-export type PurchaseListRow = {
-  id: string;
-  documentNumber: string;
-  purchaseDate: string;
-  partnerName: string | null;
-  totalLines: string[];
-  weightStatus: WeightStatus;
-  settled: boolean;
-};
 
 type CategoryRow = typeof itemCategories.$inferSelect;
 export type PurchaseFormCategory = Pick<
@@ -99,84 +84,6 @@ export async function listPurchaseCategories(db: Db = getDb()): Promise<{ id: st
     .from(itemCategories)
     .where(and(eq(itemCategories.isSuspended, false), eq(itemCategories.allowsSettlementAdjustment, false)))
     .orderBy(asc(itemCategories.sortOrder), asc(itemCategories.name));
-}
-
-/** month は YYYY-MM、page は 1 から。取り消したもの・収穫を除き、明細のどれかがその区分の仕入 */
-export async function listPurchases(
-  categoryId: string,
-  month: string,
-  page: number,
-  db: Db = getDb(),
-): Promise<{ rows: PurchaseListRow[]; hasNext: boolean }> {
-  const from = `${month}-01`;
-  const hasCategoryLine = db
-    .select({ one: sql`1` })
-    .from(purchaseLines)
-    .innerJoin(specs, eq(specs.id, purchaseLines.specId))
-    .innerJoin(items, eq(items.id, specs.itemId))
-    .where(and(eq(purchaseLines.documentId, purchaseDocuments.id), eq(items.categoryId, categoryId)));
-  const docs = await db
-    .select({
-      id: purchaseDocuments.id,
-      documentNumber: purchaseDocuments.documentNumber,
-      purchaseDate: purchaseDocuments.purchaseDate,
-      partnerName: partners.name,
-      settlementUnitId: purchaseDocuments.settlementUnitId,
-    })
-    .from(purchaseDocuments)
-    .leftJoin(partners, eq(partners.id, purchaseDocuments.partnerId))
-    .where(
-      and(
-        eq(purchaseDocuments.kind, "purchase"),
-        isNull(purchaseDocuments.voidedAt),
-        gte(purchaseDocuments.purchaseDate, from),
-        lt(purchaseDocuments.purchaseDate, addMonths(from, 1)),
-        exists(hasCategoryLine),
-      ),
-    )
-    .orderBy(desc(purchaseDocuments.purchaseDate), desc(purchaseDocuments.documentNumber))
-    .limit(PAGE_SIZE + 1)
-    .offset((page - 1) * PAGE_SIZE);
-  const shown = docs.slice(0, PAGE_SIZE);
-  const lines =
-    shown.length === 0
-      ? []
-      : await db
-          .select({
-            documentId: purchaseLines.documentId,
-            quantity: purchaseLines.quantity,
-            lineAmount: purchaseLines.lineAmount,
-            unitPriceTaxMode: purchaseLines.unitPriceTaxMode,
-            pricingMode: itemCategories.pricingMode,
-          })
-          .from(purchaseLines)
-          .innerJoin(specs, eq(specs.id, purchaseLines.specId))
-          .innerJoin(items, eq(items.id, specs.itemId))
-          .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
-          .where(
-            inArray(
-              purchaseLines.documentId,
-              shown.map((d) => d.id),
-            ),
-          );
-  const rows = shown.map((d) => {
-    const ls = lines.filter((l) => l.documentId === d.id);
-    return {
-      id: d.id,
-      documentNumber: d.documentNumber,
-      purchaseDate: d.purchaseDate,
-      partnerName: d.partnerName,
-      totalLines: totalLines(documentTotals(ls)),
-      weightStatus: weightStatus(
-        ls.map((l) => ({
-          pricingMode: l.pricingMode,
-          quantity: l.quantity === null ? null : Decimal.parse(l.quantity),
-        })),
-      ),
-      settled: d.settlementUnitId !== null,
-    };
-  });
-  return { rows, hasNext: docs.length > PAGE_SIZE };
 }
 
 async function readDocument(db: Db, id: string): Promise<PurchaseFormDocument | null> {

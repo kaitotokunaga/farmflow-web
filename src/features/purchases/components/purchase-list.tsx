@@ -1,6 +1,6 @@
-// 責務: 仕入の一覧（区分ごと・月ごと）。前後の月・新規・行から詳細・ページ送り。表示だけで、読み出しは app のページが行う
+// 責務: 仕入の一覧（区分ごと・取引ごと）。新規・行から詳細・ページ送り。表示だけで、読み出しは app のページが行う
 import Link from "next/link";
-import { ChevronLeftIcon, ChevronRightIcon, PencilIcon, PlusIcon } from "lucide-react";
+import { PencilIcon, PlusIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -19,17 +19,11 @@ type Row = {
 
 export function PurchaseList({
   categoryId,
-  month,
-  prevMonth,
-  nextMonth,
   page,
   hasNext,
   rows,
 }: {
   categoryId: string;
-  month: string;
-  prevMonth: string;
-  nextMonth: string;
   page: number;
   hasNext: boolean;
   rows: Row[];
@@ -39,15 +33,6 @@ export function PurchaseList({
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="ml-auto flex items-center gap-2">
-          <Button variant="outline" size="sm" render={<Link href={`${base}?month=${prevMonth}`} />}>
-            <ChevronLeftIcon />
-            前の月
-          </Button>
-          <span className="min-w-20 text-center tabular-nums">{month.replace("-", "年")}月</span>
-          <Button variant="outline" size="sm" render={<Link href={`${base}?month=${nextMonth}`} />}>
-            次の月
-            <ChevronRightIcon />
-          </Button>
           <Button size="sm" render={<Link href={`${base}/new`} />}>
             <PlusIcon />
             新規
@@ -70,7 +55,7 @@ export function PurchaseList({
           {rows.length === 0 && (
             <TableRow>
               <TableCell colSpan={7} className="text-center text-muted-foreground">
-                この月の仕入はありません
+                条件に合う仕入はありません
               </TableCell>
             </TableRow>
           )}
@@ -103,13 +88,13 @@ export function PurchaseList({
       {(page > 1 || hasNext) && (
         <div className="flex items-center justify-center gap-2">
           {page > 1 && (
-            <Button variant="outline" size="sm" render={<Link href={`${base}?month=${month}&page=${page - 1}`} />}>
+            <Button variant="outline" size="sm" render={<Link href={`${base}?page=${page - 1}`} />}>
               前のページ
             </Button>
           )}
           <span className="tabular-nums">{page}</span>
           {hasNext && (
-            <Button variant="outline" size="sm" render={<Link href={`${base}?month=${month}&page=${page + 1}`} />}>
+            <Button variant="outline" size="sm" render={<Link href={`${base}?page=${page + 1}`} />}>
               次のページ
             </Button>
           )}

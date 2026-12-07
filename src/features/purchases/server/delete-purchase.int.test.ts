@@ -7,9 +7,10 @@ import { CONFLICT_MESSAGE } from "@/platform/errors";
 import { lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
+import { defaultListFilter } from "../rules/purchase-list";
 import { PurchaseSnapshot } from "../rules/version-snapshot";
 import { deletePurchase } from "./delete-purchase";
-import { listPurchases } from "./purchase-forms";
+import { listPurchaseDocuments } from "./purchase-list";
 import { savePurchase } from "./save-purchase";
 
 describe("deletePurchase", () => {
@@ -22,7 +23,9 @@ describe("deletePurchase", () => {
         purchaseForm({ ...c, partnerId, lines: [lineForm({ specId: c.specId, quantity: "7" })] }),
         db,
       );
-      expect((await listPurchases(c.categoryId, "2090-01", 1, db)).rows.map((r) => r.id)).toEqual([id]);
+      expect(
+        (await listPurchaseDocuments(c.categoryId, defaultListFilter("2090-01-15"), db)).rows.map((r) => r.id),
+      ).toEqual([id]);
 
       await expect(deletePurchase(USER, { id, version: 2 }, db)).rejects.toThrow(CONFLICT_MESSAGE);
       await deletePurchase(USER, { id, version: 1 }, db);
@@ -38,7 +41,7 @@ describe("deletePurchase", () => {
       expect(vs.map((v) => v.change)).toEqual(["created", "voided"]);
       expect(PurchaseSnapshot.parse(vs[1].snapshot).voidedAt).not.toBeNull();
       expect(await db.select().from(inventoryBalances).where(eq(inventoryBalances.specId, c.specId))).toEqual([]);
-      expect((await listPurchases(c.categoryId, "2090-01", 1, db)).rows).toEqual([]);
+      expect((await listPurchaseDocuments(c.categoryId, defaultListFilter("2090-01-15"), db)).rows).toEqual([]);
 
       await expect(deletePurchase(USER, { id, version: 2 }, db)).rejects.toThrow("この仕入は削除されています。");
     }));
