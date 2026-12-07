@@ -85,6 +85,38 @@
 - 案: 請求・支払と仕入・販売の機能の計画で、snapshot の zod と印刷を作るときに、照合に新の印刷を足す（切替より前に）
 - 決めるのに要ること: なし（計画の順番だけ）
 
+### F-026 テストのファイルにも責務コメント（G1）を書くか
+- 状態: 未検討
+- 起票: 2026-12-07
+- 今: G1 はソースの冒頭の責務コメント。テストには付けたものと付けないものが混ざる（`purchase-list.test.ts`・`company-input.test.ts` などに無い）
+- ずれ: 規約に決まりが無く、レビューのたびに指摘が出る（出現 2 回）
+- 案: A テストは対象と同じ名前なので要らないと G1 に書く（手間なし） / B テストにも 1 行書く（既存のテストに足す手間）
+- 決めるのに要ること: 依頼者の好み
+
+### F-027 画面の部品が server の行の型を使えない
+- 状態: 未検討
+- 起票: 2026-12-07
+- 今: 機能の `components` は `server`（server-only）を import できず、一覧の行の型を手で写している（`components/purchase-list.tsx` の `DocumentRow`・`LineRow`）
+- ずれ: 型が二重になり、server を変えても画面の型が追いつかない（出現 2 回）
+- 案: A 行の型を `rules` に置き、server と画面の両方が使う（型だけ。手間小） / B `import type` に限って components → server を lint で許す（手間小。境界が緩む）
+- 決めるのに要ること: 境界の決まり（ADR 008）をどこまで緩めるか
+
+### F-028 ID の検査の書き方が 2 通り
+- 状態: 未検討
+- 起票: 2026-12-07
+- 今: masters は `MasterId`、purchases は rules の中で `z.guid()`。purchases の rules は client からも使うので masters を読めない
+- ずれ: 同じ検査が 2 通りに書かれる（出現 2 回）
+- 案: A `MasterId` を `core` へ移して両方が使う（手間小） / B 今のまま
+- 決めるのに要ること: なし（A なら機械的に直せる）
+
+### F-029 一覧の日付の表示形式
+- 状態: 未検討
+- 起票: 2026-12-07
+- 今: Web の一覧は `2026-12-07`（ISO）。WinUI は `yyyy/MM/dd`
+- ずれ: 画面に出る情報は WinUI と同じにする決まり（AGENTS.md）。アプリ全体の話
+- 案: A `core` に日付の表示の関数を作り、一覧・詳細をそろえる / B ISO のまま（設計で決めた違いとして ADR に残す）
+- 決めるのに要ること: 依頼者がどちらの見た目を望むか
+
 ## 出現の記録
 
 レビュー・hook の差し戻し・人の手直しで「規約に無いが揃っていない」指摘が出たら 1 行足す。同じ指摘が既にあれば回数を増やす。**2 回目になったら昇格させる**（機械の検査・hook・規約。決めが要るなら「未決定の指摘」へ）。
@@ -98,15 +130,18 @@
 | マスタの詳細フォームの誤りの持ち方（`{message, name}` と `{message, fields}`）と `Field` を使うかが画面ごとに揺れている | 2 | 2026-12-06 | マスタ 5 の harness-reviewer・区切りの見直し | toFormErrors・FormMessage と規約 F13（F-025・ADR 012） |
 | 表の形の画面（単価表）の誤りの持ち方が `FormErrors` でなく、文字列とセルごとの Record（F13 はフォームだけが対象） | 1 | 2026-12-06 | 単価の改定の harness-reviewer | |
 | 版つきの削除で、`bumpVersion` を使う所と一覧から版を手で比べる所がある（`price-revisions.ts`） | 1 | 2026-12-06 | 単価の改定の harness-reviewer | |
-| テストの冒頭の責務コメント（G1）がテストにも要るか規約に無い（company-input・invoice-registration・partner-input の test に無い） | 1 | 2026-12-06 | 単価の改定の harness-reviewer | |
+| テストの冒頭の責務コメント（G1）がテストにも要るか規約に無い（company-input・invoice-registration・partner-input の test に無い。purchase-list.test にも無い） | 2 | 2026-12-07 | 単価の改定・仕入一覧の harness-reviewer | F-026 |
 | `src/migration` が機能の定数を import できず、値を SQL に写している（当初の日付・メモ。照合は memo = '当初' で探す） | 1 | 2026-12-06 | 単価の改定の harness-reviewer | |
 | 選択の欄の作りが揃っていない（素の `<select>` と `SELECT_CLASS` の写しが 5 ファイル、高さが Input と 1px 違い、フォーカスと誤りの色が無い） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | `NativeSelect` と規約 A5（UI は依頼者が任せた） |
 | 色の直書き（`bg-blue-50 dark:bg-blue-950` など） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | トークン `amount`・`notice` と規約 A5 |
-| ID の検査が 2 通り（masters は `MasterId`、purchases は rules の中の `z.guid()`。purchases の rules は client から使うので masters を読めない） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
+| ID の検査が 2 通り（masters は `MasterId`、purchases は rules の中の `z.guid()`。purchases の rules は client から使うので masters を読めない。仕入一覧の `parseListFilter` も `z.guid()`） | 2 | 2026-12-07 | 仕入の入力・仕入一覧の harness-reviewer | F-028 |
 | core の日付の型が混ざる（`core/unit-price.ts` は `string`、`core/money-rounding.ts` は `DateOnly`） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
-| 日付の計算が app に出ている（仕入の一覧の月送り `shift`。A2 は app の整形だけ） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
+| 日付の計算が app に出ている（仕入の一覧の月送り `shift`。A2 は app の整形だけ） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | 解消（仕入一覧で `periodPreset` を rules に） |
 | E2E のスクリーンショットの置き場が揃っていない（purchases.spec は環境変数、他は `test-results/` 直書き） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
 | 画面の中で規則の判断をしている（仕入先を変えたときの税率の入れ直し `resetTaxes` が purchase-form.tsx にあり単体テストが無い） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
+| 画面の部品が server の戻り値の型を import できず、行の型を手で二重に書いている（仕入一覧の `DocumentRow`・`LineRow` と server の `PurchaseDocumentRow`・`PurchaseLineRow`。伝票 1 の一覧の `Row` も同じ） | 2 | 2026-12-07 | 仕入の入力・仕入一覧の harness-reviewer | F-027 |
+| 金額の集計を server の SQL で書いている（仕入一覧の合計の `sum`）。設計 §6 は許すが、F7「server で金額の計算を書かない」の例外が規約に無い | 1 | 2026-12-07 | 仕入一覧の harness-reviewer | |
+| 規則が表示の文字列を返す（`summaryText`・`lineCaption`。既存の `totalLines` と同じ流儀）。C5 の例外の範囲が規約に無い | 1 | 2026-12-07 | 仕入一覧の harness-reviewer | |
 
 ## クローズ済み
 
