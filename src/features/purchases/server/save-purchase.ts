@@ -41,7 +41,7 @@ export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要�
 const orNull = (s: string) => (s.trim() === "" ? null : s);
 
 /** 明細金額。円の整数（int32）を越えるときは入力の誤りにする */
-function yenLineAmount(...args: Parameters<typeof lineAmount>): number | null {
+export function yenLineAmount(...args: Parameters<typeof lineAmount>): number | null {
   try {
     return lineAmount(...args);
   } catch (e) {
@@ -50,8 +50,13 @@ function yenLineAmount(...args: Parameters<typeof lineAmount>): number | null {
   }
 }
 
-/** 版を上げて（行をロックして）から、直してよい仕入か見る。収穫は対象外、取り消し済み・支払に入っているものは拒む */
-export async function lockEditablePurchase(tx: Db, id: string, expectedVersion: number) {
+/** 版を上げて（行をロックして）から、直してよい伝票か見る。別の種別（仕入と収穫）は見つからない扱い、取り消し済み・支払に入っているものは拒む */
+export async function lockEditablePurchase(
+  tx: Db,
+  id: string,
+  expectedVersion: number,
+  kind: "purchase" | "harvest" = "purchase",
+) {
   const version = await bumpVersion(tx, purchaseDocuments, id, expectedVersion);
   const [doc] = await tx
     .select({
@@ -65,7 +70,7 @@ export async function lockEditablePurchase(tx: Db, id: string, expectedVersion: 
     .from(purchaseDocuments)
     .leftJoin(settlementUnits, eq(settlementUnits.id, purchaseDocuments.settlementUnitId))
     .where(eq(purchaseDocuments.id, id));
-  if (doc.kind !== "purchase") throw notFound();
+  if (doc.kind !== kind) throw notFound();
   if (doc.voidedAt !== null) throw new BusinessError("rule_violation", VOIDED_MESSAGE);
   if (doc.unitNumber !== null) throw new BusinessError("rule_violation", settledMessage(doc.unitNumber));
   return { ...doc, version };
@@ -99,6 +104,135 @@ export async function readPurchaseSnapshot(tx: Db, id: string): Promise<Purchase
   });
 }
 
+/** 保存前の明細（区分つき）と、残す明細 id（重複は拒む）、保存済みの規格・付帯の種類（利用停止でも選べたままにする） */
+export async function readStoredLines(tx: Db, documentId: string | null, inputLines: readonly { id: string | null }[]) {
+  const oldLines =
+    documentId === null
+      ? []
+      : await tx
+          .select({
+            id: purchaseLines.id,
+            categoryId: items.categoryId,
+            specId: purchaseLines.specId,
+            taxCategoryId: purchaseLines.taxCategoryId,
+          })
+          .from(purchaseLines)
+          .innerJoin(specs, eq(specs.id, purchaseLines.specId))
+          .innerJoin(items, eq(items.id, specs.itemId))
+          .where(eq(purchaseLines.documentId, documentId));
+  const keptIds = inputLines.flatMap((l) => (l.id === null ? [] : [l.id]));
+  if (new Set(keptIds).size !== keptIds.length) throw notFound();
+  const storedTypeIds = new Set(
+    oldLines.length === 0
+      ? []
+      : (
+          await tx
+            .select({ id: purchaseLineAuxiliaries.auxiliaryQuantityTypeId })
+            .from(purchaseLineAuxiliaries)
+            .where(
+              inArray(
+                purchaseLineAuxiliaries.lineId,
+                oldLines.map((l) => l.id),
+              ),
+            )
+        ).map((r) => r.id),
+  );
+  return { oldLines, keptIds, storedSpecIds: new Set(oldLines.map((l) => l.specId)), storedTypeIds };
+}
+
+type AuxiliaryType = { id: string; categoryId: string; name: string; unitName: string; isSuspended: boolean };
+
+export async function readAuxiliaryTypes(
+  tx: Db,
+  inputLines: readonly { auxiliaries: readonly { typeId: string }[] }[],
+): Promise<Map<string, AuxiliaryType>> {
+  const typeIds = [...new Set(inputLines.flatMap((l) => l.auxiliaries.map((a) => a.typeId)))];
+  const rows =
+    typeIds.length === 0
+      ? []
+      : await tx
+          .select({
+            id: auxiliaryQuantityTypes.id,
+            categoryId: auxiliaryQuantityTypes.itemCategoryId,
+            name: auxiliaryQuantityTypes.name,
+            unitName: units.name,
+            isSuspended: auxiliaryQuantityTypes.isSuspended,
+          })
+          .from(auxiliaryQuantityTypes)
+          .innerJoin(units, eq(units.id, auxiliaryQuantityTypes.unitId))
+          .where(inArray(auxiliaryQuantityTypes.id, typeIds));
+  return new Map(rows.map((t) => [t.id, t]));
+}
+
+/** 付帯は区分が付帯を使うときだけ（後からオフにしたら保存済みの種類だけ）、種類は 1 明細に 1 つ、その区分の種類だけ */
+export function checkAuxiliaries<Q>(
+  auxiliaries: readonly { typeId: string; quantity: Q }[],
+  category: { categoryId: string; allowsAuxiliaryQuantity: boolean },
+  auxType: Map<string, AuxiliaryType>,
+  storedTypeIds: Set<string>,
+): { type: AuxiliaryType; quantity: Q }[] {
+  if (auxiliaries.some((a) => !category.allowsAuxiliaryQuantity && !storedTypeIds.has(a.typeId))) throw notFound();
+  if (new Set(auxiliaries.map((a) => a.typeId)).size !== auxiliaries.length) throw notFound();
+  return auxiliaries.map((a) => {
+    const type = auxType.get(a.typeId);
+    if (!type || type.categoryId !== category.categoryId) throw notFound();
+    if (type.isSuspended && !storedTypeIds.has(type.id)) throw notFound();
+    return { type, quantity: a.quantity };
+  });
+}
+
+type LineValues = Omit<typeof purchaseLines.$inferInsert, "documentId" | "lineNo">;
+
+/** 明細を入力の並びで書き直す（残さない明細は消し、line_no は 1 から）。付帯は明細ごとに入れ直す */
+export async function replaceLines(
+  tx: Db,
+  documentId: string,
+  keptIds: string[],
+  lines: {
+    id: string | null;
+    values: LineValues;
+    auxiliaries: { type: AuxiliaryType; quantity: { toString(): string } }[];
+  }[],
+) {
+  await tx
+    .delete(purchaseLines)
+    .where(
+      and(
+        eq(purchaseLines.documentId, documentId),
+        keptIds.length === 0 ? undefined : notInArray(purchaseLines.id, keptIds),
+      ),
+    );
+  // 並べ替えで (document_id, line_no) の一意が途中でぶつからないよう、残す行の番号をいったん負にする
+  await tx
+    .update(purchaseLines)
+    .set({ lineNo: sql`-${purchaseLines.lineNo}` })
+    .where(eq(purchaseLines.documentId, documentId));
+
+  for (const [i, line] of lines.entries()) {
+    const values = { ...line.values, documentId, lineNo: i + 1 };
+    let lineId = line.id;
+    if (lineId === null) {
+      const [row] = await tx.insert(purchaseLines).values(values).returning({ id: purchaseLines.id });
+      lineId = row.id;
+    } else {
+      await tx.update(purchaseLines).set(values).where(eq(purchaseLines.id, lineId));
+      await tx.delete(purchaseLineAuxiliaries).where(eq(purchaseLineAuxiliaries.lineId, lineId));
+    }
+    if (line.auxiliaries.length > 0) {
+      // 名前と単位は保存の時点のものを写す（Q-061）
+      await tx.insert(purchaseLineAuxiliaries).values(
+        line.auxiliaries.map((a) => ({
+          lineId,
+          auxiliaryQuantityTypeId: a.type.id,
+          name: a.type.name,
+          unitName: a.type.unitName,
+          quantity: a.quantity.toString(),
+        })),
+      );
+    }
+  }
+}
+
 export async function savePurchase(
   userId: string,
   input: SavePurchaseInput,
@@ -109,41 +243,9 @@ export async function savePurchase(
     const existing = input.id === null ? null : await lockEditablePurchase(tx, input.id, input.version ?? 0);
 
     // 既存の明細は自分の区分のまま、新しい明細は一覧の区分。他の仕入の明細 id は見つからない
-    const oldLines =
-      input.id === null
-        ? []
-        : await tx
-            .select({
-              id: purchaseLines.id,
-              categoryId: items.categoryId,
-              specId: purchaseLines.specId,
-              taxCategoryId: purchaseLines.taxCategoryId,
-            })
-            .from(purchaseLines)
-            .innerJoin(specs, eq(specs.id, purchaseLines.specId))
-            .innerJoin(items, eq(items.id, specs.itemId))
-            .where(eq(purchaseLines.documentId, input.id));
+    const { oldLines, keptIds, storedSpecIds, storedTypeIds } = await readStoredLines(tx, input.id, input.lines);
     const oldCategory = new Map(oldLines.map((l) => [l.id, l.categoryId]));
-    const keptIds = input.lines.flatMap((l) => (l.id === null ? [] : [l.id]));
-    if (new Set(keptIds).size !== keptIds.length) throw notFound();
-    // 利用停止のものも、保存済みの仕入にあれば選べたまま（画面の選択肢と同じ）
-    const storedSpecIds = new Set(oldLines.map((l) => l.specId));
     const storedTaxIds = new Set(oldLines.map((l) => l.taxCategoryId));
-    const storedTypeIds = new Set(
-      oldLines.length === 0
-        ? []
-        : (
-            await tx
-              .select({ id: purchaseLineAuxiliaries.auxiliaryQuantityTypeId })
-              .from(purchaseLineAuxiliaries)
-              .where(
-                inArray(
-                  purchaseLineAuxiliaries.lineId,
-                  oldLines.map((l) => l.id),
-                ),
-              )
-          ).map((r) => r.id),
-    );
 
     // 一覧の区分: 新規は入口に出る区分、既存はその区分の明細を持つこと（getPurchaseForm と同じ）
     if (existing) {
@@ -194,22 +296,7 @@ export async function savePurchase(
       .where(inArray(taxCategories.id, [...new Set(input.lines.map((l) => l.taxCategoryId))]));
     const taxSuspended = new Map(taxRows.map((t) => [t.id, t.isSuspended]));
 
-    const typeIds = [...new Set(input.lines.flatMap((l) => l.auxiliaries.map((a) => a.typeId)))];
-    const auxTypes =
-      typeIds.length === 0
-        ? []
-        : await tx
-            .select({
-              id: auxiliaryQuantityTypes.id,
-              categoryId: auxiliaryQuantityTypes.itemCategoryId,
-              name: auxiliaryQuantityTypes.name,
-              unitName: units.name,
-              isSuspended: auxiliaryQuantityTypes.isSuspended,
-            })
-            .from(auxiliaryQuantityTypes)
-            .innerJoin(units, eq(units.id, auxiliaryQuantityTypes.unitId))
-            .where(inArray(auxiliaryQuantityTypes.id, typeIds));
-    const auxType = new Map(auxTypes.map((t) => [t.id, t]));
+    const auxType = await readAuxiliaryTypes(tx, input.lines);
 
     const lines = input.lines.map((line) => {
       const category = specCategory.get(line.specId);
@@ -227,17 +314,7 @@ export async function savePurchase(
       if (error) throw new BusinessError("invalid_input", error);
       const { unitPrice } = line;
       if (unitPrice === null) throw new BusinessError("invalid_input", DECIMAL_MESSAGE);
-      // 付帯は区分が付帯を使うときだけ（後からオフにしたら保存済みの種類だけ）、種類は 1 明細に 1 つ
-      if (line.auxiliaries.some((a) => !category.allowsAuxiliaryQuantity && !storedTypeIds.has(a.typeId))) {
-        throw notFound();
-      }
-      if (new Set(line.auxiliaries.map((a) => a.typeId)).size !== line.auxiliaries.length) throw notFound();
-      const auxiliaries = line.auxiliaries.map((a) => {
-        const type = auxType.get(a.typeId);
-        if (!type || type.categoryId !== category.categoryId) throw notFound();
-        if (type.isSuspended && !storedTypeIds.has(type.id)) throw notFound();
-        return { type, quantity: a.quantity };
-      });
+      const auxiliaries = checkAuxiliaries(line.auxiliaries, category, auxType, storedTypeIds);
       return { line, unitPrice, quantities: normalizeQuantities(category, line), auxiliaries };
     });
 
@@ -280,58 +357,30 @@ export async function savePurchase(
       id = row.id;
     } else {
       await tx.update(purchaseDocuments).set(header).where(eq(purchaseDocuments.id, id));
-      await tx
-        .delete(purchaseLines)
-        .where(
-          and(
-            eq(purchaseLines.documentId, id),
-            keptIds.length === 0 ? undefined : notInArray(purchaseLines.id, keptIds),
-          ),
-        );
-      // 並べ替えで (document_id, line_no) の一意が途中でぶつからないよう、残す行の番号をいったん負にする
-      await tx
-        .update(purchaseLines)
-        .set({ lineNo: sql`-${purchaseLines.lineNo}` })
-        .where(eq(purchaseLines.documentId, id));
     }
 
-    for (const [i, { line, unitPrice, quantities: q, auxiliaries }] of lines.entries()) {
-      const values = {
-        documentId: id,
-        lineNo: i + 1,
-        specId: line.specId,
-        partnerId: input.partnerId,
-        grossQuantity: q.grossQuantity?.toString() ?? null,
-        inboundQuantity: q.inboundQuantity.toString(),
-        quantity: q.quantity?.toString() ?? null,
-        unitPrice: unitPrice.toString(),
-        unitPriceTaxMode: line.unitPriceTaxMode,
-        taxCategoryId: line.taxCategoryId,
-        lineAmount: yenLineAmount(q.quantity, unitPrice, roundingMethod),
-        memo: orNull(line.memo),
-        internalMemo: orNull(line.internalMemo),
-      };
-      let lineId = line.id;
-      if (lineId === null) {
-        const [row] = await tx.insert(purchaseLines).values(values).returning({ id: purchaseLines.id });
-        lineId = row.id;
-      } else {
-        await tx.update(purchaseLines).set(values).where(eq(purchaseLines.id, lineId));
-        await tx.delete(purchaseLineAuxiliaries).where(eq(purchaseLineAuxiliaries.lineId, lineId));
-      }
-      if (auxiliaries.length > 0) {
-        // 名前と単位は保存の時点のものを写す（Q-061）
-        await tx.insert(purchaseLineAuxiliaries).values(
-          auxiliaries.map((a) => ({
-            lineId,
-            auxiliaryQuantityTypeId: a.type.id,
-            name: a.type.name,
-            unitName: a.type.unitName,
-            quantity: a.quantity.toString(),
-          })),
-        );
-      }
-    }
+    await replaceLines(
+      tx,
+      id,
+      keptIds,
+      lines.map(({ line, unitPrice, quantities: q, auxiliaries }) => ({
+        id: line.id,
+        auxiliaries,
+        values: {
+          specId: line.specId,
+          partnerId: input.partnerId,
+          grossQuantity: q.grossQuantity?.toString() ?? null,
+          inboundQuantity: q.inboundQuantity.toString(),
+          quantity: q.quantity?.toString() ?? null,
+          unitPrice: unitPrice.toString(),
+          unitPriceTaxMode: line.unitPriceTaxMode,
+          taxCategoryId: line.taxCategoryId,
+          lineAmount: yenLineAmount(q.quantity, unitPrice, roundingMethod),
+          memo: orNull(line.memo),
+          internalMemo: orNull(line.internalMemo),
+        },
+      })),
+    );
 
     await appendVersion(
       tx,

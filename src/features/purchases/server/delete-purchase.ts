@@ -1,4 +1,4 @@
-// 責務: 仕入の削除（中身は取消: voided_at を入れて版を足す。設計 §4.5）
+// 責務: 仕入・収穫の削除（中身は取消: voided_at を入れて版を足す。設計 §4.5）。種別が違う ID は見つからない扱い
 import "server-only";
 
 import { eq, sql } from "drizzle-orm";
@@ -11,9 +11,9 @@ import { appendVersion } from "@/platform/tx/version";
 import type { DeletePurchaseInput } from "../rules/purchase-input";
 import { lockEditablePurchase, readPurchaseSnapshot } from "./save-purchase";
 
-export async function deletePurchase(userId: string, input: DeletePurchaseInput, db: Db = getDb()): Promise<void> {
+async function voidDocument(kind: "purchase" | "harvest", userId: string, input: DeletePurchaseInput, db: Db) {
   await runInTransaction(db, userId, async (tx) => {
-    const { version } = await lockEditablePurchase(tx, input.id, input.version);
+    const { version } = await lockEditablePurchase(tx, input.id, input.version, kind);
     await tx
       .update(purchaseDocuments)
       .set({ voidedAt: sql`now()` })
@@ -21,3 +21,9 @@ export async function deletePurchase(userId: string, input: DeletePurchaseInput,
     await appendVersion(tx, "purchase", input.id, version, "voided", await readPurchaseSnapshot(tx, input.id));
   });
 }
+
+export const deletePurchase = (userId: string, input: DeletePurchaseInput, db: Db = getDb()): Promise<void> =>
+  voidDocument("purchase", userId, input, db);
+
+export const deleteHarvest = (userId: string, input: DeletePurchaseInput, db: Db = getDb()): Promise<void> =>
+  voidDocument("harvest", userId, input, db);

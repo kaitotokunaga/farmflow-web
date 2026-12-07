@@ -49,7 +49,7 @@ import {
   type PurchaseListFilter,
 } from "../rules/purchase-list";
 
-const PAGE_SIZE = 50;
+export const PAGE_SIZE = 50;
 
 export type PurchaseDocumentRow = {
   id: string;
@@ -83,7 +83,7 @@ const isWeight = eq(itemCategories.pricingMode, "weight_settlement");
 const unpriced = eq(purchaseLines.unitPrice, "0");
 
 /** 外側の purchase_documents の取引に、条件に合う明細があるか */
-function lineExists(db: Db, ...conds: SQL[]) {
+export function lineExists(db: Db, ...conds: SQL[]) {
   return exists(
     db
       .select({ one: sql`1` })
@@ -95,7 +95,7 @@ function lineExists(db: Db, ...conds: SQL[]) {
   );
 }
 
-const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+export const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /** 取引の範囲と、取引ごと・明細ごとで共通の条件（purchase_documents と partners を参照する） */
 function documentScope(db: Db, categoryId: string, f: PurchaseListFilter): SQL[] {
@@ -146,7 +146,7 @@ function lineFilters(f: PurchaseListFilter): SQL[] {
 }
 
 /** 金額は確定の明細だけを税区分で足す。件数の数え方は呼ぶ側 */
-const amountSums = {
+export const amountSums = {
   taxExcluded: sql<string>`coalesce(sum(${purchaseLines.lineAmount}) filter (where ${purchaseLines.unitPriceTaxMode} = 'exclusive'), 0)`,
   taxIncluded: sql<string>`coalesce(sum(${purchaseLines.lineAmount}) filter (where ${purchaseLines.unitPriceTaxMode} = 'inclusive'), 0)`,
 };
@@ -158,7 +158,7 @@ const toSummary = (r: { count: string; unconfirmedCount: string; taxExcluded: st
   taxIncluded: Number(r.taxIncluded),
 });
 
-const lineFields = {
+export const lineFields = {
   id: purchaseLines.id,
   documentId: purchaseLines.documentId,
   pricingMode: itemCategories.pricingMode,
@@ -187,7 +187,7 @@ type LineData = {
 
 const decOrNull = (s: string | null) => (s === null ? null : Decimal.parse(s));
 
-async function readAuxiliaries(db: Db, lineIds: string[]) {
+export async function readAuxiliaries(db: Db, lineIds: string[]) {
   return lineIds.length === 0
     ? []
     : db
@@ -202,9 +202,13 @@ async function readAuxiliaries(db: Db, lineIds: string[]) {
         .orderBy(asc(purchaseLineAuxiliaries.lineId), asc(purchaseLineAuxiliaries.name));
 }
 
-function describeLine(l: LineData, auxiliaries: Awaited<ReturnType<typeof readAuxiliaries>>) {
+/** 品目：規格（規格を使わない区分・裏の規格は品目だけ） */
+export const specTitle = (l: { usesSpecs: boolean; isBase: boolean; itemName: string; specName: string }) =>
+  itemSpecLabel(l.itemName, l.usesSpecs && !l.isBase && l.specName !== BASE_SPEC_NAME ? l.specName : null);
+
+export function describeLine(l: LineData, auxiliaries: Awaited<ReturnType<typeof readAuxiliaries>>) {
   return {
-    title: itemSpecLabel(l.itemName, l.usesSpecs && !l.isBase && l.specName !== BASE_SPEC_NAME ? l.specName : null),
+    title: specTitle(l),
     caption: lineCaption({
       pricingMode: l.pricingMode,
       unitName: l.unitName,
@@ -217,7 +221,7 @@ function describeLine(l: LineData, auxiliaries: Awaited<ReturnType<typeof readAu
   };
 }
 
-const offset = (page: number) => (page - 1) * PAGE_SIZE;
+export const offset = (page: number) => (page - 1) * PAGE_SIZE;
 
 export async function listPurchaseDocuments(
   categoryId: string,

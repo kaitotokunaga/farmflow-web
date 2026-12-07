@@ -26,3 +26,6 @@ export const SaveHarvestInput = z.object({
   lines: z.array(HarvestLineInput).min(1, LINES_REQUIRED),
 });
 export type SaveHarvestInput = z.infer<typeof SaveHarvestInput>;
+
+/** 自社の取引先（収穫の仕入先）が無い。組織情報を保存すると作られる */
+export const COMPANY_PARTNER_MISSING = "自社の取引先がありません。組織情報を保存してください。";

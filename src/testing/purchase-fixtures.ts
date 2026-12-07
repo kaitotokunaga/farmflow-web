@@ -1,5 +1,5 @@
 // 責務: 仕入の結合テストの種（区分・品目・規格・仕入先・付帯の種類）と、保存の入力の組み立て
-import { SavePurchaseInput } from "@/features/purchases";
+import { SaveHarvestInput, SavePurchaseInput } from "@/features/purchases";
 import type { Db } from "@/platform/db/client";
 import { auxiliaryQuantityTypes, itemCategories, items, partners, specs, units } from "@/platform/db/schema";
 
@@ -109,3 +109,35 @@ export const purchaseForm = (o: {
     renumberConfirmed: false,
     ...o,
   });
+
+/** 収穫の対象の区分（収穫 ON） */
+export const seedHarvestCategory = (db: Db, o: Partial<typeof itemCategories.$inferInsert> = {}) =>
+  seedCategory(db, { allowsOwnHarvest: true, ...o });
+
+export const harvestLine = (o: {
+  id?: string | null;
+  specId: string;
+  quantity?: string;
+  unitPrice?: string;
+  unitPriceTaxMode?: "exclusive" | "inclusive";
+  memo?: string | null;
+  auxiliaries?: { typeId: string; quantity: string }[];
+}) => ({
+  id: null,
+  quantity: "10",
+  unitPrice: "100",
+  unitPriceTaxMode: "exclusive",
+  memo: null,
+  auxiliaries: [],
+  ...o,
+});
+
+export const harvestForm = (o: {
+  lines: ReturnType<typeof harvestLine>[];
+  id?: string | null;
+  version?: number | null;
+  purchaseDate?: string;
+  deliveryDate?: string | null;
+  memo?: string | null;
+}): SaveHarvestInput =>
+  SaveHarvestInput.parse({ id: null, version: null, purchaseDate: "2092-01-15", deliveryDate: null, memo: null, ...o });

@@ -86,13 +86,18 @@ export async function listPurchaseCategories(db: Db = getDb()): Promise<{ id: st
     .orderBy(asc(itemCategories.sortOrder), asc(itemCategories.name));
 }
 
-async function readDocument(db: Db, id: string): Promise<PurchaseFormDocument | null> {
+/** 伝票の今の値。種別が違えば null */
+export async function readDocument(
+  db: Db,
+  id: string,
+  kind: "purchase" | "harvest" = "purchase",
+): Promise<PurchaseFormDocument | null> {
   const [doc] = await db
     .select({ doc: purchaseDocuments, settlementUnitNumber: settlementUnits.unitNumber })
     .from(purchaseDocuments)
     .leftJoin(settlementUnits, eq(settlementUnits.id, purchaseDocuments.settlementUnitId))
     .where(eq(purchaseDocuments.id, id));
-  if (!doc || doc.doc.kind !== "purchase") return null;
+  if (!doc || doc.doc.kind !== kind) return null;
   const lines = await db
     .select({ line: purchaseLines, categoryId: items.categoryId })
     .from(purchaseLines)
