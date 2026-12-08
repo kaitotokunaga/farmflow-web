@@ -1,0 +1,124 @@
+// 責務: 仕入の下書きの規則（入力の検証・仕入として保存できるか・クイックの値から明細へ・最近使った順）の確認
+import { describe, expect, it } from "vitest";
+
+import {
+  CATEGORY_REQUIRED,
+  SavePurchaseDraftInput,
+  canSaveAsPurchase,
+  orderByRecent,
+  quickToPurchaseLine,
+  type QuickValues,
+} from "./purchase-draft";
+import { DECIMAL_DIGITS_MESSAGE } from "./purchase-input";
+
+const ID = "11111111-1111-1111-1111-111111111111";
+const draft = (over: Record<string, unknown> = {}) => ({
+  id: null,
+  categoryId: ID,
+  purchaseDate: null,
+  partnerId: null,
+  itemId: null,
+  specId: null,
+  grossQuantity: "",
+  quantity: "",
+  unitPrice: "",
+  memo: null,
+  auxiliaries: [],
+  ...over,
+});
+const quick = (over: Partial<QuickValues> = {}): QuickValues => ({
+  categoryId: ID,
+  purchaseDate: "2026-12-07",
+  partnerId: ID,
+  specId: ID,
+  grossQuantity: "",
+  quantity: "10",
+  unitPrice: "",
+  memo: "",
+  auxiliaries: {},
+  ...over,
+});
+const standard = { pricingMode: "standard" } as const;
+const weight = { pricingMode: "weight_settlement" } as const;
+const messages = (r: { success: boolean; error?: { issues: { message: string }[] } }) =>
+  r.error?.issues.map((i) => i.message) ?? [];
+
+describe("SavePurchaseDraftInput", () => {
+  it("区分だけで通り、空の数量・単価は null", () => {
+    const r = SavePurchaseDraftInput.parse(draft());
+    expect(r.quantity).toBeNull();
+    expect(r.grossQuantity).toBeNull();
+    expect(r.unitPrice).toBeNull();
+  });
+
+  it("区分なしは「区分を選んでください。」", () => {
+    expect(CATEGORY_REQUIRED).toBe("区分を選んでください。");
+    expect(messages(SavePurchaseDraftInput.safeParse(draft({ categoryId: "" })))).toEqual([CATEGORY_REQUIRED]);
+  });
+
+  it("桁あふれの数量は伝票 1 の桁の誤り", () => {
+    expect(messages(SavePurchaseDraftInput.safeParse(draft({ quantity: "1".repeat(15) })))).toEqual([
+      DECIMAL_DIGITS_MESSAGE,
+    ]);
+  });
+
+  it("補助数量は種類と数量", () => {
+    const r = SavePurchaseDraftInput.parse(draft({ auxiliaries: [{ typeId: ID, quantity: "3" }] }));
+    expect(r.auxiliaries[0].quantity?.toString()).toBe("3");
+  });
+});
+
+describe("canSaveAsPurchase", () => {
+  it("標準は仕入日・仕入先・規格・数量がそろえば true", () => {
+    expect(canSaveAsPurchase(quick(), standard)).toBe(true);
+  });
+
+  it("規格なし・仕入日なし・仕入先なし・区分なしは false", () => {
+    expect(canSaveAsPurchase(quick({ specId: null }), standard)).toBe(false);
+    expect(canSaveAsPurchase(quick({ purchaseDate: null }), standard)).toBe(false);
+    expect(canSaveAsPurchase(quick({ partnerId: null }), standard)).toBe(false);
+    expect(canSaveAsPurchase(quick(), null)).toBe(false);
+  });
+
+  it("数量 0・空・壊れた数値は false", () => {
+    expect(canSaveAsPurchase(quick({ quantity: "0" }), standard)).toBe(false);
+    expect(canSaveAsPurchase(quick({ quantity: "" }), standard)).toBe(false);
+    expect(canSaveAsPurchase(quick({ quantity: "1".repeat(15) }), standard)).toBe(false);
+  });
+
+  it("単価が壊れていれば false（空は 0 で通る）", () => {
+    expect(canSaveAsPurchase(quick({ unitPrice: "abc" }), standard)).toBe(false);
+  });
+
+  it("重量清算は総重量があれば true（数量は要らない）", () => {
+    expect(canSaveAsPurchase(quick({ quantity: "", grossQuantity: "50" }), weight)).toBe(true);
+    expect(canSaveAsPurchase(quick({ quantity: "10", grossQuantity: "" }), weight)).toBe(false);
+  });
+});
+
+describe("quickToPurchaseLine", () => {
+  it("標準は入庫と数量が同じ、単価の空は 0", () => {
+    expect(quickToPurchaseLine(quick(), standard)).toEqual({
+      grossQuantity: null,
+      inboundQuantity: "10",
+      quantity: "10",
+      unitPrice: "0",
+    });
+  });
+
+  it("重量清算は総重量 = 入庫重量、清算重量は未確定", () => {
+    expect(quickToPurchaseLine(quick({ quantity: "", grossQuantity: "50", unitPrice: "120" }), weight)).toEqual({
+      grossQuantity: "50",
+      inboundQuantity: "50",
+      quantity: null,
+      unitPrice: "120",
+    });
+  });
+});
+
+describe("orderByRecent", () => {
+  it("最近使った順を先に、残りは元の順", () => {
+    const r = orderByRecent([{ id: "a" }, { id: "b" }, { id: "c" }], ["c", "x", "a"]);
+    expect(r.map((x) => x.id)).toEqual(["c", "a", "b"]);
+  });
+});

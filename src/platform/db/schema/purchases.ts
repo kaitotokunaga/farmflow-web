@@ -1,4 +1,4 @@
-// 責務: 仕入・収穫の伝票 4 表（設計 §4.2）。明細の子は CASCADE、版の表は RESTRICT（§3.6）
+// 責務: 仕入・収穫の伝票 4 表（設計 §4.2）と仕入の下書き。明細の子は CASCADE、版の表は RESTRICT（§3.6）
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -16,7 +16,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { purchaseKind, roundingMethod, unitPriceTaxMode, versionChange } from "./enums";
-import { auxiliaryQuantityTypes, partners, specs, taxCategories } from "./masters";
+import { auxiliaryQuantityTypes, itemCategories, items, partners, specs, taxCategories } from "./masters";
 import { settlementUnits } from "./settlements";
 import { auditColumns, fk } from "./system";
 
@@ -124,5 +124,43 @@ export const purchaseDocumentVersions = pgTable(
   (t) => [
     fk("purchase_document_versions", t.documentId, purchaseDocuments.id),
     unique("purchase_document_versions_document_id_version_key").on(t.documentId, t.version),
+  ],
+);
+
+/** 仕入の下書き（クイック仕入の作業メモ。設計 2026-12-07 §4.4）。必須は区分だけ。在庫・買掛には入らず、版も持たない */
+export const purchaseDrafts = pgTable(
+  "purchase_drafts",
+  {
+    id: id(),
+    categoryId: uuid("category_id").notNull(),
+    purchaseDate: date("purchase_date"),
+    partnerId: uuid("partner_id"),
+    itemId: uuid("item_id"),
+    specId: uuid("spec_id"),
+    grossQuantity: qty("gross_quantity"),
+    quantity: qty("quantity"),
+    unitPrice: qty("unit_price"),
+    memo: text("memo"),
+    auxiliaries: jsonb("auxiliaries").$type<{ typeId: string; quantity: string }[]>().notNull().default([]),
+    completedPurchaseId: uuid("completed_purchase_id"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    ...auditColumns(),
+  },
+  (t) => [
+    fk("purchase_drafts", t.categoryId, itemCategories.id),
+    fk("purchase_drafts", t.partnerId, partners.id),
+    fk("purchase_drafts", t.itemId, items.id),
+    fk("purchase_drafts", t.specId, specs.id),
+    fk("purchase_drafts", t.completedPurchaseId, purchaseDocuments.id),
+    check("purchase_drafts_completed_check", sql`(${t.completedPurchaseId} IS NULL) = (${t.completedAt} IS NULL)`),
+    // 一覧は仕上げていない下書きだけ
+    index("purchase_drafts_open_idx")
+      .on(t.createdAt)
+      .where(sql`${t.completedPurchaseId} IS NULL`),
+    index("purchase_drafts_category_id_idx").on(t.categoryId),
+    index("purchase_drafts_partner_id_idx").on(t.partnerId),
+    index("purchase_drafts_item_id_idx").on(t.itemId),
+    index("purchase_drafts_spec_id_idx").on(t.specId),
+    index("purchase_drafts_completed_purchase_id_idx").on(t.completedPurchaseId),
   ],
 );

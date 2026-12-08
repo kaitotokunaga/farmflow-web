@@ -43,6 +43,13 @@
       "when": 1796526000395,
       "tag": "0005_price_revisions",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796635993506,
+      "tag": "0006_bumpy_blink",
+      "breakpoints": true
     }
   ]
 }
