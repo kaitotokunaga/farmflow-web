@@ -12,6 +12,7 @@ import {
   items,
   partners,
   purchaseDocuments,
+  purchaseDrafts,
   purchaseLineAuxiliaries,
   purchaseLines,
   roundingRules,
@@ -26,6 +27,7 @@ import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { appendVersion, bumpVersion } from "@/platform/tx/version";
 
 import { AMOUNT_TOO_LARGE_MESSAGE, lineAmount, normalizeQuantities } from "../rules/purchase-amounts";
+import { DRAFT_COMPLETED_MESSAGE } from "../rules/purchase-draft";
 import {
   DECIMAL_MESSAGE,
   lineQuantityError,
@@ -74,6 +76,13 @@ export async function lockEditablePurchase(
   if (doc.voidedAt !== null) throw new BusinessError("rule_violation", VOIDED_MESSAGE);
   if (doc.unitNumber !== null) throw new BusinessError("rule_violation", settledMessage(doc.unitNumber));
   return { ...doc, version };
+}
+
+/** 仕上げていない下書きを行ロックして読む。消えた・仕上げ済みは拒む */
+export async function lockOpenDraft(tx: Db, id: string) {
+  const [draft] = await tx.select().from(purchaseDrafts).where(eq(purchaseDrafts.id, id)).for("update");
+  if (!draft || draft.completedPurchaseId !== null) throw new BusinessError("rule_violation", DRAFT_COMPLETED_MESSAGE);
+  return draft;
 }
 
 /** 版の表に入れる今の中身。数量・単価は DB の十進数の文字列のまま */
@@ -239,6 +248,9 @@ export async function savePurchase(
   db: Db = getDb(),
 ): Promise<{ id: string; documentNumber: string }> {
   return runInTransaction(db, userId, async (tx) => {
+    // 下書きは新規の仕入にだけ、同じ区分で。先にロックし、同時に仕上げた 2 つ目はここで止まる
+    const draft = input.draftId ? await lockOpenDraft(tx, input.draftId) : null;
+    if (draft && (input.id !== null || draft.categoryId !== input.categoryId)) throw notFound();
     // 既存で版が無い入力は、どの版とも合わないので競合になる
     const existing = input.id === null ? null : await lockEditablePurchase(tx, input.id, input.version ?? 0);
 
@@ -390,6 +402,12 @@ export async function savePurchase(
       existing ? "updated" : "created",
       await readPurchaseSnapshot(tx, id),
     );
+    if (draft) {
+      await tx
+        .update(purchaseDrafts)
+        .set({ completedPurchaseId: id, completedAt: sql`now()` })
+        .where(eq(purchaseDrafts.id, draft.id));
+    }
     return { id, documentNumber };
   });
 }

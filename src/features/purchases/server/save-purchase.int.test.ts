@@ -11,6 +11,7 @@ import {
   partners,
   purchaseDocuments,
   purchaseDocumentVersions,
+  purchaseDrafts,
   purchaseLineAuxiliaries,
   purchaseLines,
   roundingRules,
@@ -20,6 +21,7 @@ import {
 } from "@/platform/db/schema";
 import { CONFLICT_MESSAGE, NOT_FOUND_MESSAGE } from "@/platform/errors";
 import {
+  draftForm,
   lineForm,
   purchaseForm,
   seedAuxiliaryType,
@@ -31,9 +33,11 @@ import {
 import { withRollback } from "@/testing/with-rollback";
 
 import { AMOUNT_TOO_LARGE_MESSAGE } from "../rules/purchase-amounts";
+import { DRAFT_COMPLETED_MESSAGE } from "../rules/purchase-draft";
 import { QUANTITY_MESSAGE } from "../rules/purchase-input";
 import { PurchaseSnapshot } from "../rules/version-snapshot";
 import { deletePurchase } from "./delete-purchase";
+import { getPurchaseDraft, listPurchaseDrafts, savePurchaseDraft } from "./purchase-drafts";
 import { savePurchase } from "./save-purchase";
 
 const doc = async (db: Db, id: string) =>
@@ -542,5 +546,51 @@ describe("savePurchase の入力を信じない検査（書く前に拒む）", 
         ),
       );
       expect((await doc(db, id)).version).toBe(2);
+    }));
+});
+
+describe("savePurchase（下書きを仕上げる）", () => {
+  it("draftId つきで savePurchase すると仕入ができ、下書きは仕上げ済みで一覧から消える。同じ下書きで 2 回目は DRAFT_COMPLETED_MESSAGE で、仕入は 1 つ", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const { id: draftId } = await savePurchaseDraft(
+        USER,
+        draftForm({ categoryId: s.categoryId, partnerId: s.partnerId, quantity: "10" }),
+        db,
+      );
+      const input = purchaseForm({ ...s, draftId, lines: [lineForm({ specId: s.specId })] });
+      const r = await savePurchase(USER, input, db);
+
+      const [d] = await db.select().from(purchaseDrafts).where(eq(purchaseDrafts.id, draftId));
+      expect(d.completedPurchaseId).toBe(r.id);
+      expect(d.completedAt).not.toBeNull();
+      expect((await listPurchaseDrafts(db)).map((x) => x.id)).not.toContain(draftId);
+      expect(await getPurchaseDraft(draftId, db)).toMatchObject({ completed: true });
+
+      await expect(savePurchase(USER, input, db)).rejects.toThrow(DRAFT_COMPLETED_MESSAGE);
+      await expect(savePurchaseDraft(USER, draftForm({ id: draftId, categoryId: s.categoryId }), db)).rejects.toThrow(
+        DRAFT_COMPLETED_MESSAGE,
+      );
+      const made = await db
+        .select({ id: purchaseLines.documentId })
+        .from(purchaseLines)
+        .where(eq(purchaseLines.specId, s.specId));
+      expect(made).toEqual([{ id: r.id }]);
+    }));
+
+  it("消えた下書き・別の区分の下書き・既存の仕入には使えない", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const other = await seedCategory(db);
+      const save = (draftId: string, o: { id?: string; version?: number } = {}) =>
+        savePurchase(USER, purchaseForm({ ...s, ...o, draftId, lines: [lineForm({ specId: s.specId })] }), db);
+
+      await expect(save(crypto.randomUUID())).rejects.toThrow(DRAFT_COMPLETED_MESSAGE);
+      const { id: otherDraft } = await savePurchaseDraft(USER, draftForm({ categoryId: other.categoryId }), db);
+      await expect(save(otherDraft)).rejects.toThrow(NOT_FOUND_MESSAGE);
+      const { id: draftId } = await savePurchaseDraft(USER, draftForm({ categoryId: s.categoryId }), db);
+      const existing = await savePurchase(USER, purchaseForm({ ...s, lines: [lineForm({ specId: s.specId })] }), db);
+      await expect(save(draftId, { id: existing.id, version: 1 })).rejects.toThrow(NOT_FOUND_MESSAGE);
+      expect(await getPurchaseDraft(draftId, db)).toMatchObject({ completed: false });
     }));
 });

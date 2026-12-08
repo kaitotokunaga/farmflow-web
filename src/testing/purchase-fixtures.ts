@@ -1,5 +1,7 @@
 // 責務: 仕入の結合テストの種（区分・品目・規格・仕入先・付帯の種類）と、保存の入力の組み立て
-import { SaveHarvestInput, SavePurchaseInput } from "@/features/purchases";
+import { eq } from "drizzle-orm";
+
+import { SaveHarvestInput, SavePurchaseDraftInput, SavePurchaseInput } from "@/features/purchases";
 import type { Db } from "@/platform/db/client";
 import { auxiliaryQuantityTypes, itemCategories, items, partners, specs, units } from "@/platform/db/schema";
 
@@ -98,6 +100,7 @@ export const purchaseForm = (o: {
   purchaseDate?: string;
   renumberConfirmed?: boolean;
   memo?: string;
+  draftId?: string | null;
 }): SavePurchaseInput =>
   SavePurchaseInput.parse({
     id: null,
@@ -109,6 +112,33 @@ export const purchaseForm = (o: {
     renumberConfirmed: false,
     ...o,
   });
+
+export const draftForm = (o: Partial<Record<keyof SavePurchaseDraftInput, unknown>> & { categoryId: string }) =>
+  SavePurchaseDraftInput.parse({
+    id: null,
+    purchaseDate: null,
+    partnerId: null,
+    itemId: null,
+    specId: null,
+    grossQuantity: "",
+    quantity: "",
+    unitPrice: "",
+    memo: null,
+    auxiliaries: [],
+    ...o,
+  });
+
+/** 規格を使う区分（付帯 ON）と、品目 1 つ・表の規格「L」 */
+export async function seedSpecCategory(db: Db) {
+  const c = await seedCategory(db, { usesSpecs: true, allowsAuxiliaryQuantity: true });
+  const [{ itemId, itemName }] = await db
+    .select({ itemId: items.id, itemName: items.name })
+    .from(specs)
+    .innerJoin(items, eq(items.id, specs.itemId))
+    .where(eq(specs.id, c.specId));
+  const [l] = await db.insert(specs).values({ itemId, name: "L" }).returning({ id: specs.id });
+  return { categoryId: c.categoryId, unitId: c.unitId, itemId, itemName, specL: l.id, baseSpecId: c.specId };
+}
 
 /** 収穫の対象の区分（収穫 ON） */
 export const seedHarvestCategory = (db: Db, o: Partial<typeof itemCategories.$inferInsert> = {}) =>

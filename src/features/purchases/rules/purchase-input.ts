@@ -93,6 +93,8 @@ export const SavePurchaseInput = z.object({
   internalMemo: z.string(),
   lines: z.array(PurchaseLineInput).min(1, LINES_REQUIRED),
   renumberConfirmed: z.boolean(),
+  /** 下書きから仕上げるとき。同じトランザクションで下書きを仕上げ済みにする */
+  draftId: Id.nullable().optional(),
 });
 export type SavePurchaseInput = z.infer<typeof SavePurchaseInput>;
 

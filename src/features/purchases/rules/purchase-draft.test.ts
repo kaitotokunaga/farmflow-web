@@ -54,6 +54,7 @@ describe("SavePurchaseDraftInput", () => {
   it("区分なしは「区分を選んでください。」", () => {
     expect(CATEGORY_REQUIRED).toBe("区分を選んでください。");
     expect(messages(SavePurchaseDraftInput.safeParse(draft({ categoryId: "" })))).toEqual([CATEGORY_REQUIRED]);
+    expect(messages(SavePurchaseDraftInput.safeParse(draft({ categoryId: null })))).toEqual([CATEGORY_REQUIRED]);
   });
 
   it("桁あふれの数量は伝票 1 の桁の誤り", () => {

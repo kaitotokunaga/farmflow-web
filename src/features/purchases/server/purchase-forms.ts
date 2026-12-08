@@ -65,7 +65,14 @@ export type PurchaseFormData = {
   otherCategories: PurchaseFormCategory[];
   document: PurchaseFormDocument | null;
   partners: { id: string; name: string; hasInvoiceRegistration: boolean; version: number }[];
-  specs: { id: string; categoryId: string; itemName: string; specName: string | null; unitName: string }[];
+  specs: {
+    id: string;
+    categoryId: string;
+    itemId: string;
+    itemName: string;
+    specName: string | null;
+    unitName: string;
+  }[];
   auxiliaryTypes: { id: string; categoryId: string; name: string; unitName: string }[];
   taxCategories: { id: string; name: string; isZeroRate: boolean }[];
   taxRates: { taxCategoryId: string; effectiveFrom: string; ratePercent: string }[];
@@ -203,6 +210,7 @@ export async function getPurchaseForm(
     .select({
       id: specs.id,
       categoryId: items.categoryId,
+      itemId: items.id,
       itemName: items.name,
       specName: specs.name,
       isBase: specs.isBase,
