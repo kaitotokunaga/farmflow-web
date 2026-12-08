@@ -77,3 +77,46 @@ export function orderByRecent<T extends { id: string }>(items: readonly T[], rec
   const recent = items.filter((x) => rank.has(x.id)).sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
   return [...recent, ...items.filter((x) => !rank.has(x.id))];
 }
+
+const reselect = (what: string) => `停止された${what}です。選び直してください。`;
+
+/**
+ * 下書きの値のうち、今は選べない（停止された）ものを空にし、選び直しの文言を返す（F-030 仮決定 B。仕上げは今選べる値だけ）。
+ * 品目だけの下書きは、その品目に規格（裏でない）が今もあれば選べる
+ */
+export function dropUnselectable<
+  V extends {
+    partnerId: string | null;
+    itemId: string | null;
+    specId: string | null;
+    auxiliaries: Record<string, string>;
+  },
+>(
+  v: V,
+  form: {
+    partners: { id: string }[];
+    specs: { id: string; itemId: string; specName: string | null }[];
+    auxiliaryTypes: { id: string }[];
+  },
+): V & { messages: string[] } {
+  const messages: string[] = [];
+  let { partnerId, itemId, specId } = v;
+  if (partnerId !== null && !form.partners.some((p) => p.id === partnerId)) {
+    partnerId = null;
+    messages.push(reselect("仕入先"));
+  }
+  const itemListed = form.specs.some((s) => s.itemId === itemId && s.specName !== null);
+  if (specId !== null && !form.specs.some((s) => s.id === specId)) {
+    specId = null;
+    if (!itemListed) itemId = null;
+    messages.push(reselect(itemListed ? "規格" : "品目"));
+  } else if (specId === null && itemId !== null && !itemListed) {
+    itemId = null;
+    messages.push(reselect("品目"));
+  }
+  const types = new Set(form.auxiliaryTypes.map((t) => t.id));
+  const auxiliaries = Object.fromEntries(Object.entries(v.auxiliaries).filter(([id]) => types.has(id)));
+  if (Object.keys(auxiliaries).length < Object.keys(v.auxiliaries).length)
+    messages.push("停止された付帯数量の種類があります。入れ直してください。");
+  return { ...v, partnerId, itemId, specId, auxiliaries, messages };
+}

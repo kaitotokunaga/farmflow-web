@@ -4,7 +4,7 @@ import type { CSSProperties } from "react";
 import { AppSidebar } from "@/components/app-sidebar";
 import { SiteHeader } from "@/components/site-header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import { listPurchaseCategories } from "@/features/purchases";
+import { countOpenPurchaseDrafts, listPurchaseCategories } from "@/features/purchases";
 import { requireUser } from "@/platform/auth/require-user";
 
 import { signOut } from "./actions";
@@ -12,7 +12,8 @@ import { buildNavItems } from "./nav-items";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const { email } = await requireUser();
-  const navItems = buildNavItems(await listPurchaseCategories());
+  const [categories, openDrafts] = await Promise.all([listPurchaseCategories(), countOpenPurchaseDrafts()]);
+  const navItems = buildNavItems(categories, openDrafts);
   return (
     <SidebarProvider
       style={

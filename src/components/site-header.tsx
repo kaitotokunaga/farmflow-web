@@ -1,9 +1,12 @@
 "use client";
 
-// 責務: 画面の上のヘッダ（shadcn dashboard-01）。サイドバーの開閉と、今の画面の名前
+// 責務: 画面の上のヘッダ（shadcn dashboard-01）。サイドバーの開閉と、今の画面の名前と、どこからでも開ける［＋仕入］（クイック仕入）
+import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { PlusIcon } from "lucide-react";
 
 import { activeLabel, type NavItem } from "@/components/nav-main";
+import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
@@ -15,7 +18,11 @@ export function SiteHeader({ items }: { items: readonly NavItem[] }) {
       <div className="flex w-full items-center gap-1 px-4 lg:gap-2 lg:px-6">
         <SidebarTrigger className="-ml-1" />
         <Separator orientation="vertical" className="mx-2 h-4 data-vertical:self-auto" />
-        <h1 className="text-base font-medium">{title}</h1>
+        <h1 className="truncate text-base font-medium">{title}</h1>
+        <Button size="sm" className="ml-auto" aria-label="＋仕入" render={<Link href="/purchases/quick" />}>
+          <PlusIcon />
+          仕入
+        </Button>
       </div>
     </header>
   );

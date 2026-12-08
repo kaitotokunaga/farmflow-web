@@ -30,6 +30,7 @@ import {
   totalLines,
   weightStatus,
 } from "../rules/purchase-amounts";
+import { quickToPurchaseLine, type QuickValues } from "../rules/purchase-draft";
 import { SavePurchaseInput, settledMessage, VOIDED_MESSAGE } from "../rules/purchase-input";
 import { needsRenumber } from "../rules/purchase-number";
 import { defaultTaxCategoryId } from "../rules/tax-default";
@@ -106,6 +107,8 @@ export function PurchaseForm({
   remove,
   confirmInvoice,
   listQuery = "",
+  draft = null,
+  notices = [],
 }: {
   data: PurchaseFormValues;
   today: string;
@@ -114,6 +117,10 @@ export function PurchaseForm({
   confirmInvoice: (input: ConfirmInvoiceValues) => Promise<ActionResult<void>>;
   /** 一覧の条件（検証済みの toListQuery）。戻り先と、保存後の詳細の URL に引き継ぐ */
   listQuery?: string;
+  /** 下書きから仕上げるときの中身（新規だけ）。保存で同じトランザクションに下書きを仕上げ済みにする */
+  draft?: (QuickValues & { id: string }) | null;
+  /** 下書きの停止された値を外したときの文言（F-030） */
+  notices?: string[];
 }) {
   const router = useRouter();
   const doc = data.document;
@@ -128,10 +135,10 @@ export function PurchaseForm({
   const categories = new Map([data.category, ...data.otherCategories].map((c) => [c.id, c]));
 
   const [header, setHeader] = useState({
-    purchaseDate: doc?.purchaseDate ?? today,
+    purchaseDate: doc?.purchaseDate ?? draft?.purchaseDate ?? today,
     deliveryDate: doc?.deliveryDate ?? "",
-    partnerId: doc?.partnerId ?? "",
-    memo: doc?.memo ?? "",
+    partnerId: doc?.partnerId ?? draft?.partnerId ?? "",
+    memo: doc?.memo ?? draft?.memo ?? "",
     internalMemo: doc?.internalMemo ?? "",
   });
   const partner = data.partners.find((p) => p.id === header.partnerId);
@@ -156,7 +163,21 @@ export function PurchaseForm({
     auxiliaries: {},
     deleted: false,
   });
-  const [lines, setLines] = useState<LineState[]>(() => (doc ? doc.lines.map(fromLine) : [newLine("new-0")]));
+  const fromDraft = (d: QuickValues): LineState => {
+    const q = quickToPurchaseLine(d, data.category);
+    return {
+      ...newLine("new-0"),
+      specId: d.specId ?? "",
+      quantity: q.quantity ?? "",
+      grossQuantity: q.grossQuantity ?? "",
+      inboundQuantity: q.inboundQuantity,
+      unitPrice: q.unitPrice,
+      auxiliaries: d.auxiliaries,
+    };
+  };
+  const [lines, setLines] = useState<LineState[]>(() =>
+    doc ? doc.lines.map(fromLine) : [draft ? fromDraft(draft) : newLine("new-0")],
+  );
   const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pendingInput, setPendingInput] = useState<RawSaveInput | null>(null);
@@ -261,6 +282,7 @@ export function PurchaseForm({
       internalMemo: header.internalMemo,
       lines: sent.map((s) => s.input),
       renumberConfirmed: false,
+      draftId: draft?.id ?? null,
     };
     const r = SavePurchaseInput.safeParse(input);
     if (r.success) return input;
@@ -338,6 +360,11 @@ export function PurchaseForm({
           {readOnlyMessage}
         </p>
       )}
+      {notices.map((m) => (
+        <p key={m} role="status" className="rounded-lg border bg-notice px-4 py-2 text-sm text-notice-foreground">
+          {m}
+        </p>
+      ))}
       <FormMessage message={errors.message} />
 
       <section aria-label="取引" className="flex flex-col gap-4 rounded-xl border bg-card p-4">

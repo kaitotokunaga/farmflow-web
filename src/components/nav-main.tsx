@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/sidebar";
 
 export type NavIcon = "home" | "purchase" | "settings";
-export type NavChild = { href: string; label: string };
+export type NavChild = { href: string; label: string; /** 件数（下書きの未完了など）。0 は出さない */ count?: number };
 export type NavItem = { href?: string; label: string; icon: NavIcon; children?: NavChild[] };
 
 // アイコンはクライアント側で引く（Server Component からコンポーネントを props で渡せないため）
@@ -74,6 +74,9 @@ export function NavMain({ items }: { items: readonly NavItem[] }) {
                           render={<Link href={child.href} />}
                         >
                           <span>{child.label}</span>
+                          {!!child.count && (
+                            <span className="ml-auto text-xs text-muted-foreground tabular-nums">{child.count}</span>
+                          )}
                         </SidebarMenuSubButton>
                       </SidebarMenuSubItem>
                     ))}

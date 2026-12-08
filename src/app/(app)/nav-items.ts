@@ -19,8 +19,8 @@ const SETTINGS: NavItem = {
   ],
 };
 
-/** 仕入は区分ごとに子を持つ（区分は DB から読む） */
-export function buildNavItems(categories: readonly { id: string; name: string }[]): NavItem[] {
+/** 仕入は区分ごとに子を持つ（区分は DB から読む）。下書きには未完了の件数を添える */
+export function buildNavItems(categories: readonly { id: string; name: string }[], openDrafts = 0): NavItem[] {
   return [
     HOME,
     {
@@ -28,6 +28,7 @@ export function buildNavItems(categories: readonly { id: string; name: string }[
       icon: "purchase",
       children: [
         ...categories.map((c) => ({ href: `/purchases/${c.id}`, label: c.name })),
+        { href: "/purchases/drafts", label: "下書き", count: openDrafts },
         { href: "/harvests", label: "収穫" },
       ],
     },
