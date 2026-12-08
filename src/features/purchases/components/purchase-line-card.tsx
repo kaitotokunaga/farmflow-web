@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 
-import type { PricingMode } from "../rules/purchase-amounts";
+import { followGross, type PricingMode } from "../rules/purchase-amounts";
 
 export type TaxMode = "exclusive" | "inclusive";
 
@@ -73,6 +73,12 @@ export function PurchaseLineCard({
   const id = (field: string) => `${line.key}-${field}`;
   const label = `明細 No.${String(no).padStart(2, "0")}`;
 
+  // 総重量を変えたら、入庫重量（厳密 ON のときだけ出る）も前の総重量と同じなら追従する（WinUI と同じ）
+  const change = (key: TextKey, value: string) =>
+    onChange(
+      key === "grossQuantity" ? { grossQuantity: value, inboundQuantity: followGross(line, value) } : { [key]: value },
+    );
+
   const text = (key: TextKey, caption: string, numeric = true) => (
     <Field id={id(key)} label={caption} errors={errors(key)}>
       <Input
@@ -82,7 +88,7 @@ export function PurchaseLineCard({
         className={numeric ? "text-right tabular-nums" : undefined}
         disabled={disabled}
         aria-invalid={!!errors(key)}
-        onChange={(e) => onChange({ [key]: e.target.value })}
+        onChange={(e) => change(key, e.target.value)}
       />
     </Field>
   );

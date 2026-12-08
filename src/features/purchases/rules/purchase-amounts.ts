@@ -1,6 +1,7 @@
 // 責務: 仕入明細の数量・金額、伝票の合計・重量ステータス、金額の表示行、区分の範囲。WinUI 版 DocumentAmountService（仕入）・PurchaseWeightService・DocumentTotalsDisplay・PurchaseDocumentRules と同じ結果。数量 null = 未確定（WinUI の 0 に当たる。重量清算の清算重量 0 も null にそろえる）
 import { Decimal, formatN0 } from "@/core/decimal";
 import { roundYen, type RoundingMethod } from "@/core/money-rounding";
+import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 
 export type PricingMode = "standard" | "weight_settlement";
 export type LineCategory = { pricingMode: PricingMode; requiresStrictInboundQuantity: boolean };
@@ -89,4 +90,13 @@ export function formatLineAmount(amount: number | null, mode: TaxMode): string {
 /** 明細のどれかが当該区分に属するか */
 export function containsCategory(lineCategoryIds: readonly string[], categoryId: string): boolean {
   return lineCategoryIds.includes(categoryId);
+}
+
+/** 重量清算＋厳密 ON で総重量を変えたときの入庫重量。入庫が空か前の総重量と同じ（数として）なら追従し、手で変えていれば残す（WinUI purchase.md「UI（金額計算方式ごと）」） */
+export function followGross(prev: { grossQuantity: string; inboundQuantity: string }, gross: string): string {
+  if (prev.inboundQuantity.trim() === "") return gross;
+  const a = tryParseDecimalInput(prev.inboundQuantity);
+  const b = tryParseDecimalInput(prev.grossQuantity);
+  const same = a !== null && b !== null ? a.eq(b) : prev.inboundQuantity === prev.grossQuantity;
+  return same ? gross : prev.inboundQuantity;
 }

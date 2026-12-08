@@ -2,7 +2,14 @@
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 
-import { dropUnselectable, getPurchaseDraft, getQuickPurchaseData, QuickPurchaseForm } from "@/features/purchases";
+import {
+  draftOpenState,
+  dropUnselectable,
+  getPurchaseDraft,
+  getQuickPurchaseData,
+  listPurchaseCategories,
+  QuickPurchaseForm,
+} from "@/features/purchases";
 import { requireUser } from "@/platform/auth/require-user";
 
 import { savePurchaseAction } from "../../../[categoryId]/actions";
@@ -12,9 +19,10 @@ export default async function DraftQuickPage({ params }: PageProps<"/purchases/d
   await requireUser();
   const { id } = await params;
   if (!z.guid().safeParse(id).success) notFound();
-  const draft = await getPurchaseDraft(id);
-  // 仕上げ済み・削除済みは一覧へ戻して「この下書きはもう仕上げられています。」（設計 §4.3）
-  if (!draft || draft.completed) redirect("/purchases/drafts?completed=1");
+  const [draft, categories] = await Promise.all([getPurchaseDraft(id), listPurchaseCategories()]);
+  // 仕上げ済み・削除済み（設計 §4.3）、区分の停止（F-030 の広げ）は一覧へ戻して文言を出す
+  const state = draftOpenState(draft, categories);
+  if (!draft || state !== "open") redirect(`/purchases/drafts?${state}=1`);
   const data = await getQuickPurchaseData(draft.categoryId);
   const { messages, ...initial } = data.form ? dropUnselectable(draft, data.form) : { ...draft, messages: [] };
   return (

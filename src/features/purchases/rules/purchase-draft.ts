@@ -120,3 +120,15 @@ export function dropUnselectable<
     messages.push("停止された付帯数量の種類があります。入れ直してください。");
   return { ...v, partnerId, itemId, specId, auxiliaries, messages };
 }
+
+export const DRAFT_CATEGORY_SUSPENDED_MESSAGE =
+  "この下書きの区分は停止されています。削除するか、区分を戻してください。";
+
+/** 下書きを開けるか。無い・仕上げ済みは completed、区分が仕入の入口に無い（停止など）は suspended（F-030 の広げ） */
+export function draftOpenState(
+  draft: { categoryId: string | null; completed: boolean } | null,
+  listedCategories: readonly { id: string }[],
+): "open" | "completed" | "suspended" {
+  if (!draft || draft.completed) return "completed";
+  return listedCategories.some((c) => c.id === draft.categoryId) ? "open" : "suspended";
+}

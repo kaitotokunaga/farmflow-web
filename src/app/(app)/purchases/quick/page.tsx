@@ -14,7 +14,7 @@ export default async function QuickPurchasePage({ searchParams }: PageProps<"/pu
   const parsed = z.guid().safeParse(category);
   const data = await getQuickPurchaseData(parsed.success ? parsed.data : null);
   // 入口に出ない区分（停止など）は選んでいないのと同じ
-  const categoryId = data.categories.some((c) => c.id === category) ? (category as string) : null;
+  const categoryId = parsed.success && data.categories.some((c) => c.id === parsed.data) ? parsed.data : null;
   return (
     <QuickPurchaseForm
       data={categoryId ? data : { ...data, form: null }}

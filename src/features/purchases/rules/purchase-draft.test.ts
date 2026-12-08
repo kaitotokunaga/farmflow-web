@@ -5,6 +5,7 @@ import {
   CATEGORY_REQUIRED,
   SavePurchaseDraftInput,
   canSaveAsPurchase,
+  draftOpenState,
   dropUnselectable,
   orderByRecent,
   quickToPurchaseLine,
@@ -167,5 +168,17 @@ describe("dropUnselectable", () => {
       ...v,
       messages: ["停止された付帯数量の種類があります。入れ直してください。"],
     });
+  });
+});
+
+describe("draftOpenState", () => {
+  const listed = [{ id: ID }];
+  it("無い下書き・仕上げ済みは completed、区分が入口に無ければ suspended、ほかは open", () => {
+    expect(draftOpenState(null, listed)).toBe("completed");
+    expect(draftOpenState({ categoryId: ID, completed: true }, listed)).toBe("completed");
+    expect(draftOpenState({ categoryId: "99999999-9999-9999-9999-999999999999", completed: false }, listed)).toBe(
+      "suspended",
+    );
+    expect(draftOpenState({ categoryId: ID, completed: false }, listed)).toBe("open");
   });
 });

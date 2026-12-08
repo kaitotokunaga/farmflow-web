@@ -114,7 +114,7 @@
 - 起票: 2026-12-09
 - 今: 下書き（伝票 4）は保存のときの仕入先・品目・規格を持つ。後から停止されると、仕上げ（`savePurchase` の `draftId`）は新規の仕入と同じ検査で notFound になる（`save-purchase.ts`）
 - ずれ: 伝票 1 は「新規の仕入では停止したものを選べない」。下書きを仕上げるのは新規の仕入
-- 案: **B（仮に採った）** 仕上げは今選べる値だけ。仕上げの画面・クイックの続きでは停止した値を空にして「停止された〇〇です。選び直してください。」と出す（伝票 1 の決まりを広げない / 選び直しが要る）、A 下書きの値は保存済みと同じ扱いで選べるまま残す（そのまま仕上がる / 新規の仕入に停止した仕入先・規格が入る）
+- 案: **B（仮に採った）** 仕上げは今選べる値だけ。区分が停止されていたら、仕上げ・クイックの続きは下書きの一覧へ戻し「この下書きの区分は停止されています。削除するか、区分を戻してください。」と出す（2026-12-09 最終レビューで足した）。仕上げの画面・クイックの続きでは停止した値を空にして「停止された〇〇です。選び直してください。」と出す（伝票 1 の決まりを広げない / 選び直しが要る）、A 下書きの値は保存済みと同じ扱いで選べるまま残す（そのまま仕上がる / 新規の仕入に停止した仕入先・規格が入る）
 - 決めるのに要ること: 停止した仕入先・規格の仕入を後から作ってよいか（依頼者）
 
 ### F-031 利用者の表示名の出どころが無い
@@ -124,6 +124,14 @@
 - ずれ: 設計 §4.3 は「作った人」を名前で出す前提
 - 案: **C（仮に採った）** 今の形のまま（作り足さない / 複数人で使うと誰か分からない）、A `profiles` の表（user_id・表示名）を作り、設定で名前を入れる（はっきり出る / 表と画面が要る）、B Supabase Auth の user_metadata の名前を service_role で読む（表が要らない / Auth の管理画面で入れる）
 - 決めるのに要ること: 何人で使うか、名前をどこで入れるか（依頼者）
+
+### F-032 仕入日の空の下書きを後日仕上げたときの単価
+- 状態: 未検討
+- 起票: 2026-12-09
+- 今: 仕入日を空で保存した下書きは、単価を下書きを保存した日の単価表で引く。仕上げると仕入日は仕上げた日（今日）になり、単価は引き直さない（`quick-purchase-form.tsx`・`purchase-form.tsx`）
+- ずれ: 間に単価の改定（ADR 013）があると、仕入日の単価表とずれる。仕入日を変えても単価を引き直さないのは WinUI と同じ規則
+- 案: A 今のまま（WinUI と同じ規則 / 改定をまたぐとずれる）、B 仕上げの画面を開いたとき、下書きに仕入日が無ければ今日で単価を引き直す（ずれない / 下書きで手で入れた単価が消える）
+- 決めるのに要ること: 下書きを何日寝かせるか、改定の頻度（依頼者）
 
 ## 出現の記録
 
@@ -147,11 +155,13 @@
 | 日付の計算が app に出ている（仕入の一覧の月送り `shift`。A2 は app の整形だけ） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | 解消（仕入一覧で `periodPreset` を rules に） |
 | E2E のスクリーンショットの置き場が揃っていない（purchases.spec は環境変数、他は `test-results/` 直書き） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
 | 画面の中で規則の判断をしている（仕入先を変えたときの税率の入れ直し `resetTaxes` が purchase-form.tsx にあり単体テストが無い） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
-| 画面の部品が server の戻り値の型を import できず、行の型を手で二重に書いている（仕入一覧の `DocumentRow`・`LineRow` と server の `PurchaseDocumentRow`・`PurchaseLineRow`。収穫の `Row`・`HarvestFormValues`。伝票 1 の一覧の `Row` も同じ） | 3 | 2026-12-07 | 仕入の入力・仕入一覧・収穫の harness-reviewer | F-027 |
+| 画面の部品が server の戻り値の型を import できず、行の型を手で二重に書いている（仕入一覧の `DocumentRow`・`LineRow` と server の `PurchaseDocumentRow`・`PurchaseLineRow`。収穫の `Row`・`HarvestFormValues`。伝票 1 の一覧の `Row`。下書きの `QuickFormData`・`DraftListRow`） | 4 | 2026-12-09 | 仕入の入力・仕入一覧・収穫・下書きの harness-reviewer | F-027 |
 | 金額・数量の集計を server の SQL で書いている（仕入一覧の合計の `sum`、収穫の品目×規格の `sum(quantity)`）。設計は許すが、F7「server で金額の計算を書かない」の例外が規約に無い | 2 | 2026-12-07 | 仕入一覧・収穫の harness-reviewer | 昇格待ち（F7 に例外を書くか） |
-| 規則が表示の文字列を返す（`summaryText`・`lineCaption`・`specQuantityText`・`harvestLineTitle`。既存の `totalLines` と同じ流儀）。C5 の例外の範囲が規約に無い | 2 | 2026-12-07 | 仕入一覧・収穫の harness-reviewer | 昇格待ち（C5 に例外を書くか） |
-| 「規格を使う区分は裏の規格を出さない」の条件 `isBase <> usesSpecs` が 3 か所に写されている（harvest-forms・save-harvest・purchase-forms） | 1 | 2026-12-07 | 収穫の harness-reviewer | |
+| 規則が表示の文字列を返す（`summaryText`・`lineCaption`・`specQuantityText`・`harvestLineTitle`。既存の `totalLines` と同じ流儀。server の `listPurchaseDrafts` も文言を組む）。C5 の例外の範囲が規約に無い | 3 | 2026-12-09 | 仕入一覧・収穫・下書きの harness-reviewer | 昇格待ち（C5 に例外を書くか） |
+| 「規格を使う区分は裏の規格を出さない」の条件 `isBase <> usesSpecs` が 4 か所に写されている（harvest-forms・save-harvest・purchase-forms・purchase-drafts） | 2 | 2026-12-09 | 収穫・下書きの harness-reviewer | 昇格待ち（SQL の共通の式に出すか） |
 | 収穫のフォーム（harvest-form.tsx）と `validate()` が仕入のフォームの写しに近い。部品を共有するか決まっていない | 1 | 2026-12-07 | 収穫の harness-reviewer | |
+| 版を持たず物理削除する作業メモの表（`purchase_drafts`）が F6（版の規約）の対象外であることが規約に無い | 1 | 2026-12-09 | 下書きの harness-reviewer | |
+| 「開けるか」の判断（仕上げ済み・区分の停止で一覧へ戻す）が app のページに 2 か所書かれている | 1 | 2026-12-09 | 下書きの harness-reviewer | |
 
 ## クローズ済み
 

@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { Decimal } from "@/core/decimal";
 import {
+  followGross,
   AMOUNT_UNCONFIRMED,
   WEIGHT_STATUS_LABEL,
   containsCategory,
@@ -147,5 +148,18 @@ describe("containsCategory", () => {
     expect(containsCategory(["a", "b"], "b")).toBe(true);
     expect(containsCategory(["a"], "b")).toBe(false);
     expect(containsCategory([], "a")).toBe(false);
+  });
+});
+
+describe("followGross（重量清算＋厳密 ON の入庫重量。WinUI purchase.md: 入庫数量＝総数量のときだけ追従）", () => {
+  it("入庫が空なら総重量に合わせる", () => {
+    expect(followGross({ grossQuantity: "", inboundQuantity: "" }, "5")).toBe("5");
+  });
+  it("入庫が前の総重量と同じ（数として）なら追従する", () => {
+    expect(followGross({ grossQuantity: "10", inboundQuantity: "10" }, "12")).toBe("12");
+    expect(followGross({ grossQuantity: "10", inboundQuantity: "10.0" }, "12")).toBe("12");
+  });
+  it("入庫を手で変えていれば残す", () => {
+    expect(followGross({ grossQuantity: "10", inboundQuantity: "9" }, "12")).toBe("9");
   });
 });
