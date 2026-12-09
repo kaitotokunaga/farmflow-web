@@ -51,12 +51,12 @@
     "figma@anthropic-plugin-directory": false,
     "github@anthropic-plugin-directory": false,
     "skill-creator@anthropic-plugin-directory": false,
-    "vercel@anthropic-plugin-directory": false,
     "claude-code-setup@anthropic-plugin-directory": false,
     "context7@anthropic-plugin-directory": false,
     "security-guidance@anthropic-plugin-directory": false,
     "superpowers@anthropic-plugin-directory": false,
-    "gsap-skills@gsap-skills": false
+    "gsap-skills@gsap-skills": false,
+    "supabase@anthropic-plugin-directory": true
   },
   "extraKnownMarketplaces": {
     "cloudflare": {
