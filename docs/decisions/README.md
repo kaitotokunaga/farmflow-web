@@ -21,4 +21,5 @@
 | [013](013-spec-price-revisions.md) | 規格の単価は改定（日付つき）で持ち、取引先ごとの例外単価をやめる | 採用（2026-12） |
 | [014](014-winui-parity-display-and-harvest-rounding.md) | 日付の表示を yyyy/MM/dd に、収穫の端数処理を新規は切り捨てに、仕入一覧の合計と範囲を WinUI の動きに | 採用（2026-12） |
 | [015](015-conventions-by-best-practice.md) | 規約を最適かで見直す（集計は SQL 可・表示の整形も rules でテスト・画面は server の型を import type・ID は core・確認の待ちは削除と取消だけ） | 採用（2026-12） |
-| [016](016-purchase-unit-price-from-table.md) | 仕入の単価は単価表の値を仮に入れて人が直す（下書きの後日の仕上げも引き直さない） | 採用（2026-12） |
+| [016](016-purchase-unit-price-from-table.md) | 仕入の単価は単価表の値を仮に入れて人が直す（下書きの後日の仕上げも引き直さない。売れた分ずつ明細を分ける） | 採用（2026-12） |
+| [017](017-draft-and-supplier-flow-provisional.md) | 伝票 4・5 の仮決定を本決定にする（停止した値の下書き・作った人の表示・仕入先ごとの流れ） | 採用（2026-12） |
