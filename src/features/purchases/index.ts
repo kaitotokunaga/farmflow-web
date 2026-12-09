@@ -36,3 +36,5 @@ export { parseFlowFilter, SettleLineInput, toFlowQuery, type SupplierFlowFilter 
 export { listFlowChoices, readSupplierFlow, type SupplierFlow } from "./server/supplier-flow";
 export { settlePurchaseLine } from "./server/settle-purchase-line";
 export { SupplierFlowView } from "./components/supplier-flow";
+export { SplitLineInput } from "./rules/line-split";
+export { splitPurchaseLine } from "./server/split-purchase-line";
