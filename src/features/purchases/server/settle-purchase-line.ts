@@ -10,10 +10,9 @@ import { conflict, notFound } from "@/platform/errors";
 
 import type { SettleLineInput } from "../rules/supplier-flow";
 
+import { decOrNull } from "./decimal";
 import { readDocument } from "./purchase-forms";
 import { savePurchase } from "./save-purchase";
-
-const decOrNull = (s: string | null) => (s === null ? null : Decimal.parse(s));
 
 /** 保存済みの伝票を入力に組み直す（replaceLines は入力に無い明細を消すので、全部の明細と付帯・メモ・税を写す） */
 export async function settlePurchaseLine(

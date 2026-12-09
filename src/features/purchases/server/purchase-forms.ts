@@ -26,6 +26,7 @@ import {
   units,
 } from "@/platform/db/schema";
 
+import { decOrNull } from "./decimal";
 import { visibleSpec } from "./visible-spec";
 
 type CategoryRow = typeof itemCategories.$inferSelect;
@@ -84,7 +85,7 @@ export type PurchaseFormData = {
 };
 
 const dec = (s: string) => Decimal.parse(s).toKey();
-const decOrNull = (s: string | null) => (s === null ? null : dec(s));
+const keyOrNull = (s: string | null) => decOrNull(s)?.toKey() ?? null;
 
 /** 利用停止と「調整項目として利用する」の区分を除く。並び順 → 名称 */
 export async function listPurchaseCategories(db: Db = getDb()): Promise<{ id: string; name: string }[]> {
@@ -144,9 +145,9 @@ export async function readDocument(
       lineNo: l.lineNo,
       categoryId,
       specId: l.specId,
-      grossQuantity: decOrNull(l.grossQuantity),
+      grossQuantity: keyOrNull(l.grossQuantity),
       inboundQuantity: dec(l.inboundQuantity),
-      quantity: decOrNull(l.quantity),
+      quantity: keyOrNull(l.quantity),
       unitPrice: dec(l.unitPrice),
       unitPriceTaxMode: l.unitPriceTaxMode,
       taxCategoryId: l.taxCategoryId,

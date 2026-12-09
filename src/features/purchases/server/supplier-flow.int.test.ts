@@ -139,7 +139,8 @@ describe("readSupplierFlow", () => {
         gross: "150",
         inbound: "150",
         settled: "98",
-        amount: "19600",
+        taxExcluded: 19600,
+        taxIncluded: 0,
         unsettledCount: 1,
       });
       expect(flow.sales).toEqual([
@@ -155,6 +156,53 @@ describe("readSupplierFlow", () => {
       expect(flow.sales[1].specLabel).toMatch(/：M$/);
       expect(flow.salesTotal).toBe("42.5");
       expect(flow.truncated).toBe(false);
+    }));
+
+  it("金額の合計は外税・内税を分けて足す", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const save = (unitPriceTaxMode: "exclusive" | "inclusive") =>
+        savePurchase(
+          USER,
+          purchaseForm({
+            categoryId: s.categoryId,
+            partnerId: s.a,
+            purchaseDate: "2091-03-05",
+            lines: [{ ...weightLine(s.specL, "100", "98", "200"), unitPriceTaxMode }],
+          }),
+          db,
+        );
+      await save("exclusive");
+      await save("inclusive");
+      const flow = await readSupplierFlow(
+        { partnerId: s.a, itemId: s.itemId, from: "2091-03-01", to: "2091-03-31" },
+        db,
+      );
+      const amount = (m: string) => flow.purchases.find((r) => r.unitPriceTaxMode === m)!.lineAmount;
+      expect(flow.purchaseTotals).toMatchObject({ taxExcluded: amount("exclusive"), taxIncluded: amount("inclusive") });
+      expect(flow.purchaseTotals.taxIncluded).toBeGreaterThan(0);
+    }));
+
+  it("仕入が上限を超えても上限までを出して truncated", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      await savePurchase(
+        USER,
+        purchaseForm({
+          categoryId: s.categoryId,
+          partnerId: s.a,
+          purchaseDate: "2091-03-05",
+          lines: Array.from({ length: FLOW_ROW_LIMIT + 1 }, () => weightLine(s.specL, "1", "1", "1")),
+        }),
+        db,
+      );
+      const flow = await readSupplierFlow(
+        { partnerId: s.a, itemId: s.itemId, from: "2091-03-01", to: "2091-03-31" },
+        db,
+      );
+      expect(flow.purchases).toHaveLength(FLOW_ROW_LIMIT);
+      expect(flow.truncated).toBe(true);
+      expect(flow.purchaseTotals.settled).toBe(String(FLOW_ROW_LIMIT + 1));
     }));
 
   it("上限を超えたら上限までを出して truncated", () =>

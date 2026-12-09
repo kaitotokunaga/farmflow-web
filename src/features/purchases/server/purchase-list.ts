@@ -49,6 +49,8 @@ import {
   type PurchaseListFilter,
 } from "../rules/purchase-list";
 
+import { decOrNull } from "./decimal";
+
 export const PAGE_SIZE = 50;
 
 export type PurchaseDocumentRow = {
@@ -186,8 +188,6 @@ type LineData = {
   grossQuantity: string | null;
   quantity: string | null;
 };
-
-const decOrNull = (s: string | null) => (s === null ? null : Decimal.parse(s));
 
 export async function readAuxiliaries(db: Db, lineIds: string[]) {
   return lineIds.length === 0

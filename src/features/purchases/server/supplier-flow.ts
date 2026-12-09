@@ -18,7 +18,7 @@ import {
 
 import { FLOW_ROW_LIMIT, type SupplierFlowFilter } from "../rules/supplier-flow";
 
-import { specTitle } from "./purchase-list";
+import { amountSums, specTitle } from "./purchase-list";
 
 export type FlowPurchaseRow = {
   documentId: string;
@@ -33,6 +33,7 @@ export type FlowPurchaseRow = {
   quantity: string | null;
   unitPrice: string;
   lineAmount: number | null;
+  unitPriceTaxMode: "exclusive" | "inclusive";
   /** 支払に入っている（直せない） */
   paid: boolean;
 };
@@ -47,7 +48,14 @@ export type FlowSaleRow = {
 };
 export type SupplierFlow = {
   purchases: FlowPurchaseRow[];
-  purchaseTotals: { gross: string; inbound: string; settled: string; amount: string; unsettledCount: number };
+  purchaseTotals: {
+    gross: string;
+    inbound: string;
+    settled: string;
+    taxExcluded: number;
+    taxIncluded: number;
+    unsettledCount: number;
+  };
   sales: FlowSaleRow[];
   salesTotal: string;
   truncated: boolean;
@@ -129,6 +137,7 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
         quantity: purchaseLines.quantity,
         unitPrice: purchaseLines.unitPrice,
         lineAmount: purchaseLines.lineAmount,
+        unitPriceTaxMode: purchaseLines.unitPriceTaxMode,
         settlementUnitId: purchaseDocuments.settlementUnitId,
       })
       .from(purchaseLines)
@@ -145,7 +154,7 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
         gross: sql<string>`coalesce(sum(${purchaseLines.grossQuantity}), 0)`,
         inbound: sql<string>`coalesce(sum(${purchaseLines.inboundQuantity}), 0)`,
         settled: sql<string>`coalesce(sum(${purchaseLines.quantity}), 0)`,
-        amount: sql<string>`coalesce(sum(${purchaseLines.lineAmount}), 0)`,
+        ...amountSums,
         unsettledCount: sql<string>`count(*) filter (where ${purchaseLines.quantity} is null)`,
       })
       .from(purchaseLines)
@@ -192,13 +201,15 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
       quantity: keyOrNull(r.quantity),
       unitPrice: key(r.unitPrice),
       lineAmount: r.lineAmount,
+      unitPriceTaxMode: r.unitPriceTaxMode,
       paid: r.settlementUnitId !== null,
     })),
     purchaseTotals: {
       gross: key(pt.gross),
       inbound: key(pt.inbound),
       settled: key(pt.settled),
-      amount: key(pt.amount),
+      taxExcluded: Number(pt.taxExcluded),
+      taxIncluded: Number(pt.taxIncluded),
       unsettledCount: Number(pt.unsettledCount),
     },
     sales: saleRows.slice(0, FLOW_ROW_LIMIT).map((r) => ({

@@ -7,16 +7,22 @@ import { purchaseDocuments, purchaseDocumentVersions, purchaseLines, settlementU
 import { CONFLICT_MESSAGE, NOT_FOUND_MESSAGE } from "@/platform/errors";
 import {
   lineForm,
+  harvestForm,
+  harvestLine,
   purchaseForm,
   seedAuxiliaryType,
   seedCategory,
+  seedHarvestCategory,
   seedPartner,
   seedSpec,
   USER,
 } from "@/testing/purchase-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
+import { VOIDED_MESSAGE } from "../rules/purchase-input";
 import { SettleLineInput } from "../rules/supplier-flow";
+import { deletePurchase } from "./delete-purchase";
+import { saveHarvest } from "./save-harvest";
 import { readPurchaseSnapshot, savePurchase } from "./save-purchase";
 import { settlePurchaseLine } from "./settle-purchase-line";
 
@@ -129,6 +135,25 @@ describe("settlePurchaseLine", () => {
       ).rejects.toThrow("支払 S-T-0920 に入っているため、支払の画面ができるまで直せません。");
       const [l1] = await linesOf(db, s.id);
       expect(l1.quantity).toBeNull();
+    }));
+
+  it("取り消した仕入は伝票 1 と同じ誤りで拒む", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      await deletePurchase(USER, { id: s.id, version: 1 }, db);
+      await expect(
+        settlePurchaseLine(USER, input({ documentId: s.id, lineId: s.l1.id, version: 2, quantity: "98" }), db),
+      ).rejects.toThrow(VOIDED_MESSAGE);
+    }));
+
+  it("収穫の伝票は notFound", () =>
+    withRollback(async (db) => {
+      const c = await seedHarvestCategory(db);
+      const { id } = await saveHarvest(USER, harvestForm({ lines: [harvestLine({ specId: c.specId })] }), db);
+      const [hl] = await linesOf(db, id);
+      await expect(
+        settlePurchaseLine(USER, input({ documentId: id, lineId: hl.id, quantity: "98" }), db),
+      ).rejects.toThrow(NOT_FOUND_MESSAGE);
     }));
 
   it("別の伝票の明細 ID・無い伝票は notFound", () =>

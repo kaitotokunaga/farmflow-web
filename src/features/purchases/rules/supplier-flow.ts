@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Id } from "@/core/id";
 import type { DateOnly } from "@/core/primitives";
 
+import { formatLineAmount, totalLines } from "./purchase-amounts";
 import { DecimalText, DECIMAL_MESSAGE, Version } from "./purchase-input";
 import { parsePeriod, pick, type Query } from "./purchase-list";
 
@@ -38,3 +39,25 @@ export const SettleLineInput = z.object({
   unitPrice: DecimalText.refine((d) => d !== null, DECIMAL_MESSAGE),
 });
 export type SettleLineInput = z.infer<typeof SettleLineInput>;
+
+/** 単価の表示。0 は未入力 */
+export const flowUnitPriceText = (unitPrice: string): string => (unitPrice === "0" ? "単価未入力" : unitPrice);
+
+/** 行の金額の表示。未確定（null）は空（清算重量の列が「未確定」を出す） */
+export const flowAmountText = (amount: number | null, mode: "exclusive" | "inclusive"): string =>
+  amount === null ? "" : formatLineAmount(amount, mode);
+
+type FlowTotals = {
+  gross: string;
+  inbound: string;
+  settled: string;
+  taxExcluded: number;
+  taxIncluded: number;
+  unsettledCount: number;
+};
+
+/** 仕入の合計の 1 行。金額は税区分ごと（伝票・一覧と同じ） */
+export function flowPurchaseTotalText(t: FlowTotals): string {
+  const amount = totalLines({ taxExcluded: t.taxExcluded, taxIncluded: t.taxIncluded, unconfirmed: false }).join("／");
+  return `総重量 ${t.gross}・入庫重量 ${t.inbound}・清算重量 ${t.settled}・金額 ${amount}・未確定 ${t.unsettledCount} 件`;
+}

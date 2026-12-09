@@ -10,11 +10,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateSlash } from "@/core/date-only";
-import { Decimal, formatN0 } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
-import type { SupplierFlowFilter as Filter } from "../rules/supplier-flow";
+import {
+  flowAmountText,
+  flowPurchaseTotalText,
+  flowUnitPriceText,
+  type SupplierFlowFilter as Filter,
+} from "../rules/supplier-flow";
 import type { FlowPurchaseRow, SupplierFlow } from "../server/supplier-flow";
 import { SupplierFlowFilter, type FlowChoices } from "./supplier-flow-filter";
 
@@ -27,7 +31,6 @@ type Settle = (input: {
 }) => Promise<ActionResult<{ id: string; version: number }>>;
 
 const num = "text-right tabular-nums";
-const yen = (s: string) => formatN0(Decimal.parse(s));
 const total = "rounded-lg bg-amount px-3 py-1.5 text-sm text-amount-foreground tabular-nums";
 
 export function SupplierFlowView({
@@ -132,10 +135,8 @@ function Purchases({ flow, categoryId, settle }: { flow: SupplierFlow; categoryI
                 <TableRow key={r.lineId}>
                   <RowHead row={r} categoryId={categoryId} />
                   <TableCell className={num}>{r.quantity ?? "未確定"}</TableCell>
-                  <TableCell className={num}>{r.unitPrice === "0" ? "単価未入力" : r.unitPrice}</TableCell>
-                  <TableCell className={num}>
-                    {r.lineAmount === null ? "" : formatN0(Decimal.fromInt(r.lineAmount))}
-                  </TableCell>
+                  <TableCell className={num}>{flowUnitPriceText(r.unitPrice)}</TableCell>
+                  <TableCell className={num}>{flowAmountText(r.lineAmount, r.unitPriceTaxMode)}</TableCell>
                   <TableCell>
                     {r.paid ? (
                       <Badge variant="secondary">支払済み</Badge>
@@ -152,8 +153,7 @@ function Purchases({ flow, categoryId, settle }: { flow: SupplierFlow; categoryI
         </Table>
       </div>
       <p role="status" aria-label="仕入の合計" className={total}>
-        総重量 {t.gross}・入庫重量 {t.inbound}・清算重量 {t.settled}・金額 {yen(t.amount)} 円・未確定 {t.unsettledCount}{" "}
-        件
+        {flowPurchaseTotalText(t)}
       </p>
     </section>
   );
