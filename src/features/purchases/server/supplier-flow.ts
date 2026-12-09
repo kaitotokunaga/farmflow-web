@@ -36,6 +36,8 @@ export type FlowPurchaseRow = {
   unitPriceTaxMode: "exclusive" | "inclusive";
   /** 支払に入っている（直せない） */
   paid: boolean;
+  /** 入庫重量を厳密に管理する区分（振り分けで入庫重量を入れる） */
+  requiresStrictInboundQuantity: boolean;
 };
 export type FlowSaleRow = {
   lineId: string;
@@ -139,6 +141,7 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
         lineAmount: purchaseLines.lineAmount,
         unitPriceTaxMode: purchaseLines.unitPriceTaxMode,
         settlementUnitId: purchaseDocuments.settlementUnitId,
+        requiresStrictInboundQuantity: itemCategories.requiresStrictInboundQuantity,
       })
       .from(purchaseLines)
       .innerJoin(purchaseDocuments, eq(purchaseDocuments.id, purchaseLines.documentId))
@@ -203,6 +206,7 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
       lineAmount: r.lineAmount,
       unitPriceTaxMode: r.unitPriceTaxMode,
       paid: r.settlementUnitId !== null,
+      requiresStrictInboundQuantity: r.requiresStrictInboundQuantity,
     })),
     purchaseTotals: {
       gross: key(pt.gross),

@@ -1,7 +1,7 @@
 "use client";
-// 責務: 仕入先ごとの流れ（左に仕入・右に販売と合計。仕入の行でその場に清算重量・単価を入れて確定）。設計 2026-12-09-supplier-flow §4
+// 責務: 仕入先ごとの流れ（左に仕入・右に販売と合計。仕入の行でその場に清算重量・単価を入れて確定、総重量の一部を振り分け）。設計 2026-12-09-supplier-flow §4・2026-12-10-purchase-line-split §4.5
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { Fragment, useState, useTransition } from "react";
 
 import { BusyOverlay } from "@/components/form/busy-overlay";
 import { FormMessage } from "@/components/form/field";
@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateSlash } from "@/core/date-only";
+import { Decimal } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
@@ -29,6 +30,17 @@ type Settle = (input: {
   quantity: string;
   unitPrice: string;
 }) => Promise<ActionResult<{ id: string; version: number }>>;
+type Split = (input: {
+  documentId: string;
+  version: number;
+  lineId: string;
+  grossQuantity: string;
+  inboundQuantity: string;
+  quantity: string;
+  unitPrice: string;
+}) => Promise<ActionResult<{ id: string; version: number }>>;
+type SplitValues = { grossQuantity: string; inboundQuantity: string; quantity: string; unitPrice: string };
+type Editing = { lineId: string; mode: "settle" | "split" } | null;
 
 const num = "text-right tabular-nums";
 const total = "rounded-lg bg-amount px-3 py-1.5 text-sm text-amount-foreground tabular-nums";
@@ -39,6 +51,7 @@ export function SupplierFlowView({
   choices,
   flow,
   settle,
+  split,
 }: {
   today: DateOnly;
   filter: Filter;
@@ -46,6 +59,7 @@ export function SupplierFlowView({
   /** 仕入先・品目を選んでいなければ null */
   flow: SupplierFlow | null;
   settle: Settle;
+  split: Split;
 }) {
   const categoryId = choices.items.find((i) => i.id === filter.itemId)?.categoryId;
   return (
@@ -64,7 +78,7 @@ export function SupplierFlowView({
             </p>
           )}
           <div className="grid min-w-0 gap-4 2xl:grid-cols-[3fr_2fr]">
-            <Purchases flow={flow} categoryId={categoryId} settle={settle} />
+            <Purchases flow={flow} categoryId={categoryId} settle={settle} split={split} />
             <Sales flow={flow} />
           </div>
         </>
@@ -73,22 +87,33 @@ export function SupplierFlowView({
   );
 }
 
-function Purchases({ flow, categoryId, settle }: { flow: SupplierFlow; categoryId: string; settle: Settle }) {
-  const [editing, setEditing] = useState<string | null>(null);
+function Purchases({
+  flow,
+  categoryId,
+  settle,
+  split,
+}: {
+  flow: SupplierFlow;
+  categoryId: string;
+  settle: Settle;
+  split: Split;
+}) {
+  const [editing, setEditing] = useState<Editing>(null);
   const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
   const [pending, startTransition] = useTransition();
   const t = flow.purchaseTotals;
 
-  const edit = (lineId: string | null) => {
-    setEditing(lineId);
+  const edit = (next: Editing) => {
+    setEditing(next);
     setErrors(NO_FORM_ERRORS);
   };
-  const save = (r: FlowPurchaseRow, quantity: string, unitPrice: string) =>
+  const run = (call: () => Promise<ActionResult<unknown>>) =>
     startTransition(async () => {
-      const res = await settle({ documentId: r.documentId, version: r.version, lineId: r.lineId, quantity, unitPrice });
+      const res = await call();
       if (res.ok) edit(null);
       else setErrors(toFormErrors(res.error));
     });
+  const key = (r: FlowPurchaseRow) => ({ documentId: r.documentId, version: r.version, lineId: r.lineId });
 
   return (
     <section aria-labelledby="flow-purchases" className="flex min-w-0 flex-col gap-2">
@@ -121,32 +146,60 @@ function Purchases({ flow, categoryId, settle }: { flow: SupplierFlow; categoryI
               </TableRow>
             )}
             {flow.purchases.map((r) =>
-              editing === r.lineId ? (
+              editing?.lineId === r.lineId && editing.mode === "settle" ? (
                 <EditRow
                   key={r.lineId}
                   row={r}
                   categoryId={categoryId}
                   errors={errors}
                   pending={pending}
-                  onSave={(q, p) => save(r, q, p)}
+                  onSave={(quantity, unitPrice) => run(() => settle({ ...key(r), quantity, unitPrice }))}
                   onCancel={() => edit(null)}
                 />
               ) : (
-                <TableRow key={r.lineId}>
-                  <RowHead row={r} categoryId={categoryId} />
-                  <TableCell className={num}>{r.quantity ?? "未確定"}</TableCell>
-                  <TableCell className={num}>{flowUnitPriceText(r.unitPrice)}</TableCell>
-                  <TableCell className={num}>{flowAmountText(r.lineAmount, r.unitPriceTaxMode)}</TableCell>
-                  <TableCell>
-                    {r.paid ? (
-                      <Badge variant="secondary">支払済み</Badge>
-                    ) : (
-                      <Button size="sm" variant="outline" disabled={pending} onClick={() => edit(r.lineId)}>
-                        入力
-                      </Button>
-                    )}
-                  </TableCell>
-                </TableRow>
+                <Fragment key={r.lineId}>
+                  <TableRow>
+                    <RowHead row={r} categoryId={categoryId} />
+                    <TableCell className={num}>{r.quantity ?? "未確定"}</TableCell>
+                    <TableCell className={num}>{flowUnitPriceText(r.unitPrice)}</TableCell>
+                    <TableCell className={num}>{flowAmountText(r.lineAmount, r.unitPriceTaxMode)}</TableCell>
+                    <TableCell>
+                      {r.paid ? (
+                        <Badge variant="secondary">支払済み</Badge>
+                      ) : (
+                        <div className="flex gap-1">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() => edit({ lineId: r.lineId, mode: "settle" })}
+                          >
+                            入力
+                          </Button>
+                          {canSplit(r) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={pending}
+                              onClick={() => edit({ lineId: r.lineId, mode: "split" })}
+                            >
+                              振り分け
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                  {editing?.lineId === r.lineId && editing.mode === "split" && (
+                    <SplitRow
+                      row={r}
+                      errors={errors}
+                      pending={pending}
+                      onSave={(v) => run(() => split({ ...key(r), ...v }))}
+                      onCancel={() => edit(null)}
+                    />
+                  )}
+                </Fragment>
               ),
             )}
           </TableBody>
@@ -156,6 +209,115 @@ function Purchases({ flow, categoryId, settle }: { flow: SupplierFlow; categoryI
         {flowPurchaseTotalText(t)}
       </p>
     </section>
+  );
+}
+
+/** 振り分けられるのは、未確定・支払前・総重量が正の明細（設計 2026-12-10-purchase-line-split §4.1） */
+const canSplit = (r: FlowPurchaseRow) =>
+  r.quantity === null && !r.paid && r.grossQuantity !== null && Decimal.parse(r.grossQuantity).sign() > 0;
+
+function NumField({
+  label,
+  value,
+  onChange,
+  errors,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  errors?: string[];
+}) {
+  return (
+    <TableCell className="align-top">
+      <Input
+        aria-label={label}
+        inputMode="decimal"
+        className="w-24 text-right tabular-nums"
+        value={value}
+        aria-invalid={errors ? true : undefined}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {errors?.map((m) => (
+        <p key={m} className="max-w-48 pt-1 text-xs whitespace-normal text-destructive">
+          {m}
+        </p>
+      ))}
+    </TableCell>
+  );
+}
+
+function SaveCancel({ pending, onSave, onCancel }: { pending: boolean; onSave: () => void; onCancel: () => void }) {
+  return (
+    <TableCell className="align-top">
+      <div className="flex gap-1">
+        <Button size="sm" disabled={pending} onClick={onSave}>
+          保存
+        </Button>
+        <Button size="sm" variant="outline" disabled={pending} onClick={onCancel}>
+          やめる
+        </Button>
+      </div>
+    </TableCell>
+  );
+}
+
+/** 元の行の下に開く。振り分けた分が確定した明細として元の明細の後ろに足される */
+function SplitRow({
+  row,
+  errors,
+  pending,
+  onSave,
+  onCancel,
+}: {
+  row: FlowPurchaseRow;
+  errors: FormErrors;
+  pending: boolean;
+  onSave: (v: SplitValues) => void;
+  onCancel: () => void;
+}) {
+  const [v, setV] = useState<SplitValues>({
+    grossQuantity: "",
+    inboundQuantity: "",
+    quantity: "",
+    unitPrice: row.unitPrice,
+  });
+  const set = (k: keyof SplitValues) => (value: string) => setV((o) => ({ ...o, [k]: value }));
+  return (
+    <TableRow className="bg-muted/40 hover:bg-muted/40">
+      <TableCell colSpan={3} className="align-top text-sm text-muted-foreground">
+        振り分け（残りは未確定のまま）
+      </TableCell>
+      <NumField
+        label="振り分ける総重量"
+        value={v.grossQuantity}
+        onChange={set("grossQuantity")}
+        errors={errors.fields.grossQuantity}
+      />
+      {row.requiresStrictInboundQuantity ? (
+        <NumField
+          label="振り分ける入庫重量"
+          value={v.inboundQuantity}
+          onChange={set("inboundQuantity")}
+          errors={errors.fields.inboundQuantity}
+        />
+      ) : (
+        <TableCell />
+      )}
+      <NumField
+        label="振り分けの清算重量"
+        value={v.quantity}
+        onChange={set("quantity")}
+        errors={errors.fields.quantity}
+      />
+      <NumField
+        label="振り分けの単価"
+        value={v.unitPrice}
+        onChange={set("unitPrice")}
+        errors={errors.fields.unitPrice}
+      />
+      <TableCell />
+      <SaveCancel pending={pending} onSave={() => onSave(v)} onCancel={onCancel} />
+    </TableRow>
   );
 }
 
@@ -192,39 +354,13 @@ function EditRow({
 }) {
   const [quantity, setQuantity] = useState(row.quantity ?? "");
   const [unitPrice, setUnitPrice] = useState(row.unitPrice);
-  const field = (label: string, value: string, set: (v: string) => void, errs?: string[]) => (
-    <TableCell className="align-top">
-      <Input
-        aria-label={label}
-        inputMode="decimal"
-        className="w-24 text-right tabular-nums"
-        value={value}
-        aria-invalid={errs ? true : undefined}
-        onChange={(e) => set(e.target.value)}
-      />
-      {errs?.map((m) => (
-        <p key={m} className="pt-1 text-xs whitespace-normal text-destructive">
-          {m}
-        </p>
-      ))}
-    </TableCell>
-  );
   return (
     <TableRow>
       <RowHead row={row} categoryId={categoryId} />
-      {field("清算重量", quantity, setQuantity, errors.fields.quantity)}
-      {field("単価", unitPrice, setUnitPrice, errors.fields.unitPrice)}
+      <NumField label="清算重量" value={quantity} onChange={setQuantity} errors={errors.fields.quantity} />
+      <NumField label="単価" value={unitPrice} onChange={setUnitPrice} errors={errors.fields.unitPrice} />
       <TableCell />
-      <TableCell className="align-top">
-        <div className="flex gap-1">
-          <Button size="sm" disabled={pending} onClick={() => onSave(quantity, unitPrice)}>
-            保存
-          </Button>
-          <Button size="sm" variant="outline" disabled={pending} onClick={onCancel}>
-            やめる
-          </Button>
-        </div>
-      </TableCell>
+      <SaveCancel pending={pending} onSave={() => onSave(quantity, unitPrice)} onCancel={onCancel} />
     </TableRow>
   );
 }

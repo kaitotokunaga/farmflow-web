@@ -1,4 +1,4 @@
-// 責務: 仕入先ごとの流れ（仕入一覧の未確定の行から開く → 左に仕入・右に販売と合計 → その行で清算重量・単価を入れて確定 → 詳細と一致）
+// 責務: 仕入先ごとの流れ（仕入一覧の未確定の行から開く → 左に仕入・右に販売と合計 → 総重量の一部を振り分け → その行で清算重量・単価を入れて確定 → 詳細と一致）
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
 
@@ -144,19 +144,43 @@ test("仕入先ごとの流れ: 一覧の未確定から開く → 左に仕入�
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
+  await test.step("未確定の行で［振り分け］→ 総重量 20・清算重量 19・単価 10 → 元の行は 30 で未確定、その下に 20 の確定した行。合計の総重量は 50 のまま", async () => {
+    await row.getByRole("button", { name: "振り分け" }).click();
+    const form = purchases.locator("tbody tr").filter({ has: page.getByLabel("振り分ける総重量") });
+    // 全部は振り分けられない
+    await form.getByLabel("振り分ける総重量").fill("50");
+    await form.getByLabel("振り分けの清算重量").fill("19");
+    await form.getByLabel("振り分けの単価").fill("10");
+    await form.getByRole("button", { name: "保存" }).click();
+    await expect(form).toContainText("元の総重量より小さい値を入れてください。");
+    await page.screenshot({ path: `${SHOT_DIR}/supplier-flow-split.png`, fullPage: true });
+    await form.getByLabel("振り分ける総重量").fill("20");
+    await form.getByRole("button", { name: "保存" }).click();
+    await expect(row).toHaveCount(2, { timeout: 30_000 });
+    await expect(row.first()).toContainText("30");
+    await expect(row.first()).toContainText("未確定");
+    await expect(row.nth(1)).toContainText("20");
+    await expect(row.nth(1)).toContainText("190");
+    await expect(purchases.getByRole("status", { name: "仕入の合計" })).toContainText("総重量 50");
+    await expect(purchases.getByRole("status", { name: "仕入の合計" })).toContainText("未確定 1 件");
+  });
+
   await test.step("未確定の行で［入力］→ 清算重量・単価 → ［保存］→ 行が確定し金額が出る。仕入の詳細を開くと同じ清算重量・金額", async () => {
-    await row.getByRole("button", { name: "入力" }).click();
-    await row.getByLabel("清算重量").fill("40");
-    await row.getByLabel("単価").fill("12");
-    await row.getByRole("button", { name: "保存" }).click();
-    await expect(row.getByRole("button", { name: "入力" })).toBeVisible({ timeout: 30_000 });
-    await expect(row).not.toContainText("未確定");
-    await expect(row).toContainText("480");
+    const first = row.first();
+    await first.getByRole("button", { name: "入力" }).click();
+    await first.getByLabel("清算重量").fill("40");
+    await first.getByLabel("単価").fill("12");
+    await first.getByRole("button", { name: "保存" }).click();
+    await expect(first.getByRole("button", { name: "入力" })).toBeVisible({ timeout: 30_000 });
+    await expect(first).not.toContainText("未確定");
+    await expect(first).toContainText("480");
     await expect(purchases.getByRole("status", { name: "仕入の合計" })).toContainText("未確定 0 件");
 
     await page.goto(detailUrl);
     await expect(line(page, 1).getByLabel(/^清算重量/)).toHaveValue("40");
     await expect(line(page, 1).getByLabel("単価(円)")).toHaveValue("12");
-    await expect(page.getByRole("region", { name: "合計" })).toContainText("外税 480 円");
+    await expect(line(page, 2).getByLabel(/^総重量/)).toHaveValue("20");
+    await expect(line(page, 2).getByLabel(/^清算重量/)).toHaveValue("19");
+    await expect(page.getByRole("region", { name: "合計" })).toContainText("外税 670 円");
   });
 });
