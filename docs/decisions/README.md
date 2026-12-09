@@ -19,3 +19,5 @@
 | [011](011-shadcn-generated-files.md) | shadcn の生成物は責務コメントと import 経路の規約から外す | 採用（2026-12） |
 | [012](012-masters-review-alignment.md) | マスタの区切りの見直しでそろえたこと（E2E の後片付け・見つからない誤り・数値の欄・フォームの誤り） | 採用（2026-12） |
 | [013](013-spec-price-revisions.md) | 規格の単価は改定（日付つき）で持ち、取引先ごとの例外単価をやめる | 採用（2026-12） |
+| [014](014-winui-parity-display-and-harvest-rounding.md) | 日付の表示を yyyy/MM/dd に、収穫の端数処理を新規は切り捨てに、仕入一覧の合計と範囲を WinUI の動きに | 採用（2026-12） |
+| [015](015-conventions-by-best-practice.md) | 規約を最適かで見直す（集計は SQL 可・表示の整形も rules でテスト・画面は server の型を import type・ID は core・確認の待ちは削除と取消だけ） | 採用（2026-12） |

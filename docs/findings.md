@@ -152,15 +152,15 @@
 | `src/migration` が機能の定数を import できず、値を SQL に写している（当初の日付・メモ。照合は memo = '当初' で探す） | 1 | 2026-12-06 | 単価の改定の harness-reviewer | |
 | 選択の欄の作りが揃っていない（素の `<select>` と `SELECT_CLASS` の写しが 5 ファイル、高さが Input と 1px 違い、フォーカスと誤りの色が無い） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | `NativeSelect` と規約 A5（UI は依頼者が任せた） |
 | 色の直書き（`bg-blue-50 dark:bg-blue-950` など） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | トークン `amount`・`notice` と規約 A5 |
-| ID の検査が 2 通り（masters は `MasterId`、purchases は rules の中の `z.guid()`。purchases の rules は client から使うので masters を読めない。仕入一覧の `parseListFilter` も `z.guid()`） | 3 | 2026-12-07 | 仕入の入力・仕入一覧・収穫の harness-reviewer | F-028 |
+| ID の検査が 2 通り（masters は `MasterId`、purchases は rules の中の `z.guid()`。purchases の rules は client から使うので masters を読めない。仕入一覧の `parseListFilter` も `z.guid()`） | 3 | 2026-12-07 | 仕入の入力・仕入一覧・収穫の harness-reviewer | core の ID（ADR 015） |
 | core の日付の型が混ざる（`core/unit-price.ts` は `string`、`core/money-rounding.ts` は `DateOnly`） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
 | 日付の計算が app に出ている（仕入の一覧の月送り `shift`。A2 は app の整形だけ） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | 解消（仕入一覧で `periodPreset` を rules に） |
 | E2E のスクリーンショットの置き場が揃っていない（purchases.spec は環境変数、他は `test-results/` 直書き） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
 | 画面の中で規則の判断をしている（仕入先を変えたときの税率の入れ直し `resetTaxes` が purchase-form.tsx にあり単体テストが無い） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
-| 画面の部品が server の戻り値の型を import できず、行の型を手で二重に書いている（仕入一覧の `DocumentRow`・`LineRow` と server の `PurchaseDocumentRow`・`PurchaseLineRow`。収穫の `Row`・`HarvestFormValues`。伝票 1 の一覧の `Row`。下書きの `QuickFormData`・`DraftListRow`） | 4 | 2026-12-09 | 仕入の入力・仕入一覧・収穫・下書きの harness-reviewer | F-027 |
-| 金額・数量の集計を server の SQL で書いている（仕入一覧の合計の `sum`、収穫の品目×規格の `sum(quantity)`）。設計は許すが、F7「server で金額の計算を書かない」の例外が規約に無い | 2 | 2026-12-07 | 仕入一覧・収穫の harness-reviewer | 昇格待ち（F7 に例外を書くか） |
-| 規則が表示の文字列を返す（`summaryText`・`lineCaption`・`specQuantityText`・`harvestLineTitle`。既存の `totalLines` と同じ流儀。server の `listPurchaseDrafts` も文言を組む）。C5 の例外の範囲が規約に無い | 3 | 2026-12-09 | 仕入一覧・収穫・下書きの harness-reviewer | 昇格待ち（C5 に例外を書くか） |
-| 「規格を使う区分は裏の規格を出さない」の条件 `isBase <> usesSpecs` が 4 か所に写されている（harvest-forms・save-harvest・purchase-forms・purchase-drafts） | 2 | 2026-12-09 | 収穫・下書きの harness-reviewer | 昇格待ち（SQL の共通の式に出すか） |
+| 画面の部品が server の戻り値の型を import できず、行の型を手で二重に書いている（仕入一覧の `DocumentRow`・`LineRow` と server の `PurchaseDocumentRow`・`PurchaseLineRow`。収穫の `Row`・`HarvestFormValues`。伝票 1 の一覧の `Row`。下書きの `QuickFormData`・`DraftListRow`） | 4 | 2026-12-09 | 仕入の入力・仕入一覧・収穫・下書きの harness-reviewer | `import type` を許す（ADR 015） |
+| 金額・数量の集計を server の SQL で書いている（仕入一覧の合計の `sum`、収穫の品目×規格の `sum(quantity)`）。設計は許すが、F7「server で金額の計算を書かない」の例外が規約に無い | 2 | 2026-12-07 | 仕入一覧・収穫の harness-reviewer | F7 を書き換え（ADR 015） |
+| 規則が表示の文字列を返す（`summaryText`・`lineCaption`・`specQuantityText`・`harvestLineTitle`。既存の `totalLines` と同じ流儀。server の `listPurchaseDrafts` も文言を組む）。C5 の例外の範囲が規約に無い | 3 | 2026-12-09 | 仕入一覧・収穫・下書きの harness-reviewer | C5 を書き換え（ADR 015） |
+| 「規格を使う区分は裏の規格を出さない」の条件 `isBase <> usesSpecs` が 4 か所に写されている（harvest-forms・save-harvest・purchase-forms・purchase-drafts） | 2 | 2026-12-09 | 収穫・下書きの harness-reviewer | 共通の式に（ADR 015） |
 | 収穫のフォーム（harvest-form.tsx）と `validate()` が仕入のフォームの写しに近い。部品を共有するか決まっていない | 1 | 2026-12-07 | 収穫の harness-reviewer | |
 | 版を持たず物理削除する作業メモの表（`purchase_drafts`）が F6（版の規約）の対象外であることが規約に無い | 1 | 2026-12-09 | 下書きの harness-reviewer | |
 | 「開けるか」の判断（仕上げ済み・区分の停止で一覧へ戻す）が app のページに 2 か所書かれている | 1 | 2026-12-09 | 下書きの harness-reviewer | |
@@ -187,4 +187,6 @@
 | F-024 | 数値の欄の変換の決まりが無い | 案 A: `core/number-field` の `numberFromField` と規約 F14（ADR 012） |
 | F-025 | フォームの誤りの持ち方が画面ごとに揺れる | 案 A: `FormErrors`・`toFormErrors`・`FormMessage` と規約 F13（ADR 012） |
 | F-022 | 規格の基本単価を期間つきで登録する（マトリクス） | 改定（日付）で持ち、例外単価をやめる（[ADR 013](decisions/013-spec-price-revisions.md)） |
+| F-027 | 画面の部品が server の行の型を使えない | 案 B: `import type` だけ許す（[ADR 015](decisions/015-conventions-by-best-practice.md)） |
+| F-028 | ID の検査の書き方が 2 通り | 案 A: core の ID（ADR 015） |
 | F-029 | 一覧の日付の表示形式 | WinUI と同じ yyyy/MM/dd（[ADR 014](decisions/014-winui-parity-display-and-harvest-rounding.md)） |
