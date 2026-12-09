@@ -25,6 +25,10 @@ type Weights = { grossQuantity: Decimal; inboundQuantity: Decimal };
 export type SplitResult =
   { ok: true; rest: Weights; part: Weights } | { ok: false; fieldErrors: Record<string, string[]> };
 
+/** 振り分けられるのは、重量清算で未確定・総重量が正の明細（設計 §4.1。支払前かは保存の検査が見る） */
+export const isSplittable = (line: { weightSettlement: boolean; settled: boolean; grossQuantity: Decimal | null }) =>
+  line.weightSettlement && !line.settled && line.grossQuantity !== null && line.grossQuantity.sign() > 0;
+
 const between = (v: Decimal, max: Decimal) => v.sign() > 0 && v.compare(max) < 0;
 
 /** 元の明細から振り分ける分を切り出す。総重量・入庫重量の合計は変わらない */

@@ -57,7 +57,13 @@ async function setup(db: Db) {
   return { id, l1, partnerId };
 }
 
-const input = (o: { documentId: string; lineId: string; version?: number; grossQuantity?: string }) =>
+const input = (o: {
+  documentId: string;
+  lineId: string;
+  version?: number;
+  grossQuantity?: string;
+  inboundQuantity?: string;
+}) =>
   SplitLineInput.parse({
     version: 1,
     grossQuantity: "400",
@@ -67,7 +73,70 @@ const input = (o: { documentId: string; lineId: string; version?: number; grossQ
     ...o,
   });
 
+/** 厳密な区分に 3 明細（真ん中を振り分ける。最後は総重量が負） */
+async function setupStrict(db: Db) {
+  const c = await seedCategory(db, {
+    pricingMode: "weight_settlement",
+    splitInventoryBySupplier: true,
+    requiresStrictInboundQuantity: true,
+  });
+  const partnerId = await seedPartner(db);
+  const line = (gross: string, inbound: string) =>
+    lineForm({
+      specId: c.specId,
+      pricingMode: "weight_settlement",
+      requiresStrictInboundQuantity: true,
+      grossQuantity: gross,
+      inboundQuantity: inbound,
+      quantity: "",
+      unitPrice: "100",
+    });
+  const { id } = await savePurchase(
+    USER,
+    purchaseForm({
+      categoryId: c.categoryId,
+      partnerId,
+      lines: [line("10", "9"), line("1000", "950"), line("-5", "-5")],
+    }),
+    db,
+  );
+  return { id, lines: await linesOf(db, id) };
+}
+
 describe("splitPurchaseLine", () => {
+  it("厳密な区分: 入庫重量を入力から引き、新しい明細は元のすぐ後ろ（最後ではない）。入庫重量の合計は同じ", () =>
+    withRollback(async (db) => {
+      const s = await setupStrict(db);
+      await splitPurchaseLine(
+        USER,
+        input({ documentId: s.id, lineId: s.lines[1].id, grossQuantity: "400", inboundQuantity: "380" }),
+        db,
+      );
+      const after = await linesOf(db, s.id);
+      expect(after.map((l) => [l.grossQuantity, l.inboundQuantity, l.quantity])).toEqual([
+        ["10.0000", "9.0000", null],
+        ["600.0000", "570.0000", null],
+        ["400.0000", "380.0000", "390.0000"],
+        ["-5.0000", "-5.0000", null],
+      ]);
+      expect(after[1].id).toBe(s.lines[1].id);
+      const sum = (ls: typeof after) => ls.reduce((a, l) => a + Number(l.inboundQuantity), 0);
+      expect(sum(after)).toBe(sum(s.lines));
+    }));
+
+  it("総重量が負の明細は入力の誤りで、保存しない", () =>
+    withRollback(async (db) => {
+      const s = await setupStrict(db);
+      const e = await splitPurchaseLine(
+        USER,
+        input({ documentId: s.id, lineId: s.lines[2].id, grossQuantity: "1" }),
+        db,
+      ).catch((x) => x);
+      expect(e).toBeInstanceOf(BusinessError);
+      expect(e.code).toBe("invalid_input");
+      expect(await versionCount(db, s.id)).toBe(1);
+    }));
+
   it("1000 から 400 を振り分けると、元が 600 で未確定、すぐ後ろに 400 の確定した明細が増える", () =>
     withRollback(async (db) => {
       const s = await setup(db);

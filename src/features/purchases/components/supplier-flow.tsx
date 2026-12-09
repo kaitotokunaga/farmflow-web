@@ -20,6 +20,7 @@ import {
   flowUnitPriceText,
   type SupplierFlowFilter as Filter,
 } from "../rules/supplier-flow";
+import { isSplittable } from "../rules/line-split";
 import type { FlowPurchaseRow, SupplierFlow } from "../server/supplier-flow";
 import { SupplierFlowFilter, type FlowChoices } from "./supplier-flow-filter";
 
@@ -212,17 +213,24 @@ function Purchases({
   );
 }
 
-/** 振り分けられるのは、未確定・支払前・総重量が正の明細（設計 2026-12-10-purchase-line-split §4.1） */
+/** 振り分けは支払前の行だけ（設計 2026-12-10-purchase-line-split §4.1） */
 const canSplit = (r: FlowPurchaseRow) =>
-  r.quantity === null && !r.paid && r.grossQuantity !== null && Decimal.parse(r.grossQuantity).sign() > 0;
+  !r.paid &&
+  isSplittable({
+    weightSettlement: true, // この画面は重量清算の区分だけ
+    settled: r.quantity !== null,
+    grossQuantity: r.grossQuantity === null ? null : Decimal.parse(r.grossQuantity),
+  });
 
 function NumField({
   label,
   value,
   onChange,
   errors,
+  placeholder,
 }: {
   label: string;
+  placeholder?: string;
   value: string;
   onChange: (v: string) => void;
   errors?: string[];
@@ -234,6 +242,7 @@ function NumField({
         inputMode="decimal"
         className="w-24 text-right tabular-nums"
         value={value}
+        placeholder={placeholder}
         aria-invalid={errors ? true : undefined}
         onChange={(e) => onChange(e.target.value)}
       />
@@ -296,6 +305,7 @@ function SplitRow({
       {row.requiresStrictInboundQuantity ? (
         <NumField
           label="振り分ける入庫重量"
+          placeholder="総重量と同じ"
           value={v.inboundQuantity}
           onChange={set("inboundQuantity")}
           errors={errors.fields.inboundQuantity}

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { Decimal } from "@/core/decimal";
 
-import { SPLIT_GROSS_MESSAGE, SPLIT_INBOUND_MESSAGE, splitLine, SplitLineInput } from "./line-split";
+import { isSplittable, SPLIT_GROSS_MESSAGE, SPLIT_INBOUND_MESSAGE, splitLine, SplitLineInput } from "./line-split";
 
 const d = Decimal.parse;
 const orig = (gross: string, inbound: string, strict: boolean) => ({
@@ -56,6 +56,17 @@ describe("splitLine", () => {
   });
 });
 
+describe("isSplittable", () => {
+  const line = { weightSettlement: true, settled: false, grossQuantity: d("10") };
+  it("重量清算で未確定・総重量が正なら振り分けられる", () => expect(isSplittable(line)).toBe(true));
+  it.each([
+    ["標準の区分", { weightSettlement: false }],
+    ["確定済み", { settled: true }],
+    ["総重量が無い", { grossQuantity: null }],
+    ["総重量が負", { grossQuantity: d("-1") }],
+  ])("%s なら振り分けられない", (_, o) => expect(isSplittable({ ...line, ...o })).toBe(false));
+});
+
 describe("SplitLineInput", () => {
   const base = {
     documentId: "11111111-1111-4111-8111-111111111111",
@@ -75,6 +86,10 @@ describe("SplitLineInput", () => {
 
   it.each(["", "0"])("清算重量が「%s」なら誤り", (q) => {
     expect(SplitLineInput.safeParse({ ...base, quantity: q }).success).toBe(false);
+  });
+
+  it("単価の空は誤り", () => {
+    expect(SplitLineInput.safeParse({ ...base, unitPrice: "" }).success).toBe(false);
   });
 
   it("振り分ける総重量の空は誤り", () => {

@@ -4,7 +4,7 @@ import "server-only";
 import { getDb, type Db } from "@/platform/db/client";
 import { BusinessError, INVALID_INPUT_MESSAGE } from "@/platform/errors";
 
-import { splitLine, type SplitLineInput } from "../rules/line-split";
+import { isSplittable, splitLine, type SplitLineInput } from "../rules/line-split";
 
 import { savePurchase } from "./save-purchase";
 import { readLineEditInput } from "./settle-purchase-line";
@@ -18,16 +18,17 @@ export async function splitPurchaseLine(
   const original = save.lines[index];
   // 画面が古いと、確定済み・総重量が正でない明細が来うる
   if (
-    original.pricingMode !== "weight_settlement" ||
-    original.quantity !== null ||
-    original.grossQuantity === null ||
-    original.grossQuantity.sign() <= 0
+    !isSplittable({
+      weightSettlement: original.pricingMode === "weight_settlement",
+      settled: original.quantity !== null,
+      grossQuantity: original.grossQuantity,
+    })
   )
     throw new BusinessError("invalid_input", INVALID_INPUT_MESSAGE);
 
   const r = splitLine(
     {
-      grossQuantity: original.grossQuantity,
+      grossQuantity: original.grossQuantity!, // isSplittable が null でないことを確かめた
       inboundQuantity: original.inboundQuantity!,
       strict: original.requiresStrictInboundQuantity,
     },
