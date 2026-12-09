@@ -3,7 +3,16 @@ import { eq } from "drizzle-orm";
 
 import { SaveHarvestInput, SavePurchaseDraftInput, SavePurchaseInput } from "@/features/purchases";
 import type { Db } from "@/platform/db/client";
-import { auxiliaryQuantityTypes, itemCategories, items, partners, specs, units } from "@/platform/db/schema";
+import {
+  auxiliaryQuantityTypes,
+  itemCategories,
+  items,
+  partners,
+  salesDocuments,
+  salesLines,
+  specs,
+  units,
+} from "@/platform/db/schema";
 
 export const USER = "44444444-4444-4444-8444-444444444444";
 /** 種まきの税率区分（軽減） */
@@ -171,3 +180,32 @@ export const harvestForm = (o: {
   memo?: string | null;
 }): SaveHarvestInput =>
   SaveHarvestInput.parse({ id: null, version: null, purchaseDate: "2092-01-15", deliveryDate: null, memo: null, ...o });
+
+/** 販売 1 件（販売の画面が無いので直接足す）。明細の金額は数量 × 単価の切り捨て。明細 ID を明細番号順に返す */
+export async function insertSale(
+  db: Db,
+  d: { documentNumber: string; salesDate: string; customerId: string; voided?: boolean },
+  lines: { specId: string; sourcePartnerId: string | null; quantity: string; unitPrice?: string }[],
+): Promise<string[]> {
+  const [doc] = await db
+    .insert(salesDocuments)
+    .values({ ...d, roundingMethod: "floor", voidedAt: d.voided ? new Date() : null })
+    .returning({ id: salesDocuments.id });
+  const rows = await db
+    .insert(salesLines)
+    .values(
+      lines.map((l, i) => ({
+        documentId: doc.id,
+        lineNo: i + 1,
+        specId: l.specId,
+        sourcePartnerId: l.sourcePartnerId,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice ?? "100",
+        unitPriceTaxMode: "exclusive" as const,
+        taxCategoryId: REDUCED,
+        lineAmount: Math.floor(Number(l.quantity) * Number(l.unitPrice ?? "100")),
+      })),
+    )
+    .returning({ id: salesLines.id, lineNo: salesLines.lineNo });
+  return rows.sort((a, b) => a.lineNo - b.lineNo).map((r) => r.id);
+}

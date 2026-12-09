@@ -51,7 +51,7 @@ export const pick = <T>(schema: z.ZodType<T>, v: string | string[] | undefined):
 };
 const dateSchema = z.string().refine(isDate);
 
-type Query = Record<string, string | string[] | undefined>;
+export type Query = Record<string, string | string[] | undefined>;
 
 /** 期間（from・to）。片方だけ有効なら、無い側を既定でなくその月に寄せる */
 export function parsePeriod(query: Query, today: DateOnly): { from: DateOnly; to: DateOnly } {

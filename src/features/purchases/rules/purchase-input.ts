@@ -8,7 +8,7 @@ import { Id, requiredId } from "@/core/id";
 import type { LineCategory } from "./purchase-amounts";
 
 // masters の入口は server-only を含み client から import できない。旧データの固定 ID は RFC に合わないので guid
-const Version = z.number().int().min(1);
+export const Version = z.number().int().min(1);
 
 export const DECIMAL_MESSAGE = "数値で入力してください。";
 export const DECIMAL_DIGITS_MESSAGE = "整数は14桁、小数は4桁までで入力してください。";
