@@ -172,6 +172,8 @@
 | 収穫のフォーム（harvest-form.tsx）と `validate()` が仕入のフォームの写しに近い。部品を共有するか決まっていない | 1 | 2026-12-07 | 収穫の harness-reviewer | |
 | 版を持たず物理削除する作業メモの表（`purchase_drafts`）が F6（版の規約）の対象外であることが規約に無い | 1 | 2026-12-09 | 下書きの harness-reviewer | |
 | 「開けるか」の判断（仕上げ済み・区分の停止で一覧へ戻す）が app のページに 2 か所書かれている | 1 | 2026-12-09 | 下書きの harness-reviewer | |
+| E2E の `waitForResponse` が在席の通知（同じ URL への POST）でも解け、保存を待たずに進む（purchases.spec・item-categories.spec。units.spec の利用停止も 1 回落ちた） | 2 | 2026-12-09 | ADR 015 の実装と harness-reviewer | 昇格待ち（E2E の保存の待ち方を決めるか） |
+| 「取り返しのつかない操作」（確認の約 3 秒の待ち）の範囲。番号の付け直しは「元に戻せない」と出すが待たない | 1 | 2026-12-09 | ADR 015 の harness-reviewer | |
 
 ## クローズ済み
 

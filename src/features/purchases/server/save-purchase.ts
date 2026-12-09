@@ -38,6 +38,8 @@ import {
 import { formatDocumentNumber, needsRenumber, periodOf } from "../rules/purchase-number";
 import { PurchaseSnapshot } from "../rules/version-snapshot";
 
+import { visibleSpec } from "./visible-spec";
+
 export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要ります";
 
 const orNull = (s: string) => (s.trim() === "" ? null : s);
@@ -294,7 +296,7 @@ export async function savePurchase(
         defaultTaxCategoryId: itemCategories.defaultTaxCategoryId,
         allowsAuxiliaryQuantity: itemCategories.allowsAuxiliaryQuantity,
         // 画面が出さない規格（停止中、規格を使う区分の裏の規格、使わない区分の表の規格）。getPurchaseForm と同じ
-        hidden: sql<boolean>`${specs.isSuspended} OR ${items.isSuspended} OR ${itemCategories.isSuspended} OR ${specs.isBase} = ${itemCategories.usesSpecs}`,
+        hidden: sql<boolean>`${specs.isSuspended} OR ${items.isSuspended} OR ${itemCategories.isSuspended} OR NOT (${visibleSpec})`,
       })
       .from(specs)
       .innerJoin(items, eq(items.id, specs.itemId))

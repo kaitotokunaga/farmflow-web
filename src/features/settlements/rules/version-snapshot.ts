@@ -2,8 +2,8 @@
 // 金額は整数、数量・単価・税率は十進数の文字列、日付は YYYY-MM-DD
 import { z } from "zod";
 
-// 旧データの ID は RFC の版・変種に合わないものがある（固定 ID）ので guid で見る
-const uuid = z.guid();
+import { Id } from "@/core/id";
+
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const decimal = z.string().regex(/^-?\d+(\.\d+)?$/);
 const yen = z.number().int();
@@ -12,7 +12,7 @@ const text = z.string().nullable();
 const header = z.object({
   unitNumber: z.string(),
   side: z.enum(["receivable", "payable"]),
-  partnerId: uuid,
+  partnerId: Id,
   name: z.string(),
   issueDate: date,
   transferDueDate: date.nullable(),
@@ -34,7 +34,7 @@ const amounts = z.object({
 });
 
 const taxBucket = z.object({
-  taxCategoryId: uuid,
+  taxCategoryId: Id,
   name: z.string(),
   ratePercent: decimal,
   taxExcluded: yen,
@@ -77,17 +77,17 @@ const printLine = z.object({
 export const printLayout = z.object({
   mergeGroups: z.array(
     z.object({
-      id: uuid,
+      id: Id,
       sortOrder: z.number().int(),
       displayDate: date.nullable(),
-      displayItemId: uuid.nullable(),
-      displayPartnerId: uuid.nullable(),
+      displayItemId: Id.nullable(),
+      displayPartnerId: Id.nullable(),
       memo: text,
       showSpec: z.boolean(),
-      members: z.array(z.object({ documentId: uuid, lineId: uuid, specId: uuid, sourcePartnerId: uuid.nullable() })),
+      members: z.array(z.object({ documentId: Id, lineId: Id, specId: Id, sourcePartnerId: Id.nullable() })),
     }),
   ),
-  lineSpecs: z.array(z.object({ documentId: uuid, lineId: uuid, showSpec: z.boolean() })),
+  lineSpecs: z.array(z.object({ documentId: Id, lineId: Id, showSpec: z.boolean() })),
 });
 
 /** 入力がそろわない旧の版は header・amounts・taxBuckets だけ（§6.4）。残りの 5 キーは揃えて持つか、揃えて持たない */
@@ -100,7 +100,7 @@ export const settlementVersionSnapshot = z
     documents: z.array(documentRow).optional(),
     lines: z.array(printLine).optional(),
     adjustments: z.array(printLine).optional(),
-    offsets: z.array(z.object({ offsetId: uuid, amount: yen })).optional(),
+    offsets: z.array(z.object({ offsetId: Id, amount: yen })).optional(),
     printLayout: printLayout.optional(),
   })
   .refine((s) => {

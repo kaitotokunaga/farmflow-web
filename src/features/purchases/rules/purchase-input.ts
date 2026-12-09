@@ -3,11 +3,11 @@ import { z } from "zod";
 
 import { Decimal } from "@/core/decimal";
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
+import { Id, requiredId } from "@/core/id";
 
 import type { LineCategory } from "./purchase-amounts";
 
 // masters の入口は server-only を含み client から import できない。旧データの固定 ID は RFC に合わないので guid
-const Id = z.guid();
 const Version = z.number().int().min(1);
 
 export const DECIMAL_MESSAGE = "数値で入力してください。";
@@ -63,7 +63,7 @@ export const lineQuantityError = (category: LineCategory, q: Quantities): string
 const PurchaseLineInput = z
   .object({
     id: Id.nullable(),
-    specId: z.guid(LINES_REQUIRED), // 品目を選んでいない明細
+    specId: requiredId(LINES_REQUIRED), // 品目を選んでいない明細
     pricingMode: z.enum(["standard", "weight_settlement"]),
     requiresStrictInboundQuantity: z.boolean(),
     quantity: DecimalText,
@@ -88,7 +88,7 @@ export const SavePurchaseInput = z.object({
   categoryId: Id,
   purchaseDate: z.iso.date(PURCHASE_DATE_REQUIRED),
   deliveryDate: z.iso.date().nullable(),
-  partnerId: z.guid(PARTNER_REQUIRED),
+  partnerId: requiredId(PARTNER_REQUIRED),
   memo: z.string(),
   internalMemo: z.string(),
   lines: z.array(PurchaseLineInput).min(1, LINES_REQUIRED),

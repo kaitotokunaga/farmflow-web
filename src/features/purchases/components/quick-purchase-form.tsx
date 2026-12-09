@@ -12,11 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { todayJst } from "@/core/date-only";
-import { resolveUnitPrice, type RevisionPrice } from "@/core/unit-price";
+import { resolveUnitPrice } from "@/core/unit-price";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
-import type { PricingMode } from "../rules/purchase-amounts";
 import {
   canSaveAsPurchase,
   orderByRecent,
@@ -26,33 +25,8 @@ import {
 } from "../rules/purchase-draft";
 import type { SavePurchaseInput } from "../rules/purchase-input";
 import { defaultTaxCategoryId } from "../rules/tax-default";
+import type { QuickPurchaseData } from "../server/quick-purchase";
 
-// server の型は components から import できないので、画面が使う形だけ受ける（getQuickPurchaseData の戻り値が当てはまる）
-export type QuickFormData = {
-  categories: { id: string; name: string }[];
-  form: {
-    category: {
-      id: string;
-      pricingMode: PricingMode;
-      requiresStrictInboundQuantity: boolean;
-      allowsAuxiliaryQuantity: boolean;
-      defaultTaxCategoryId: string;
-    };
-    partners: { id: string; name: string; hasInvoiceRegistration: boolean }[];
-    specs: {
-      id: string;
-      categoryId: string;
-      itemId: string;
-      itemName: string;
-      specName: string | null;
-      unitName: string;
-    }[];
-    auxiliaryTypes: { id: string; categoryId: string; name: string; unitName: string }[];
-    prices: RevisionPrice[];
-  } | null;
-  recentPartnerIds: string[];
-  recentSpecIds: string[];
-};
 export type QuickInitial = QuickValues & { id: string | null; itemId: string | null };
 
 const ITEM_ONLY = "item:";
@@ -67,7 +41,7 @@ export function QuickPurchaseForm({
   saveDraft,
   savePurchase,
 }: {
-  data: QuickFormData;
+  data: QuickPurchaseData;
   initial: QuickInitial;
   /** 下書きの停止された値を外したときの文言（F-030） */
   notices: string[];

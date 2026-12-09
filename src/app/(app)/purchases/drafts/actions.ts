@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 
+import { Id } from "@/core/id";
 import { refreshOnOk } from "@/app/(app)/refresh-on-ok";
 import { deletePurchaseDraft, SavePurchaseDraftInput, savePurchaseDraft } from "@/features/purchases";
 import { handleAction, type ActionResult } from "@/platform/action-result";
@@ -13,7 +14,7 @@ export async function savePurchaseDraftAction(input: unknown): Promise<ActionRes
   return refreshOnOk(await handleAction(SavePurchaseDraftInput, input, (i) => savePurchaseDraft(userId, i)));
 }
 
-const DeleteDraftInput = z.object({ id: z.guid() });
+const DeleteDraftInput = z.object({ id: Id });
 
 export async function deletePurchaseDraftAction(input: unknown): Promise<ActionResult<void>> {
   const { userId } = await requireUser();

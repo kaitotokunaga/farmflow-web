@@ -1,5 +1,6 @@
 // 責務: 仕入一覧の URL 条件の読み書き、明細のキャプション、合計の文。WinUI 版 DocumentLineDetailDisplay・DisplayLabels.ForCountAmountSummary と同じ文言。純粋関数（今日は引数）
 import { z } from "zod";
+import { Id } from "@/core/id";
 import { addDays, addMonths } from "@/core/date-only";
 import { Decimal } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
@@ -82,7 +83,7 @@ export function parseListFilter(query: Query, today: DateOnly): PurchaseListFilt
     view: pick(z.enum(["lines", "documents"]), query.view) ?? def.view,
     from,
     to,
-    partnerId: pick(z.guid(), query.partner) ?? null,
+    partnerId: pick(Id, query.partner) ?? null,
     weight: pick(z.enum(["confirmed", "not_applicable", "unconfirmed"]), query.weight) ?? null,
     settled: pick(z.enum(["unsettled", "settled"]), query.settled) ?? null,
     unpriced: first(query.unpriced) === "1",

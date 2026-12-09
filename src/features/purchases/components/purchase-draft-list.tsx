@@ -11,18 +11,10 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ActionResult } from "@/platform/action-result";
 
-// server の型は components から import できないので、画面が使う形だけ受ける（listPurchaseDrafts の戻り値に作った人の名前を足したもの）
-export type DraftListRow = {
-  id: string;
-  createdAt: Date;
-  createdByName: string;
-  categoryId: string;
-  categoryName: string;
-  partnerName: string | null;
-  itemLabel: string;
-  quantityText: string;
-  unitPriceText: string;
-};
+import type { PurchaseDraftRow } from "../server/purchase-drafts";
+
+/** listPurchaseDrafts の行に、作った人の名前を足したもの（名前は app が引く） */
+export type DraftListRow = Omit<PurchaseDraftRow, "createdBy"> & { createdByName: string };
 
 const dateTime = new Intl.DateTimeFormat("ja-JP", {
   timeZone: "Asia/Tokyo",
@@ -141,7 +133,7 @@ export function PurchaseDraftList({
         prompt="この下書きを削除しますか？"
         confirmLabel="削除する"
         cancelLabel="戻る"
-        warning
+        irreversible
         onConfirm={runDelete}
         onCancel={() => setTarget(null)}
       />

@@ -8,13 +8,11 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Button } from "@/components/ui/button";
 import type { ActionResult } from "@/platform/action-result";
 
+import type { ItemListItem, ItemCategoryChoice } from "../server/items";
 import { ItemCreateDialog } from "./item-create-dialog";
 import { MasterList } from "./master-list";
 
 type Option = { id: string; name: string };
-type Item = { id: string; name: string; categoryId: string; categoryName: string; isSuspended: boolean };
-type Category = Option & { isSuspended: boolean };
-
 const DETAIL_PATH = /^\/settings\/items\/([0-9a-f-]{36})$/;
 
 export function ItemCategoryFilter({
@@ -24,8 +22,8 @@ export function ItemCategoryFilter({
   create,
   onReorder,
 }: {
-  items: Item[];
-  categories: Category[];
+  items: ItemListItem[];
+  categories: ItemCategoryChoice[];
   units: Option[];
   create: (input: { name: string; categoryId: string; unitId: string }) => Promise<ActionResult<{ id: string }>>;
   onReorder: (ids: string[]) => Promise<ActionResult<void>>;

@@ -28,11 +28,14 @@ const TESTS = "**/*.test.{ts,tsx}";
 /**
  * 層の import を許可リストで縛る。patterns は (isTest) => { group, message }[]。
  * no-restricted-imports は複数 block が当たると上書きされるので、1 ファイルに 1 block だけが当たるよう files を分ける。
+ * import type だけを許すパターン（allowTypeImports）のために @typescript-eslint 版を使う。型だけの import は
+ * allowTypeImports のパターンに 1 つでも当たれば、ほかのパターンも見ずに通る（F12 の server からの型）。
  * テストファイルだけ @/testing を使えるので、本番用とテスト用の 2 block に分ける（.ts と .tsx を同じに扱う）。
  */
 const layer = (files, patterns, extra = {}) => {
   const block = (isTest) => ({
-    "no-restricted-imports": ["error", { patterns: patterns(isTest).filter((p) => p.group.length) }],
+    "no-restricted-imports": "off",
+    "@typescript-eslint/no-restricted-imports": ["error", { patterns: patterns(isTest).filter((p) => p.group.length) }],
     ...extra,
   });
   const testFiles = files.map((f) =>
@@ -249,7 +252,14 @@ const layers = [
             exact: ["features/*", "features/*/index"],
             external: dbExternal,
           }),
-          forbidSibling(f, ["server"], "components は同じ機能の server を直接 import しない。Server Action 経由にする"),
+          {
+            ...forbidSibling(
+              f,
+              ["server"],
+              "components は同じ機能の server から import type だけ（F12）。値と関数は Server Action 経由にする",
+            ),
+            allowTypeImports: true,
+          },
           sub,
         ),
       ),

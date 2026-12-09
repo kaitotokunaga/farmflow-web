@@ -16,8 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Decimal } from "@/core/decimal";
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
-import { resolveRoundingMethod, resolveTaxRatePercent, type RoundingMethod } from "@/core/money-rounding";
-import { resolveUnitPrice, type RevisionPrice } from "@/core/unit-price";
+import { resolveRoundingMethod, resolveTaxRatePercent } from "@/core/money-rounding";
+import { resolveUnitPrice } from "@/core/unit-price";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
@@ -34,56 +34,16 @@ import { quickToPurchaseLine, type QuickValues } from "../rules/purchase-draft";
 import { SavePurchaseInput, settledMessage, VOIDED_MESSAGE } from "../rules/purchase-input";
 import { needsRenumber } from "../rules/purchase-number";
 import { defaultTaxCategoryId } from "../rules/tax-default";
+import type { PurchaseFormData, PurchaseFormLine } from "../server/purchase-forms";
 import { InvoiceConfirmDialog, type ConfirmInvoiceValues } from "./invoice-confirm-dialog";
-import { PurchaseLineCard, type LineCardCategory, type LineState, type TaxMode } from "./purchase-line-card";
+import { PurchaseLineCard, type LineState } from "./purchase-line-card";
 
-// server の型は components から import できないので、画面が使う形だけ受ける（getPurchaseForm の戻り値が当てはまる）
-type Category = LineCardCategory & { allowsAuxiliaryQuantity: boolean; defaultTaxCategoryId: string };
-type FormLine = {
-  id: string;
-  categoryId: string;
-  specId: string;
-  grossQuantity: string | null;
-  inboundQuantity: string;
-  quantity: string | null;
-  unitPrice: string;
-  unitPriceTaxMode: TaxMode;
-  taxCategoryId: string;
-  memo: string | null;
-  internalMemo: string | null;
-  auxiliaries: { typeId: string; quantity: string }[];
-};
-export type PurchaseFormValues = {
-  category: Category;
-  otherCategories: Category[];
-  document: {
-    id: string;
-    version: number;
-    documentNumber: string;
-    purchaseDate: string;
-    deliveryDate: string | null;
-    partnerId: string | null;
-    memo: string | null;
-    internalMemo: string | null;
-    roundingMethod: RoundingMethod;
-    voided: boolean;
-    settlementUnitNumber: string | null;
-    lines: FormLine[];
-  } | null;
-  partners: { id: string; name: string; hasInvoiceRegistration: boolean; version: number }[];
-  specs: { id: string; categoryId: string; itemName: string; specName: string | null; unitName: string }[];
-  auxiliaryTypes: { id: string; categoryId: string; name: string; unitName: string }[];
-  taxCategories: { id: string; name: string; isZeroRate: boolean }[];
-  taxRates: { taxCategoryId: string; effectiveFrom: string; ratePercent: string }[];
-  prices: RevisionPrice[];
-  payableRoundingRules: { effectiveFrom: string; method: RoundingMethod }[];
-};
 /** 送る前の入力（数量は文字列）。検証と変換はサーバーでもう一度する */
 type RawSaveInput = z.input<typeof SavePurchaseInput>;
 
 type Dialog = "renumber" | "save" | "delete" | "cancel" | null;
 
-const fromLine = (l: FormLine): LineState => ({
+const fromLine = (l: PurchaseFormLine): LineState => ({
   key: l.id,
   id: l.id,
   categoryId: l.categoryId,
@@ -110,7 +70,7 @@ export function PurchaseForm({
   draft = null,
   notices = [],
 }: {
-  data: PurchaseFormValues;
+  data: PurchaseFormData;
   today: string;
   save: (input: RawSaveInput) => Promise<ActionResult<{ id: string; documentNumber: string }>>;
   remove: (input: { id: string; version: number }) => Promise<ActionResult<void>>;
@@ -537,7 +497,7 @@ export function PurchaseForm({
         prompt="この内容で削除しますか？"
         confirmLabel="削除する"
         cancelLabel="戻る"
-        warning
+        irreversible
         onConfirm={runDelete}
         onCancel={() => setDialog(null)}
       />

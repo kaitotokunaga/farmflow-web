@@ -14,32 +14,17 @@ import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors
 
 import { BANK_ACCOUNT_TYPES, type UpdateCompanyInput } from "../rules/company-input";
 import { splitPhone, splitPostal } from "../rules/partner-input";
+import type { CompanyProfileData } from "../server/company-profile";
 import { BusyOverlay } from "@/components/form/busy-overlay";
 import { Field, FormMessage } from "@/components/form/field";
 
-type Profile = {
-  organizationName: string;
-  postalCode: string | null;
-  address: string | null;
-  phone: string | null;
-  representativeName: string | null;
-  hasInvoiceRegistration: boolean;
-  invoiceRegistrationNumber: string | null;
-  invoiceEffectiveFrom: string | null;
-  bankName: string | null;
-  bankBranchName: string | null;
-  bankAccountType: string | null;
-  bankAccountNumber: string | null;
-  bankAccountHolder: string | null;
-  version: number;
-};
 type CompanyFormInput = z.input<typeof UpdateCompanyInput>;
 
 export function CompanyForm({
   profile,
   update,
 }: {
-  profile: Profile;
+  profile: CompanyProfileData;
   update: (input: CompanyFormInput) => Promise<ActionResult<void>>;
 }) {
   const [postalLeft, postalRight] = splitPostal(profile.postalCode);

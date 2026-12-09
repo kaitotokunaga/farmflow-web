@@ -16,23 +16,9 @@ import type { SetSuspendedInput } from "../rules/master-input";
 import { splitPhone, splitPostal, type UpdatePartnerInput } from "../rules/partner-input";
 import { BusyOverlay } from "@/components/form/busy-overlay";
 import { Field, FormMessage } from "@/components/form/field";
+import type { PartnerDetailData } from "../server/partners";
 import { SuspendButton } from "./suspend-button";
 
-type Partner = {
-  id: string;
-  name: string;
-  isSupplier: boolean;
-  isCustomer: boolean;
-  postalCode: string | null;
-  address: string | null;
-  phone: string | null;
-  memo: string | null;
-  hasInvoiceRegistration: boolean;
-  invoiceRegistrationNumber: string | null;
-  invoiceEffectiveFrom: string | null;
-  isSuspended: boolean;
-  version: number;
-};
 type PartnerFormInput = z.input<typeof UpdatePartnerInput>;
 
 export function PartnerDetail({
@@ -40,7 +26,7 @@ export function PartnerDetail({
   update,
   setSuspended,
 }: {
-  partner: Partner;
+  partner: PartnerDetailData;
   update: (input: PartnerFormInput) => Promise<ActionResult<void>>;
   setSuspended: (input: SetSuspendedInput) => Promise<ActionResult<void>>;
 }) {

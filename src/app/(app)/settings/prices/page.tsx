@@ -1,5 +1,6 @@
 // 責務: 設定 › 単価（規格の単価の改定の表。区分は ?category、停止中は ?suspended=1）
-import { getPriceTable, MasterId, PriceTable } from "@/features/masters";
+import { Id } from "@/core/id";
+import { getPriceTable, PriceTable } from "@/features/masters";
 import { requireUser } from "@/platform/auth/require-user";
 
 import {
@@ -12,7 +13,7 @@ import {
 export default async function PricesPage({ searchParams }: PageProps<"/settings/prices">) {
   await requireUser();
   const { category, suspended } = await searchParams;
-  const categoryId = typeof category === "string" && MasterId.safeParse(category).success ? category : null;
+  const categoryId = typeof category === "string" && Id.safeParse(category).success ? category : null;
   const includeSuspended = suspended === "1";
   const data = await getPriceTable({ categoryId, includeSuspended });
   return (

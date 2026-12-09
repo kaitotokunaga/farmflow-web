@@ -2,7 +2,8 @@
 import { notFound } from "next/navigation";
 
 import { leavePresenceAction, touchPresenceAction } from "@/app/(app)/presence-actions";
-import { EditPresence, getItemCategory, ItemCategoryDetail, MasterId } from "@/features/masters";
+import { Id } from "@/core/id";
+import { EditPresence, getItemCategory, ItemCategoryDetail } from "@/features/masters";
 import { requireUser } from "@/platform/auth/require-user";
 
 import { setItemCategorySuspendedAction, updateItemCategoryAction } from "../actions";
@@ -10,7 +11,7 @@ import { setItemCategorySuspendedAction, updateItemCategoryAction } from "../act
 export default async function ItemCategoryDetailPage({ params }: PageProps<"/settings/item-categories/[id]">) {
   await requireUser();
   const { id } = await params;
-  if (!MasterId.safeParse(id).success) notFound();
+  if (!Id.safeParse(id).success) notFound();
   const detail = await getItemCategory(id);
   if (!detail) notFound();
   return (

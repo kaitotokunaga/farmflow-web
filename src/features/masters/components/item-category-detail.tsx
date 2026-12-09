@@ -22,24 +22,13 @@ import {
 } from "../rules/item-category-rules";
 import type { SetSuspendedInput } from "../rules/master-input";
 import { BusyOverlay } from "@/components/form/busy-overlay";
+import type { ItemCategoryDetailData } from "../server/item-categories";
 import { CategoryChildTable, type ChildRow } from "./category-child-table";
 import { ConfirmDialog } from "@/components/form/confirm-dialog";
 import { Field, FormMessage } from "@/components/form/field";
 import { PastNamesDialog } from "./past-names-dialog";
 import { SuspendButton } from "./suspend-button";
 
-type Option = { id: string; name: string };
-type Detail = CategoryFlags & {
-  id: string;
-  name: string;
-  defaultTaxCategoryId: string;
-  isSuspended: boolean;
-  version: number;
-  surcharges: { id: string; name: string; surchargeUnitPrice: number; isSuspended: boolean }[];
-  auxiliaries: { id: string; name: string; unitId: string; isSuspended: boolean }[];
-  taxCategoryOptions: Option[];
-  unitOptions: Option[];
-};
 type SurchargeRow = ChildRow & { surchargeUnitPrice: string };
 type AuxiliaryRow = ChildRow & { unitId: string };
 type FlagKey = Exclude<keyof CategoryFlags, "pricingMode">;
@@ -51,7 +40,7 @@ export function ItemCategoryDetail({
   update,
   setSuspended,
 }: {
-  detail: Detail;
+  detail: ItemCategoryDetailData;
   update: (input: UpdateItemCategoryInput) => Promise<ActionResult<void>>;
   setSuspended: (input: SetSuspendedInput) => Promise<ActionResult<void>>;
 }) {

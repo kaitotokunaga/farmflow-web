@@ -79,7 +79,7 @@ test("区分で絞り込む → 作る → 規格のカード → 閾値の誤�
   // 停止して再開
   await page.getByRole("button", { name: "利用を停止する" }).click();
   const stop = page.getByRole("alertdialog", { name: "利用停止" });
-  await expect(stop.getByRole("button", { name: "停止する" })).toBeEnabled({ timeout: 5000 });
+  await expect(stop.getByRole("button", { name: "停止する" })).toBeEnabled();
   await stop.getByRole("button", { name: "停止する" }).click();
   await expect(page.getByText("利用停止中")).toBeVisible();
   await page.getByRole("button", { name: "利用を再開する" }).click();

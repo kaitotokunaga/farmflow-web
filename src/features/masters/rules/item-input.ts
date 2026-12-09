@@ -4,7 +4,9 @@ import { z } from "zod";
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 
 import { BASE_SPEC_NAME } from "./spec-rules";
-import { MasterId, MasterName } from "./master-input";
+import { Id } from "@/core/id";
+
+import { MasterName } from "./master-input";
 
 const INT32_MAX = 2_147_483_647;
 export const UNIT_PRICE_MESSAGE = "0 以上の整数で入力してください。";
@@ -48,12 +50,12 @@ const thresholdFields = { stockLow: z.string(), stockMax: z.string() };
 
 export const StockThreshold = z.object(thresholdFields).transform(normalizeThreshold);
 
-export const CreateItemInput = z.object({ name: MasterName, categoryId: MasterId, unitId: MasterId });
+export const CreateItemInput = z.object({ name: MasterName, categoryId: Id, unitId: Id });
 export type CreateItemInput = z.infer<typeof CreateItemInput>;
 
 export const SpecRowInput = z
   .object({
-    id: MasterId.optional(),
+    id: Id.optional(),
     name: z
       .string()
       .trim()
@@ -68,11 +70,11 @@ export type SpecRowInput = z.infer<typeof SpecRowInput>;
 
 export const UpdateItemInput = z
   .object({
-    id: MasterId,
+    id: Id,
     version: z.number().int().min(1),
     name: MasterName,
-    categoryId: MasterId,
-    unitId: MasterId,
+    categoryId: Id,
+    unitId: Id,
     memo: z.string(),
     specs: z.array(SpecRowInput).refine((rows) => {
       const ids = rows.flatMap((r) => (r.id ? [r.id] : []));
@@ -83,5 +85,5 @@ export const UpdateItemInput = z
   .transform((v, ctx) => ({ ...v, ...normalizeThreshold(v, ctx) }));
 export type UpdateItemInput = z.infer<typeof UpdateItemInput>;
 
-export const ReorderSpecsInput = z.object({ itemId: MasterId, ids: z.array(MasterId).min(1) });
+export const ReorderSpecsInput = z.object({ itemId: Id, ids: z.array(Id).min(1) });
 export type ReorderSpecsInput = z.infer<typeof ReorderSpecsInput>;

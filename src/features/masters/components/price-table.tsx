@@ -23,6 +23,7 @@ import { carriedPrices, SavePriceCellsInput } from "../rules/price-revision";
 import { BusyOverlay } from "@/components/form/busy-overlay";
 import { ConfirmDialog } from "@/components/form/confirm-dialog";
 import { FormMessage } from "@/components/form/field";
+import type { PriceRevisionColumn, PriceTableData } from "../server/price-revisions";
 import { PriceRevisionDialog } from "./price-revision-dialog";
 
 const SIDES = [
@@ -36,20 +37,6 @@ const text = (n: number | null) => (n === null ? "" : String(n));
 /** 空欄は「値なし」。数でないものは NaN にして検証の文言で止める */
 const toPrice = (s: string) => (s.trim() === "" ? null : numberFromField(s));
 const STICKY = "sticky z-10 bg-background";
-
-type PriceRevisionColumn = { id: string; effectiveFrom: string; memo: string | null; version: number };
-type PriceTableData = {
-  revisions: PriceRevisionColumn[];
-  rows: {
-    specId: string;
-    itemName: string;
-    specName: string | null;
-    isSuspended: boolean;
-    purchase: (number | null)[];
-    sales: (number | null)[];
-  }[];
-  categoryOptions: { id: string; name: string; isSuspended: boolean }[];
-};
 
 type Dialog = { kind: "add" } | { kind: "edit" | "remove"; revision: PriceRevisionColumn } | null;
 
@@ -301,7 +288,7 @@ export function PriceTable({
         fact="この改定と、その日の単価をすべて消します。"
         confirmLabel="消す"
         cancelLabel="キャンセル"
-        warning
+        irreversible
         onConfirm={() => {
           if (dialog?.kind !== "remove") return;
           const { id, version } = dialog.revision;

@@ -3,20 +3,10 @@
 // 責務: 端数処理の詳細（適用中・適用履歴。世代は足して直すだけで、消さない。WinUI 版と同じ）
 import type { ActionResult } from "@/platform/action-result";
 
-import {
-  DEFAULT_ROUNDING_METHOD,
-  type GenerationStatus,
-  type RoundingMethod,
-  type RoundingTarget,
-} from "../rules/generations";
+import { DEFAULT_ROUNDING_METHOD, type RoundingTarget } from "../rules/generations";
+import type { RoundingTargetDetail } from "../server/rounding-rules";
 import { GenerationHistory } from "./generation-history";
 import { RoundingRuleDialog, type RoundingRuleValues } from "./rounding-rule-dialog";
-
-type Detail = {
-  target: RoundingTarget;
-  applied: string;
-  rules: { id: string; method: RoundingMethod; effectiveFrom: string; label: string; status: GenerationStatus }[];
-};
 
 export function RoundingDetail({
   detail,
@@ -24,7 +14,7 @@ export function RoundingDetail({
   add,
   update,
 }: {
-  detail: Detail;
+  detail: RoundingTargetDetail;
   today: string;
   add: (input: RoundingRuleValues & { target: RoundingTarget }) => Promise<ActionResult<void>>;
   update: (input: RoundingRuleValues & { target: RoundingTarget; id: string }) => Promise<ActionResult<void>>;

@@ -1,8 +1,8 @@
 // 責務: 仕入の新規（区分は一覧の区分）。?draft= なら下書きの中身を入れて仕上げる。値を読み、画面は機能の部品に任せる
 import { notFound, redirect } from "next/navigation";
-import { z } from "zod";
 
 import { todayJst } from "@/core/date-only";
+import { Id } from "@/core/id";
 import {
   draftOpenState,
   dropUnselectable,
@@ -23,7 +23,7 @@ export default async function NewPurchasePage({ params, searchParams }: PageProp
   // 下書きは区分を確かめる前に読む（区分が停止されていれば一覧へ戻して知らせる）
   let d = null;
   if (draftId !== undefined) {
-    const parsed = z.guid().safeParse(draftId);
+    const parsed = Id.safeParse(draftId);
     if (!parsed.success) notFound();
     d = await getPurchaseDraft(parsed.data);
     // 仕上げ済み・削除済み（設計 §4.3）、区分の停止（F-030 の広げ）は一覧へ戻して文言を出す

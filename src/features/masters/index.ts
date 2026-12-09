@@ -47,7 +47,7 @@ export {
 } from "./server/items";
 export { CreateItemInput, ReorderSpecsInput, SpecRowInput, UpdateItemInput } from "./rules/item-input";
 export { BASE_SPEC_NAME, DEFAULT_VISIBLE_SPEC_NAME, NEW_SPEC_NAME } from "./rules/spec-rules";
-export { MasterId, ReorderInput, SetSuspendedInput } from "./rules/master-input";
+export { ReorderInput, SetSuspendedInput } from "./rules/master-input";
 export { CreateUnitInput, UpdateUnitInput } from "./rules/unit-input";
 export { EditPresence } from "./components/edit-presence";
 export { MasterList } from "./components/master-list";

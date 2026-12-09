@@ -1,6 +1,7 @@
 // 責務: 仕入の下書き（クイック仕入）の規則。入力の検証、仕入として保存できるか、クイックの値から明細の数量へ、最近使った順
 import { z } from "zod";
 
+import { Id, requiredId } from "@/core/id";
 import type { DateOnly } from "@/core/primitives";
 
 import type { PricingMode } from "./purchase-amounts";
@@ -9,12 +10,10 @@ import { DecimalText } from "./purchase-input";
 export const CATEGORY_REQUIRED = "区分を選んでください。";
 export const DRAFT_COMPLETED_MESSAGE = "この下書きはもう仕上げられています。";
 
-const Id = z.guid();
-
 /** 下書きの保存。必須は区分だけ。数量・単価は伝票 1 と同じ十進数の検査（空は null） */
 export const SavePurchaseDraftInput = z.object({
   id: Id.nullable(),
-  categoryId: z.guid(CATEGORY_REQUIRED),
+  categoryId: requiredId(CATEGORY_REQUIRED),
   purchaseDate: z.iso.date().nullable(),
   partnerId: Id.nullable(),
   itemId: Id.nullable(),

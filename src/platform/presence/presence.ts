@@ -4,6 +4,7 @@ import { and, eq, gt, ne } from "drizzle-orm";
 
 import { z } from "zod";
 
+import { Id } from "@/core/id";
 import { getDb, type Db } from "@/platform/db/client";
 import { editPresences, presenceTarget } from "@/platform/db/schema";
 
@@ -63,7 +64,7 @@ export async function isEditedByOthers(
 }
 
 /** 画面（Server Action）から受ける対象。検証してから使う */
-export const PresenceTarget = z.object({ targetType: z.enum(presenceTarget.enumValues), targetId: z.guid() }); // 種まきの WinUI 版の固定 ID は z.uuid() が拒むため guid
+export const PresenceTarget = z.object({ targetType: z.enum(presenceTarget.enumValues), targetId: Id });
 export type PresenceTarget = z.infer<typeof PresenceTarget>;
 
 /** 開いている印を残し（ハートビート）、自分以外がいるかを返す。開いた時と一定間隔で呼ぶ */

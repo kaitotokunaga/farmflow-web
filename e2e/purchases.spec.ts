@@ -120,6 +120,8 @@ test("標準: 新規 → インボイス未登録は非課税 → 登録で区�
   await page.getByRole("button", { name: "取引を削除" }).click();
   const del = page.getByRole("alertdialog", { name: "削除の確認" });
   await expect(del.getByText("この仕入取引を削除します。")).toBeVisible();
+  // 削除は取り返せないので、開いて約 3 秒は確定を押せない（誤操作防止）
+  await expect(del.getByRole("button", { name: "削除する" })).toBeDisabled();
   await expect(del.getByRole("button", { name: "削除する" })).toBeEnabled({ timeout: 5000 });
   await del.getByRole("button", { name: "削除する" }).click();
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/, { timeout: 30_000 });
@@ -157,8 +159,11 @@ test("重量清算: 清算重量が 0（空と同じ）なら合計は未確定 
   await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
   await saved;
   await expect(total(page)).toContainText("外税 400 円");
-  await page.reload();
-  await expect(line(page, 1).getByLabel(/^清算重量/)).toHaveValue("40");
+  // 在席の通知（同じ URL への POST）でも saved は解けるので、保存が読めるまで読み直す
+  await expect(async () => {
+    await page.reload();
+    await expect(line(page, 1).getByLabel(/^清算重量/)).toHaveValue("40", { timeout: 1000 });
+  }).toPass();
   await expect(total(page)).toContainText("外税 400 円");
   await expect(total(page)).not.toContainText("未確定");
 });

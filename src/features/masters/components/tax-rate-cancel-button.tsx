@@ -57,7 +57,7 @@ export function TaxRateCancelButton({
         fact={`「${categoryName}」の ${label}（${effectiveFrom}〜）を取り消します。取り消すには、税率区分名とパーセンテージを入力してください。`}
         confirmLabel="取り消す"
         cancelLabel="キャンセル"
-        warning
+        irreversible
         onConfirm={confirm}
         onCancel={() => setOpen(false)}
       >

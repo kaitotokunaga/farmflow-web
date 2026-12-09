@@ -1,5 +1,5 @@
 // 責務: 収穫一覧の URL 条件の読み書き、明細の見出し、品目別数量の文。純粋関数（今日は引数）
-import { z } from "zod";
+import { Id } from "@/core/id";
 import type { Decimal } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
 import { parseKeyword, parsePage, parsePeriod, periodPreset, pick } from "./purchase-list";
@@ -21,12 +21,12 @@ export function parseHarvestFilter(
   query: Record<string, string | string[] | undefined>,
   today: DateOnly,
 ): HarvestListFilter {
-  const categoryId = pick(z.guid(), query.category) ?? null;
+  const categoryId = pick(Id, query.category) ?? null;
   return {
     ...parsePeriod(query, today),
     categoryId,
     // 区分が無ければ品目は無視
-    specId: categoryId ? (pick(z.guid(), query.spec) ?? null) : null,
+    specId: categoryId ? (pick(Id, query.spec) ?? null) : null,
     q: parseKeyword(query),
     page: parsePage(query),
   };

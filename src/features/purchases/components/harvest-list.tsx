@@ -7,26 +7,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatDateSlash } from "@/core/date-only";
 import type { DateOnly } from "@/core/primitives";
 import { cn } from "@/lib/utils";
-import {
-  specQuantityText,
-  toHarvestQuery,
-  type HarvestListFilter as Filter,
-  type SpecQuantityTotal,
-} from "../rules/harvest-list";
-import { summaryText, type ListSummary } from "../rules/purchase-list";
+import { specQuantityText, toHarvestQuery, type HarvestListFilter as Filter } from "../rules/harvest-list";
+import { summaryText } from "../rules/purchase-list";
+import type { listHarvests } from "../server/harvest-list";
 import { HarvestListFilter, type SpecOption } from "./harvest-list-filter";
 import { EditLink, TwoLines } from "./purchase-list";
 
-// server の型は components から import できないので、画面が使う形だけ受ける（listHarvests の戻り値が当てはまる）
-type Row = {
-  id: string;
-  documentNumber: string;
-  purchaseDate: string;
-  deliveryDate: string | null;
-  details: { title: string; caption: string }[];
-  totalLines: string[];
-};
-export type HarvestListPage = { rows: Row[]; hasNext: boolean; summary: ListSummary; specTotals: SpecQuantityTotal[] };
+export type HarvestListPage = Awaited<ReturnType<typeof listHarvests>>;
 
 const head = "sticky top-0 z-10 bg-background";
 

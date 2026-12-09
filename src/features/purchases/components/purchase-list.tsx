@@ -9,34 +9,12 @@ import { formatDateSlash } from "@/core/date-only";
 import type { DateOnly } from "@/core/primitives";
 import { cn } from "@/lib/utils";
 import { WEIGHT_STATUS_LABEL, type WeightStatus } from "../rules/purchase-amounts";
-import { summaryText, toListQuery, type ListSummary, type PurchaseListFilter as Filter } from "../rules/purchase-list";
+import { summaryText, toListQuery, type PurchaseListFilter as Filter } from "../rules/purchase-list";
+import type { ListPage, PurchaseDocumentRow, PurchaseLineRow } from "../server/purchase-list";
 import { PurchaseListFilter } from "./purchase-list-filter";
 
-// server の型は components から import できないので、画面が使う形だけ受ける（listPurchaseDocuments・listPurchaseLines の戻り値が当てはまる）
-type Status = { weightStatus: WeightStatus; settled: boolean };
-type DocumentRow = Status & {
-  id: string;
-  documentNumber: string;
-  purchaseDate: string;
-  deliveryDate: string | null;
-  partnerName: string | null;
-  partnerDetail: string;
-  details: { title: string; caption: string }[];
-  totalLines: string[];
-};
-type LineRow = Status & {
-  id: string;
-  documentId: string;
-  documentNumber: string;
-  purchaseDate: string;
-  partnerName: string | null;
-  itemLabel: string;
-  caption: string;
-  unitPrice: string;
-  amount: string;
-};
-type Page<V, R> = { view: V; rows: R[]; hasNext: boolean; summary: ListSummary };
-export type PurchaseListPage = Page<"documents", DocumentRow> | Page<"lines", LineRow>;
+type Page<V, R> = ListPage<R> & { view: V };
+export type PurchaseListPage = Page<"documents", PurchaseDocumentRow> | Page<"lines", PurchaseLineRow>;
 
 const head = "sticky top-0 z-10 bg-background";
 // 名前・品目は折り返して、金額とバッジを画面に収める
@@ -90,7 +68,7 @@ function Empty({ cols }: { cols: number }) {
   );
 }
 
-function LineTable({ detail, rows }: { detail: (id: string) => string; rows: LineRow[] }) {
+function LineTable({ detail, rows }: { detail: (id: string) => string; rows: PurchaseLineRow[] }) {
   return (
     <Table>
       <TableHeader>
@@ -131,7 +109,7 @@ function LineTable({ detail, rows }: { detail: (id: string) => string; rows: Lin
   );
 }
 
-function DocumentTable({ detail, rows }: { detail: (id: string) => string; rows: DocumentRow[] }) {
+function DocumentTable({ detail, rows }: { detail: (id: string) => string; rows: PurchaseDocumentRow[] }) {
   return (
     <Table>
       <TableHeader>

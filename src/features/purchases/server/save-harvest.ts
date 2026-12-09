@@ -15,6 +15,7 @@ import { COMPANY_PARTNER_MISSING, type SaveHarvestInput } from "../rules/harvest
 import { DECIMAL_MESSAGE } from "../rules/purchase-input";
 import { formatDocumentNumber, needsRenumber, periodOf } from "../rules/purchase-number";
 import { harvestCategoryCond } from "./harvest-forms";
+import { visibleSpec } from "./visible-spec";
 import {
   checkAuxiliaries,
   lockEditablePurchase,
@@ -51,7 +52,7 @@ export async function saveHarvest(
         id: specs.id,
         categoryId: itemCategories.id,
         allowsAuxiliaryQuantity: itemCategories.allowsAuxiliaryQuantity,
-        selectable: sql<boolean>`(${harvestCategoryCond}) AND NOT ${items.isSuspended} AND NOT ${specs.isSuspended} AND ${specs.isBase} <> ${itemCategories.usesSpecs}`,
+        selectable: sql<boolean>`(${harvestCategoryCond}) AND NOT ${items.isSuspended} AND NOT ${specs.isSuspended} AND ${visibleSpec}`,
       })
       .from(specs)
       .innerJoin(items, eq(items.id, specs.itemId))

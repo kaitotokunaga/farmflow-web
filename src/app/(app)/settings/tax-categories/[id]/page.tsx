@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 
 import { leavePresenceAction, touchPresenceAction } from "@/app/(app)/presence-actions";
 import { todayJst } from "@/core/date-only";
-import { EditPresence, getTaxCategory, MasterId, TaxCategoryDetail } from "@/features/masters";
+import { Id } from "@/core/id";
+import { EditPresence, getTaxCategory, TaxCategoryDetail } from "@/features/masters";
 import { requireUser } from "@/platform/auth/require-user";
 
 import {
@@ -17,7 +18,7 @@ import {
 export default async function TaxCategoryDetailPage({ params }: PageProps<"/settings/tax-categories/[id]">) {
   await requireUser();
   const { id } = await params;
-  if (!MasterId.safeParse(id).success) notFound();
+  if (!Id.safeParse(id).success) notFound();
   const today = todayJst(new Date());
   const detail = await getTaxCategory(id, today);
   if (!detail) notFound();

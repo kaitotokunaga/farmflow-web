@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 
 import { leavePresenceAction, touchPresenceAction } from "@/app/(app)/presence-actions";
 import { todayJst } from "@/core/date-only";
-import { EditPresence, MasterId } from "@/features/masters";
+import { Id } from "@/core/id";
+import { EditPresence } from "@/features/masters";
 import { getHarvestForm, HarvestForm, parseHarvestFilter, toHarvestQuery } from "@/features/purchases";
 import { requireUser } from "@/platform/auth/require-user";
 
@@ -12,7 +13,7 @@ import { deleteHarvestAction, saveHarvestAction } from "../actions";
 export default async function HarvestDetailPage({ params, searchParams }: PageProps<"/harvests/[id]">) {
   await requireUser();
   const [{ id }, query] = await Promise.all([params, searchParams]);
-  if (!MasterId.safeParse(id).success) notFound();
+  if (!Id.safeParse(id).success) notFound();
   const data = await getHarvestForm(id);
   if (!data?.document) notFound();
   // 一覧の条件は生のまま使わず、検証して作り直す

@@ -76,7 +76,12 @@ test("作る → 既定 → 調整項目 → 加算・付帯 → 過去の名前
   const past = page.getByRole("alertdialog", { name: "過去の取引の名前" });
   await expect(past.getByText("金額・数量は変わりません。")).toBeVisible();
   await expect(past.getByRole("button", { name: "過去も更新する" })).toBeVisible();
+  // 保存（Server Action）の応答を待ってから読み直す。途中で読み直すと古い版の画面になり、次の保存がぶつかる
+  const saved = page.waitForResponse(
+    (r) => r.request().method() === "POST" && /\/settings\/item-categories\//.test(r.url()),
+  );
   await past.getByRole("button", { name: "今後だけ" }).click();
+  await saved;
   // 前の保存の通知が残っていて待てないので、読み直して保存を確かめる
   await expect(async () => {
     await page.reload();
@@ -98,7 +103,7 @@ test("作る → 既定 → 調整項目 → 加算・付帯 → 過去の名前
   // 停止して再開
   await page.getByRole("button", { name: "利用を停止する" }).click();
   const stop = page.getByRole("alertdialog", { name: "利用停止" });
-  await expect(stop.getByRole("button", { name: "停止する" })).toBeEnabled({ timeout: 5000 });
+  await expect(stop.getByRole("button", { name: "停止する" })).toBeEnabled();
   await stop.getByRole("button", { name: "停止する" }).click();
   await expect(page.getByText("利用停止中")).toBeVisible();
   await page.getByRole("button", { name: "利用を再開する" }).click();

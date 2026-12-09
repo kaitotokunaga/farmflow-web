@@ -9,34 +9,16 @@ import { Input } from "@/components/ui/input";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
-import type { GenerationStatus } from "../rules/generations";
 import type { SetSuspendedInput } from "../rules/master-input";
 import type { RemoveTaxRateInput, TaxRateInput, UpdateTaxCategoryInput, UpdateTaxRateInput } from "../rules/tax-input";
 import { BusyOverlay } from "@/components/form/busy-overlay";
 import { Field, FormMessage } from "@/components/form/field";
+import type { TaxCategoryDetailData } from "../server/tax-categories";
 import { GenerationHistory } from "./generation-history";
 import { SuspendButton } from "./suspend-button";
 import { TaxRateCancelButton } from "./tax-rate-cancel-button";
 import { TaxRateDialog } from "./tax-rate-dialog";
 import { ZeroRateCheckbox } from "./zero-rate-checkbox";
-
-type Detail = {
-  id: string;
-  name: string;
-  isZeroRate: boolean;
-  isSuspended: boolean;
-  isSeeded: boolean;
-  version: number;
-  applied: string;
-  rates: {
-    id: string;
-    ratePercent: string;
-    effectiveFrom: string;
-    label: string;
-    status: GenerationStatus;
-    canCancel: boolean;
-  }[];
-};
 
 /** 新規の世代の税率の初期値（WinUI 版と同じ） */
 const NEW_RATE_PERCENT = "10";
@@ -50,7 +32,7 @@ export function TaxCategoryDetail({
   updateRate,
   removeRate,
 }: {
-  detail: Detail;
+  detail: TaxCategoryDetailData;
   today: string;
   update: (input: UpdateTaxCategoryInput) => Promise<ActionResult<void>>;
   setSuspended: (input: SetSuspendedInput) => Promise<ActionResult<void>>;

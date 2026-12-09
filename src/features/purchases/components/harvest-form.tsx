@@ -16,7 +16,6 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Decimal, formatN0 } from "@/core/decimal";
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
-import type { RoundingMethod } from "@/core/money-rounding";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
@@ -24,36 +23,10 @@ import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors
 import { SaveHarvestInput } from "../rules/harvest-input";
 import { AMOUNT_TOO_LARGE_MESSAGE, documentTotals, lineAmount, totalLines } from "../rules/purchase-amounts";
 import { itemSpecLabel } from "../rules/purchase-list";
+import type { HarvestFormData } from "../server/harvest-forms";
 
 type TaxMode = "exclusive" | "inclusive";
-// server の型は components から import できないので、画面が使う形だけ受ける（getHarvestForm の戻り値が当てはまる）
-export type HarvestFormValues = {
-  categories: { id: string; name: string; allowsAuxiliaryQuantity: boolean }[];
-  document: {
-    id: string;
-    version: number;
-    documentNumber: string;
-    purchaseDate: string;
-    deliveryDate: string | null;
-    memo: string | null;
-    voided: boolean;
-    lines: {
-      id: string;
-      categoryId: string;
-      specId: string;
-      quantity: string | null;
-      unitPrice: string;
-      unitPriceTaxMode: TaxMode;
-      memo: string | null;
-      auxiliaries: { typeId: string; quantity: string }[];
-    }[];
-  } | null;
-  specs: { id: string; categoryId: string; itemName: string; specName: string | null; unitName: string }[];
-  auxiliaryTypes: { id: string; categoryId: string; name: string; unitName: string }[];
-  companyName: string;
-  /** 新規は切り捨て、既存は保存済みの端数処理（WinUI HarvestDetailPage） */
-  roundingMethod: RoundingMethod;
-};
+
 type RawSaveInput = z.input<typeof SaveHarvestInput>;
 
 type LineState = {
@@ -92,7 +65,7 @@ export function HarvestForm({
   remove,
   listQuery = "",
 }: {
-  data: HarvestFormValues;
+  data: HarvestFormData;
   today: string;
   save: (input: RawSaveInput) => Promise<ActionResult<{ id: string; documentNumber: string }>>;
   remove: (input: { id: string; version: number }) => Promise<ActionResult<void>>;
@@ -376,7 +349,7 @@ export function HarvestForm({
         prompt="この内容で削除しますか？"
         confirmLabel="削除する"
         cancelLabel="戻る"
-        warning
+        irreversible
         onConfirm={runDelete}
         onCancel={() => setDialog(null)}
       />

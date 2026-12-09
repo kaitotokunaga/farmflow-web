@@ -1,7 +1,7 @@
 // 責務: 収穫の読み出し（対象の区分・品目：規格の候補・詳細の画面の値）。設計 2026-12-07-harvest §4.1・§4.3
 import "server-only";
 
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or } from "drizzle-orm";
 
 import type { RoundingMethod } from "@/core/money-rounding";
 import { getDb, type Db } from "@/platform/db/client";
@@ -9,6 +9,7 @@ import { auxiliaryQuantityTypes, itemCategories, items, partners, specs, units }
 
 import { itemSpecLabel } from "../rules/purchase-list";
 import { readDocument, type PurchaseFormDocument } from "./purchase-forms";
+import { visibleSpec } from "./visible-spec";
 
 /** 収穫の対象の区分: 収穫 ON・利用停止でない・調整項目でない（WinUI HarvestDetailPage LoadHarvestCategories） */
 export const harvestCategoryCond = and(
@@ -16,9 +17,6 @@ export const harvestCategoryCond = and(
   eq(itemCategories.isSuspended, false),
   eq(itemCategories.allowsSettlementAdjustment, false),
 )!;
-
-/** 規格を使う区分は裏の規格を出さず、使わない区分は裏の規格だけ（単価表・仕入と同じ） */
-const visibleSpec = sql`${specs.isBase} <> ${itemCategories.usesSpecs}`;
 
 export type HarvestFormCategory = { id: string; name: string; allowsAuxiliaryQuantity: boolean };
 export type HarvestFormData = {

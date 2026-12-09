@@ -2,7 +2,8 @@
 import { notFound } from "next/navigation";
 
 import { leavePresenceAction, touchPresenceAction } from "@/app/(app)/presence-actions";
-import { EditPresence, getItem, ItemDetail, MasterId } from "@/features/masters";
+import { Id } from "@/core/id";
+import { EditPresence, getItem, ItemDetail } from "@/features/masters";
 import { requireUser } from "@/platform/auth/require-user";
 
 import { reorderSpecsAction, setItemSuspendedAction, updateItemAction } from "../actions";
@@ -10,7 +11,7 @@ import { reorderSpecsAction, setItemSuspendedAction, updateItemAction } from "..
 export default async function ItemDetailPage({ params }: PageProps<"/settings/items/[id]">) {
   await requireUser();
   const { id } = await params;
-  if (!MasterId.safeParse(id).success) notFound();
+  if (!Id.safeParse(id).success) notFound();
   const detail = await getItem(id);
   if (!detail) notFound();
   return (

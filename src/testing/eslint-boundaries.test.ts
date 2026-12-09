@@ -9,6 +9,7 @@ const eslint = new ESLint({ cwd: root });
 
 const restricted = [
   "no-restricted-imports",
+  "@typescript-eslint/no-restricted-imports",
   "no-restricted-properties",
   "no-restricted-syntax",
   "no-restricted-globals",
@@ -20,6 +21,7 @@ async function violates(file: string, code: string) {
 }
 
 const imp = (from: string) => `import { a } from "${from}";\n`;
+const impType = (from: string) => `import type { A } from "${from}";\n`;
 
 const cases: [string, string, string, boolean][] = [
   ["core が platform を alias で import", "src/core/x.ts", imp("@/platform/db/client"), true],
@@ -52,6 +54,32 @@ const cases: [string, string, string, boolean][] = [
   ],
   ["components が db を import", "src/features/masters/components/x.tsx", imp("@/platform/db/client"), true],
   ["components が同じ機能の server を相対で import", "src/features/masters/components/x.tsx", imp("../server/y"), true],
+  // F12: 同じ機能の server からは import type だけ許す
+  [
+    "components が同じ機能の server から import type",
+    "src/features/masters/components/x.tsx",
+    impType("../server/y"),
+    false,
+  ],
+  [
+    "components が同じ機能の server から alias で import type",
+    "src/features/masters/components/x.tsx",
+    impType("@/features/masters/server/y"),
+    false,
+  ],
+  [
+    "components が同じ機能の server を alias で import",
+    "src/features/masters/components/x.tsx",
+    imp("@/features/masters/server/y"),
+    true,
+  ],
+  [
+    "components が別の機能の server から import type",
+    "src/features/masters/components/x.tsx",
+    impType("@/features/purchases/server/y"),
+    true,
+  ],
+  ["components が db から import type", "src/features/masters/components/x.tsx", impType("@/platform/db/client"), true],
   [
     "components が platform/action-result を import（型）",
     "src/features/masters/components/x.tsx",

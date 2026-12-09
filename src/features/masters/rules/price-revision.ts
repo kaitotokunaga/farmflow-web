@@ -1,7 +1,7 @@
 // 責務: 規格の単価の改定の規則。表の前の値段・入力の検証（画面とサーバーで同じものを使う）
 import { z } from "zod";
 
-import { MasterId } from "./master-input";
+import { Id } from "@/core/id";
 import { UnitPrice } from "./item-input";
 
 /** 改定の古い順の 1 行について、空欄に入る前の値段。入っているセルと、前に値が無い空欄は null */
@@ -24,16 +24,16 @@ export const PriceRevisionHeader = z.object({ effectiveFrom: EffectiveFrom, memo
 export const CreatePriceRevisionInput = PriceRevisionHeader;
 export type CreatePriceRevisionInput = z.infer<typeof CreatePriceRevisionInput>;
 
-export const UpdatePriceRevisionInput = PriceRevisionHeader.extend({ id: MasterId, version: Version });
+export const UpdatePriceRevisionInput = PriceRevisionHeader.extend({ id: Id, version: Version });
 export type UpdatePriceRevisionInput = z.infer<typeof UpdatePriceRevisionInput>;
 
-export const RemovePriceRevisionInput = z.object({ id: MasterId, version: Version });
+export const RemovePriceRevisionInput = z.object({ id: Id, version: Version });
 export type RemovePriceRevisionInput = z.infer<typeof RemovePriceRevisionInput>;
 
 const DUPLICATE_MESSAGE = "並びに同じ行が 2 回あります";
 
 const PriceCell = z.object({
-  specId: MasterId,
+  specId: Id,
   purchaseUnitPrice: UnitPrice.nullable(),
   salesUnitPrice: UnitPrice.nullable(),
 });
@@ -42,7 +42,7 @@ export const SavePriceCellsInput = z.object({
   revisions: z
     .array(
       z.object({
-        id: MasterId,
+        id: Id,
         version: Version,
         cells: z.array(PriceCell).refine((cells) => {
           const ids = cells.map((c) => c.specId);

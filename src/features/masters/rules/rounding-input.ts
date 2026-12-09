@@ -2,7 +2,7 @@
 import { z } from "zod";
 
 import { ROUNDING_METHODS, ROUNDING_TARGETS } from "./generations";
-import { MasterId } from "./master-input";
+import { Id } from "@/core/id";
 
 export const RoundingRuleInput = z.object({
   target: z.enum(ROUNDING_TARGETS),
@@ -11,5 +11,5 @@ export const RoundingRuleInput = z.object({
 });
 export type RoundingRuleInput = z.infer<typeof RoundingRuleInput>;
 
-export const UpdateRoundingRuleInput = RoundingRuleInput.extend({ id: MasterId });
+export const UpdateRoundingRuleInput = RoundingRuleInput.extend({ id: Id });
 export type UpdateRoundingRuleInput = z.infer<typeof UpdateRoundingRuleInput>;

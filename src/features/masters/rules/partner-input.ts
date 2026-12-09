@@ -1,7 +1,9 @@
 // 責務: 取引先の入力の規則（郵便番号・電話の分割と結合、インボイス）。画面とサーバーで同じものを使う
 import { z } from "zod";
 
-import { MasterId, MasterName } from "./master-input";
+import { Id } from "@/core/id";
+
+import { MasterName } from "./master-input";
 import { fromDigits, isValidDigits } from "./invoice-registration";
 
 export const PARTNER_ROLE_MESSAGE = "仕入先・得意先のどちらか一方以上をオンにしてください。";
@@ -54,7 +56,7 @@ const nullIfEmpty = (s: string): string | null => s.trim() || null;
 /** 画面の欄のまま受け、保存の形（郵便番号・電話は 1 つの文字列、空は null）にする。誤りは欄に付ける */
 export const UpdatePartnerInput = z
   .object({
-    id: MasterId,
+    id: Id,
     version: z.number().int().min(1),
     name: MasterName,
     isSupplier: z.boolean(),
@@ -111,7 +113,7 @@ export type UpdatePartnerInput = z.infer<typeof UpdatePartnerInput>;
 
 /** 仕入の画面からのインボイス登録の確認。登録番号は数字 13 桁で受ける */
 export const ConfirmInvoiceInput = z.object({
-  partnerId: MasterId,
+  partnerId: Id,
   version: z.number().int().min(1),
   digits: z.string().trim().refine(isValidDigits, INVOICE_DIGITS_MESSAGE),
   effectiveFrom: z.iso.date(INVOICE_DATE_MESSAGE),

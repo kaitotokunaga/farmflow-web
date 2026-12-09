@@ -1,7 +1,7 @@
 // 責務: 仕入の読み出し（入口の区分・詳細の画面の値）。設計 §4.1–§4.3
 import "server-only";
 
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or } from "drizzle-orm";
 
 import { Decimal } from "@/core/decimal";
 import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
@@ -25,6 +25,8 @@ import {
   taxCategories,
   units,
 } from "@/platform/db/schema";
+
+import { visibleSpec } from "./visible-spec";
 
 type CategoryRow = typeof itemCategories.$inferSelect;
 export type PurchaseFormCategory = Pick<
@@ -227,7 +229,7 @@ export async function getPurchaseForm(
           eq(itemCategories.isSuspended, false),
           eq(items.isSuspended, false),
           eq(specs.isSuspended, false),
-          sql`${specs.isBase} <> ${itemCategories.usesSpecs}`,
+          visibleSpec,
         ),
         lineSpecIds.length === 0 ? undefined : inArray(specs.id, lineSpecIds),
       ),

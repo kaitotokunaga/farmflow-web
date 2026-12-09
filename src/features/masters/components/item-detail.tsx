@@ -17,30 +17,9 @@ import type { SetSuspendedInput } from "../rules/master-input";
 import { NEW_SPEC_NAME } from "../rules/spec-rules";
 import { BusyOverlay } from "@/components/form/busy-overlay";
 import { Field, FormMessage } from "@/components/form/field";
+import type { ItemDetailData } from "../server/items";
 import { SpecCardList, type SpecCardRow } from "./spec-card-list";
 import { SuspendButton } from "./suspend-button";
-
-type Detail = {
-  id: string;
-  name: string;
-  categoryId: string;
-  unitId: string;
-  memo: string | null;
-  isSuspended: boolean;
-  stockLow: string | null;
-  stockMax: string | null;
-  version: number;
-  specs: {
-    id: string;
-    name: string;
-    memo: string | null;
-    isSuspended: boolean;
-    stockLow: string | null;
-    stockMax: string | null;
-  }[];
-  categoryOptions: { id: string; name: string; usesSpecs: boolean; tracksInventory: boolean; isSuspended: boolean }[];
-  unitOptions: { id: string; name: string }[];
-};
 
 export function ItemDetail({
   detail,
@@ -48,7 +27,7 @@ export function ItemDetail({
   setSuspended,
   reorderSpecs,
 }: {
-  detail: Detail;
+  detail: ItemDetailData;
   update: (input: z.input<typeof UpdateItemInput>) => Promise<ActionResult<void>>;
   setSuspended: (input: SetSuspendedInput) => Promise<ActionResult<void>>;
   reorderSpecs: (input: { itemId: string; ids: string[] }) => Promise<ActionResult<void>>;

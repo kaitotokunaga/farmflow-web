@@ -2,7 +2,9 @@
 import { z } from "zod";
 
 import { PRICING_MODES } from "./item-category-rules";
-import { MasterId, MasterName } from "./master-input";
+import { Id, requiredId } from "@/core/id";
+
+import { MasterName } from "./master-input";
 
 export const CreateItemCategoryInput = z.object({ name: MasterName });
 export type CreateItemCategoryInput = z.infer<typeof CreateItemCategoryInput>;
@@ -11,7 +13,7 @@ const INT32_MAX = 2_147_483_647;
 export const SURCHARGE_PRICE_MESSAGE = "加算単価は 0 以上の整数で入力してください。";
 
 export const SurchargeRowInput = z.object({
-  id: MasterId.optional(),
+  id: Id.optional(),
   name: z.string().trim().min(1, "加算区分の名称を入力してください。"),
   surchargeUnitPrice: z
     .number({ error: SURCHARGE_PRICE_MESSAGE })
@@ -23,18 +25,18 @@ export const SurchargeRowInput = z.object({
 export type SurchargeRowInput = z.infer<typeof SurchargeRowInput>;
 
 export const AuxiliaryRowInput = z.object({
-  id: MasterId.optional(),
+  id: Id.optional(),
   name: z.string().trim().min(1, "付帯数量区分の名称を入力してください。"),
-  unitId: z.guid("付帯数量区分の単位を選択してください。"),
+  unitId: requiredId("付帯数量区分の単位を選択してください。"),
   isSuspended: z.boolean(),
 });
 export type AuxiliaryRowInput = z.infer<typeof AuxiliaryRowInput>;
 
 export const UpdateItemCategoryInput = z.object({
-  id: MasterId,
+  id: Id,
   version: z.number().int().min(1),
   name: MasterName,
-  defaultTaxCategoryId: MasterId,
+  defaultTaxCategoryId: Id,
   pricingMode: z.enum(PRICING_MODES),
   tracksInventory: z.boolean(),
   splitInventoryBySupplier: z.boolean(),

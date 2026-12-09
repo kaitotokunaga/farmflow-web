@@ -38,9 +38,8 @@ test("単位を作り、名前を直し、停止して再開できる", async ({
   await page.getByRole("button", { name: "利用を停止する" }).click();
   const confirm = page.getByRole("alertdialog", { name: "利用停止" });
   await expect(confirm.getByText(`「${renamed}」の利用を停止します。`)).toBeVisible();
-  // 警告ダイアログは開いて約 3 秒は確定を押せない（誤操作防止）
-  await expect(confirm.getByRole("button", { name: "停止する" })).toBeDisabled();
-  await expect(confirm.getByRole("button", { name: "停止する" })).toBeEnabled({ timeout: 5000 });
+  // 利用停止は取り返せるので、確認は待たずに押せる（待ちは削除・取消だけ。ADR 015）
+  await expect(confirm.getByRole("button", { name: "停止する" })).toBeEnabled({ timeout: 1000 });
   await confirm.getByRole("button", { name: "停止する" }).click();
   await expect(page.getByRole("link", { name: `${renamed}（停止）` })).toBeVisible();
   await expect(page.getByText("利用停止中")).toBeVisible();

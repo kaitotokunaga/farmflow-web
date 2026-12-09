@@ -70,7 +70,7 @@ test("取引先を作り、役割・連絡先・インボイスを保存し、�
 
   await page.getByRole("button", { name: "利用を停止する" }).click();
   const confirm = page.getByRole("alertdialog", { name: "利用停止" });
-  await expect(confirm.getByRole("button", { name: "停止する" })).toBeEnabled({ timeout: 5000 });
+  await expect(confirm.getByRole("button", { name: "停止する" })).toBeEnabled();
   await confirm.getByRole("button", { name: "停止する" }).click();
   await expect(page.getByRole("link", { name: `${name}（停止）` })).toBeVisible();
   await page.getByRole("button", { name: "利用を再開する" }).click();

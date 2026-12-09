@@ -12,6 +12,7 @@ import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { DRAFT_COMPLETED_MESSAGE, type QuickValues, type SavePurchaseDraftInput } from "../rules/purchase-draft";
 import { specTitle } from "./purchase-list";
 import { checkAuxiliaries, lockOpenDraft, readAuxiliaryTypes } from "./save-purchase";
+import { visibleSpec } from "./visible-spec";
 
 const key = (s: string | null) => (s === null ? "" : Decimal.parse(s).toKey());
 
@@ -49,7 +50,7 @@ export async function savePurchaseDraft(
         .select({
           itemId: items.id,
           categoryId: items.categoryId,
-          hidden: sql<boolean>`${specs.isSuspended} OR ${items.isSuspended} OR ${itemCategories.isSuspended} OR ${specs.isBase} = ${itemCategories.usesSpecs}`,
+          hidden: sql<boolean>`${specs.isSuspended} OR ${items.isSuspended} OR ${itemCategories.isSuspended} OR NOT (${visibleSpec})`,
         })
         .from(specs)
         .innerJoin(items, eq(items.id, specs.itemId))

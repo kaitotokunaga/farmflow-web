@@ -1,6 +1,6 @@
 "use client";
 
-// 責務: 確認のダイアログ。WinUI 版の確認と同じ 3 段（事実・補足・問いかけ）。警告は赤系で、開いて約 3 秒は確定を押せない
+// 責務: 確認のダイアログ。WinUI 版の確認と同じ 3 段（事実・補足・問いかけ）。警告は赤系。取り返しのつかない操作（削除・取消）だけ、開いて約 3 秒は確定を押せない（ADR 015）
 import { useEffect, useState, type ReactNode } from "react";
 
 import {
@@ -17,8 +17,8 @@ import { cn } from "@/lib/utils";
 
 import { DANGER_BUTTON } from "./danger";
 
-/** 警告ダイアログの誤操作防止の待ち（WinUI 版 non-functional.md「警告ダイアログ」） */
-const WARNING_DELAY_MS = 3000;
+/** 取り返しのつかない操作の誤操作防止の待ち（WinUI 版 non-functional.md「警告ダイアログ」。ADR 015 で削除・取消だけに） */
+const IRREVERSIBLE_DELAY_MS = 3000;
 
 type Props = {
   open: boolean;
@@ -28,8 +28,10 @@ type Props = {
   prompt?: string;
   confirmLabel: string;
   cancelLabel: string;
-  /** 在庫不足・作業中・利用停止・削除などの警告 */
+  /** 在庫不足・作業中・利用停止などの警告（赤系） */
   warning?: boolean;
+  /** 削除・取消など取り返しのつかない操作。警告の赤系に加え、開いて約 3 秒は確定を押せない */
+  irreversible?: boolean;
   /** 打って確かめる欄など（取り消しの確認） */
   children?: ReactNode;
   onConfirm: () => void;
@@ -53,20 +55,22 @@ function Content({
   confirmLabel,
   cancelLabel,
   warning = false,
+  irreversible = false,
   children,
   onConfirm,
 }: Omit<Props, "open" | "onCancel">) {
-  const [ready, setReady] = useState(!warning);
+  const [ready, setReady] = useState(!irreversible);
+  const danger = warning || irreversible;
   useEffect(() => {
     if (ready) return;
-    const timer = setTimeout(() => setReady(true), WARNING_DELAY_MS);
+    const timer = setTimeout(() => setReady(true), IRREVERSIBLE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [ready]);
 
   return (
     <AlertDialogContent>
       <AlertDialogHeader>
-        <AlertDialogTitle className={cn(warning && "text-destructive")}>{title}</AlertDialogTitle>
+        <AlertDialogTitle className={cn(danger && "text-destructive")}>{title}</AlertDialogTitle>
         <AlertDialogDescription render={<div className="flex flex-col gap-2" />}>
           <span className="text-foreground">{fact}</span>
           {caption && <span>{caption}</span>}
@@ -76,7 +80,7 @@ function Content({
       {children}
       <AlertDialogFooter>
         <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
-        <Button type="button" className={warning ? DANGER_BUTTON : undefined} disabled={!ready} onClick={onConfirm}>
+        <Button type="button" className={danger ? DANGER_BUTTON : undefined} disabled={!ready} onClick={onConfirm}>
           {confirmLabel}
         </Button>
       </AlertDialogFooter>
