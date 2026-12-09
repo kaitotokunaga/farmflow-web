@@ -28,6 +28,7 @@ export function buildNavItems(categories: readonly { id: string; name: string }[
       icon: "purchase",
       children: [
         ...categories.map((c) => ({ href: `/purchases/${c.id}`, label: c.name })),
+        { href: "/purchases/flow", label: "仕入先ごとの流れ" },
         { href: "/purchases/drafts", label: "下書き", count: openDrafts },
         { href: "/harvests", label: "収穫" },
       ],

@@ -268,6 +268,7 @@ describe("listPurchaseDocuments / listPurchaseLines", () => {
           amount: "外税 0 円",
           weightStatus: "not_applicable",
           settled: true,
+          flow: null,
         },
         expect.objectContaining({
           itemLabel: ns.itemName,
@@ -283,6 +284,28 @@ describe("listPurchaseDocuments / listPurchaseLines", () => {
           weightStatus: "confirmed",
         }),
       ]);
+    }));
+
+  it("仕入先ごとの流れのリンク: 在庫を仕入先で分ける区分の未確定の明細だけ、明細の仕入先・品目を持つ", () =>
+    withRollback(async (db) => {
+      const split = await seedCategory(db, { pricingMode: "weight_settlement", splitInventoryBySupplier: true });
+      const plain = await seedCategory(db, { pricingMode: "weight_settlement" });
+      const partnerId = await seedPartner(db);
+      const doc = await insertDoc(db, { documentNumber: "P-T-0910401", purchaseDate: "2091-04-10", partnerId }, [
+        { specId: split.specId, grossQuantity: "10", quantity: null },
+        { specId: split.specId, grossQuantity: "10", quantity: "9" },
+      ]);
+      await insertDoc(db, { documentNumber: "P-T-0910402", purchaseDate: "2091-04-10", partnerId }, [
+        { specId: plain.specId, grossQuantity: "10", quantity: null },
+      ]);
+      const { itemId } = await names(db, split.specId);
+      const lines = await listPurchaseLines(split.categoryId, filter("2091-04"), db);
+      expect(lines.rows.map((r) => [r.id, r.flow])).toEqual([
+        [doc.lineIds[0], { partnerId, itemId }],
+        [doc.lineIds[1], null],
+      ]);
+      const other = await listPurchaseLines(plain.categoryId, filter("2091-04"), db);
+      expect(other.rows.map((r) => r.flow)).toEqual([null]);
     }));
 
   it("未確定は件数に入って金額に入らない。取引ごとは未確定の取引をまるごと、明細ごとは未確定の明細だけ金額から除く（WinUI SumConfirmed）", () =>

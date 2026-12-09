@@ -76,6 +76,8 @@ export type PurchaseLineRow = {
   amount: string;
   weightStatus: WeightStatus;
   settled: boolean;
+  /** 清算重量が未確定で、仕入先ごとの流れで開ける（在庫を仕入先で分ける区分）ときの仕入先・品目 */
+  flow: { partnerId: string; itemId: string } | null;
 };
 export type ListPage<R> = { rows: R[]; hasNext: boolean; summary: ListSummary };
 
@@ -325,6 +327,10 @@ export async function listPurchaseLines(
         purchaseDate: purchaseDocuments.purchaseDate,
         partnerName: partners.name,
         settlementUnitId: purchaseDocuments.settlementUnitId,
+        linePartnerId: purchaseLines.partnerId,
+        itemId: items.id,
+        splitInventoryBySupplier: itemCategories.splitInventoryBySupplier,
+        categorySuspended: itemCategories.isSuspended,
       })
       .from(purchaseLines)
       .innerJoin(purchaseDocuments, eq(purchaseDocuments.id, purchaseLines.documentId))
@@ -361,6 +367,7 @@ export async function listPurchaseLines(
   );
   const rows = shown.map((l) => {
     const { title, caption } = describeLine(l, auxiliaries);
+    const status = weightStatus([{ pricingMode: l.pricingMode, quantity: decOrNull(l.quantity) }]);
     return {
       id: l.id,
       documentId: l.documentId,
@@ -371,8 +378,12 @@ export async function listPurchaseLines(
       caption,
       unitPrice: unitPriceLabel(Decimal.parse(l.unitPrice)),
       amount: formatLineAmount(l.lineAmount, l.unitPriceTaxMode),
-      weightStatus: weightStatus([{ pricingMode: l.pricingMode, quantity: decOrNull(l.quantity) }]),
+      weightStatus: status,
       settled: l.settlementUnitId !== null,
+      flow:
+        status === "unconfirmed" && l.splitInventoryBySupplier && !l.categorySuspended && l.linePartnerId
+          ? { partnerId: l.linePartnerId, itemId: l.itemId }
+          : null,
     };
   });
   return { rows, hasNext: lines.length > PAGE_SIZE, summary: toSummary(summary) };

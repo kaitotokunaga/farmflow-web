@@ -72,7 +72,7 @@ const specFields = {
 /** 仕入先は対象の区分の仕入で使ったもの（名前順）、品目は対象の区分のもの（区分・品目の並び） */
 export async function listFlowChoices(db: Db = getDb()): Promise<{
   partners: { id: string; name: string }[];
-  items: { id: string; name: string; categoryName: string }[];
+  items: { id: string; name: string; categoryId: string; categoryName: string }[];
 }> {
   const [partnerRows, itemRows] = await Promise.all([
     db
@@ -86,7 +86,7 @@ export async function listFlowChoices(db: Db = getDb()): Promise<{
       .where(and(eq(purchaseDocuments.kind, "purchase"), flowCategory))
       .orderBy(asc(partners.name), asc(partners.id)),
     db
-      .select({ id: items.id, name: items.name, categoryName: itemCategories.name })
+      .select({ id: items.id, name: items.name, categoryId: items.categoryId, categoryName: itemCategories.name })
       .from(items)
       .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
       .where(flowCategory)

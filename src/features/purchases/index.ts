@@ -35,3 +35,4 @@ export { PurchaseDraftList } from "./components/purchase-draft-list";
 export { parseFlowFilter, SettleLineInput, toFlowQuery, type SupplierFlowFilter } from "./rules/supplier-flow";
 export { listFlowChoices, readSupplierFlow, type SupplierFlow } from "./server/supplier-flow";
 export { settlePurchaseLine } from "./server/settle-purchase-line";
+export { SupplierFlowView } from "./components/supplier-flow";

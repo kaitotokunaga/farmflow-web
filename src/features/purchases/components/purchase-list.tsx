@@ -1,6 +1,6 @@
 // 責務: 仕入の一覧（区分ごと。明細ごと⇄取引ごと・絞り込み・合計・ページ送り）。表示だけで、読み出しは app のページが行う
 import Link from "next/link";
-import { PencilIcon, PlusIcon } from "lucide-react";
+import { ArrowRightLeftIcon, PencilIcon, PlusIcon } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,8 @@ import { formatDateSlash } from "@/core/date-only";
 import type { DateOnly } from "@/core/primitives";
 import { cn } from "@/lib/utils";
 import { WEIGHT_STATUS_LABEL, type WeightStatus } from "../rules/purchase-amounts";
-import { summaryText, toListQuery, type PurchaseListFilter as Filter } from "../rules/purchase-list";
+import { periodPreset, summaryText, toListQuery, type PurchaseListFilter as Filter } from "../rules/purchase-list";
+import { toFlowQuery } from "../rules/supplier-flow";
 import type { ListPage, PurchaseDocumentRow, PurchaseLineRow } from "../server/purchase-list";
 import { PurchaseListFilter } from "./purchase-list-filter";
 
@@ -100,7 +101,24 @@ function LineTable({ detail, rows }: { detail: (id: string) => string; rows: Pur
               </div>
             </TableCell>
             <TableCell>
-              <EditLink href={detail(r.documentId)} documentNumber={r.documentNumber} />
+              <div className="flex">
+                <EditLink href={detail(r.documentId)} documentNumber={r.documentNumber} />
+                {/* 未確定を片付ける入口。仕入先ごとの流れをその仕入先・品目・仕入日の月で開く */}
+                {r.flow && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`${r.documentNumber} を仕入先ごとの流れで開く`}
+                    render={
+                      <Link
+                        href={`/purchases/flow?${toFlowQuery({ ...r.flow, ...periodPreset(r.purchaseDate, 0) })}`}
+                      />
+                    }
+                  >
+                    <ArrowRightLeftIcon />
+                  </Button>
+                )}
+              </div>
             </TableCell>
           </TableRow>
         ))}
