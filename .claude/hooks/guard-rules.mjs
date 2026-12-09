@@ -1,5 +1,5 @@
 // 責務: guard hook の判定ロジック（純粋関数）。プロジェクトごとの値は ctx.guard（.claude/harness.json の guard）で受け取る
-// nextgen: guard-rules@0.1.3 sha=fd1e1ab92cc2
+// harness: guard-rules@0.7.0 sha=6ef60acd16f1
 import { posix, win32 } from "node:path";
 
 const CD = new Set(["cd", "chdir", "pushd", "set-location", "sl"]);
@@ -21,8 +21,87 @@ export function resolveDir(base, arg) {
   return base ? p.resolve(base, target) : p.resolve(target);
 }
 
-const ENV_FILE = /(^|[\\/])\.env(\.(?!example$|sample$)[\w.-]+)?$/i;
-const READERS = new Set(["cat", "type", "get-content", "gc", "head", "tail", "less", "more", "bat"]);
+// 単語の末尾で見る（-f.env・2<.env・--file=.env・-Path:.env のようにつないだ形も拾う）。見本の .env.example・.env.sample は除く
+const ENV_FILE = /\.env(\.(?!example$|sample$)[\w.-]+)?$/i;
+const EXAMPLE = /\.env\.(example|sample)$/i;
+const COPIERS = new Set(["cp", "copy", "copy-item", "cpi", "mv", "move", "move-item", "mi"]);
+
+/**
+ * .env の中身を読む（表示しうる）引数があるか。止めたいのは読むことなので、
+ * 書き込みのリダイレクト先と、見本を .env にコピーするだけの形は除く。
+ * shortcut: シェルの書き方を文字列で読むので、パイプでシェルに渡す・知らない前置きのコマンドなどは抜けうる。
+ * これはうっかりを防ぐもので、本当の守りは Claude Code の権限の確認
+ * @param {string} name commandName でそろえた名前
+ * @param {string[]} args
+ */
+export function readsEnvFile(name, args) {
+  const reads = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (/^[\d&]?>>?\|?$/.test(a)) i++; // > .env・>> .env の書き込み先
+    else if (/^[\d&]?>/.test(a)) continue; // >.env とつないだ書き込み先
+    else reads.push(a);
+  }
+  if (!reads.some((f) => ENV_FILE.test(f))) return false;
+  // cp .env.example .env だけは作るだけなので通す。形を絞り、それ以外は止める側に倒す
+  const plain = reads.filter((a) => !/^-destination$/i.test(a));
+  return !(COPIERS.has(name) && plain.length === 2 && EXAMPLE.test(plain[0]) && !plain[1].startsWith("-") && ENV_FILE.test(plain[1]));
+}
+
+/** コマンド名をパス・拡張子なしの小文字にそろえる（/usr/bin/git・git.exe も git として判定するため） */
+const commandName = (t) =>
+  t
+    .split(/[\\/]/)
+    .pop()
+    .toLowerCase()
+    .replace(/\.(exe|cmd|bat)$/, "");
+
+// 後ろのコマンドをそのまま動かすラッパーと、値を次のトークンに取るそのオプション
+const WRAPPERS = new Map([
+  ["env", new Set(["-u", "-C"])],
+  ["command", new Set()],
+  ["sudo", new Set(["-u", "-g", "-C", "-D", "-h", "-p", "-U", "-r", "-t", "-T"])],
+  ["nohup", new Set()],
+  ["time", new Set(["-f", "-o"])],
+  ["exec", new Set(["-a"])],
+]);
+
+/** 先頭のラッパー（とそのオプション・VAR=val）を外し、本当に動くコマンドからのトークンにする */
+function stripWrappers(tokens) {
+  let i = 0;
+  let opts;
+  while (i < tokens.length && (opts = WRAPPERS.get(commandName(tokens[i])))) {
+    i++;
+    while (i < tokens.length && (tokens[i].startsWith("-") || /^\w+=/.test(tokens[i]))) i += opts.has(tokens[i]) ? 2 : 1;
+  }
+  return tokens.slice(i);
+}
+
+const SHELLS = new Set(["bash", "sh", "zsh", "pwsh", "powershell", "cmd"]);
+// 引数をシェルの 1 行に戻す。引用符で 1 つに渡したならその中身、分けて渡したなら空白を含むものにだけ引用符を付け直す
+const joinArgs = (args) =>
+  args.length === 1 ? args[0] : args.map((a) => (/\s/.test(a) ? (a.includes('"') ? `'${a}'` : `"${a}"`) : a)).join(" ");
+
+/** シェルに渡したコマンド文字列。-c などが無ければ undefined、あるのに読めなければ null */
+function shellInner(name, args) {
+  let s;
+  if (name === "cmd") {
+    const i = args.findIndex((a) => /^[/][ck]$/i.test(a));
+    if (i < 0) return undefined;
+    s = joinArgs(args.slice(i + 1));
+  } else if (name === "pwsh" || name === "powershell") {
+    const lower = args.map((a) => a.toLowerCase());
+    if (lower.some((a) => a.length > 1 && (a === "-ec" || "-encodedcommand".startsWith(a)))) return null;
+    const i = lower.findIndex((a) => a.length > 1 && "-command".startsWith(a));
+    if (i < 0) return undefined;
+    s = joinArgs(args.slice(i + 1));
+  } else {
+    const i = args.findIndex((a) => /^-[a-z]*c[a-z]*$/i.test(a));
+    if (i < 0) return undefined;
+    s = args[i + 1];
+  }
+  return s || null;
+}
 
 /** 引用符の外の `&&` `||` `;` `|` 改行で分割する（メッセージ内の記号で誤分割しない）。 */
 function splitSegments(command) {
@@ -97,6 +176,7 @@ function checkGit(tokens, segment, ctx) {
   if (sub === "push") {
     const { protectedBranches } = ctx.guard;
     if (has(/^(--force.*|-[a-zA-Z]*f[a-zA-Z]*)$/)) return ng("force push は禁止です");
+    if (has(/^--mirror$/)) return ng("git push --mirror はリモートを上書き・削除します。force push と同じく禁止です");
     const refs = args.filter((a) => !a.startsWith("-"));
     if (refs.some((a) => a.startsWith("+"))) return ng("+ refspec は force push です。禁止です");
     const target = (a) => a.split(":").pop().replace(/^refs[/]heads[/]/, "");
@@ -186,12 +266,13 @@ export function checkCommand(command, ctx) {
   let dir = ctx.cwd;
   let here = own;
   for (const segment of splitSegments(command)) {
-    const tokens = tokenize(segment);
+    let tokens = tokenize(segment);
     while (tokens.length && /^\w+=/.test(tokens[0])) tokens.shift(); // 環境変数の前置
+    tokens = stripWrappers(tokens);
     if (!tokens.length) continue;
     const name = tokens[0];
     const args = tokens.slice(1);
-    const lower = name.toLowerCase();
+    const lower = commandName(name);
 
     // 先が読めない移動（サブシェル・popd）の後は、自分のプロジェクトの決まりに戻す（緩める方に倒さない）
     if (name.startsWith("(") || lower === "popd" || lower === "pop-location") {
@@ -205,20 +286,30 @@ export function checkCommand(command, ctx) {
       continue;
     }
 
+    // 読む道具は多い（grep・sed・cp・Select-String…）ので、道具を問わず .env を読む引数を止める
+    if (readsEnvFile(lower, args)) return ng(".env ファイルはコマンドで扱えません（内容を表示しない）");
+    if (SHELLS.has(lower)) {
+      const inner = shellInner(lower, args);
+      // 中身の読めないシェル（-EncodedCommand・文字列の無い -c）を通すと、どんなコマンドも素通りする。ここだけ fail-closed
+      if (inner === null) return ng("シェルに渡したコマンドが読めないので止めます（コマンドを直接実行してください）");
+      // 中は自分のプロジェクトの決まりで判定する（緩める方に倒さない）
+      const inside = inner === undefined ? null : checkCommand(inner, { ...ctx, cwd: dir });
+      if (inside && !inside.ok) return inside;
+      continue;
+    }
+
     let r = null;
-    if (name === "git") {
+    if (lower === "git") {
       const target = gitTarget(tokens, dir);
       let use = here;
       if (target === "own" || (target !== "here" && !ctx.at)) use = own;
       else if (target !== "here") use = ctx.at(target);
       r = checkGit(tokens, segment, use);
     }
-    else if (name === "npm" && args[0] === "audit" && args.includes("fix") && args.includes("--force"))
+    else if (lower === "npm" && args[0] === "audit" && args.includes("fix") && args.includes("--force"))
       r = ng("npm audit fix --force は禁止です");
-    else if (READERS.has(name.toLowerCase()) && args.some((a) => ENV_FILE.test(a)))
-      r = ng(".env ファイルの内容は表示できません");
     // 消してよいフォルダは、別のリポジトリの設定で広げない
-    else r = checkRemove(name, args, own.guard.removable);
+    else r = checkRemove(lower, args, own.guard.removable);
     if (r) return r;
   }
   return { ok: true };

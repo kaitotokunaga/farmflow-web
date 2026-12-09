@@ -1,5 +1,5 @@
 // 責務: 検証の門の状態。作業ツリーの指紋（tree ハッシュ）と、Stop で差し戻すかの判定
-// harness: verify-state@0.3.1 sha=8fdd3270b4d5
+// harness: verify-state@0.7.0 sha=a04264975abd
 // scripts/verify.mjs が通ったときの指紋を記録し、Stop hook（verify-gate.mjs）が今の指紋と比べる
 import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -8,9 +8,10 @@ import { dirname, join, resolve } from "node:path";
 
 const STAMP = ".claude/.verified";
 
+// Windows は実行ファイルを cwd から先に探すので、プロジェクトを cwd にせず -C で渡す
 const git = (cwd, args, env) =>
-  execFileSync("git", args, {
-    cwd,
+  execFileSync("git", ["-C", resolve(cwd), ...args], {
+    cwd: import.meta.dirname,
     encoding: "utf8",
     env: { ...process.env, ...env },
     stdio: ["ignore", "pipe", "ignore"],

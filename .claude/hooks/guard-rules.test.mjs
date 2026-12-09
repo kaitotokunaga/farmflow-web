@@ -1,5 +1,5 @@
 // 責務: guard-rules の代表例。止めるもの・通すものを、設定ありと設定なし（既定値）で確かめる
-// nextgen: guard-rules.test@0.1.3 sha=a0ba5d48d77e
+// harness: guard-rules.test@0.7.0 sha=37c761c77944
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { checkCommand } from "./guard-rules.mjs";
@@ -49,6 +49,50 @@ const NG = [
   ["git push origin +develop"],
   ["git push origin HEAD", "main"],
   ["git push", "main"],
+  // コマンド名をパスや .exe で書いても、ラッパーを前に付けても判定する
+  ["git.exe push --force origin develop"],
+  ["/usr/bin/git push -f"],
+  ['"C:\\Program Files\\Git\\cmd\\GIT.EXE" reset --hard'],
+  ["env git push -f"],
+  ["env -i FOO=1 git reset --hard"],
+  ["command git push -f"],
+  ["sudo -u root git reset --hard"],
+  ["nohup git push --force"],
+  ["time git reset --hard"],
+  ["exec git clean -fd"],
+  // シェルに渡した文字列の中も判定する。読めなければ止める
+  ["bash -c 'git push -f'"],
+  ['sh -lc "git reset --hard"'],
+  ['zsh -c "cd x && git clean -fd"'],
+  ['pwsh -Command "git push -f"'],
+  ["powershell -c 'git reset --hard'"],
+  ["cmd /c git push -f"],
+  ['cmd.exe /C "git reset --hard"'],
+  ["bash -c"],
+  ["pwsh -EncodedCommand ZwBpAHQA"],
+  ["git push --mirror"],
+  ["git push --mirror origin"],
+  // 読む道具を問わず .env を引数に取るものは止める
+  ["grep . .env"],
+  ["sed -n 1p .env.local"],
+  ["cp .env x"],
+  ["Select-String -Path .env -Pattern x"],
+  ["findstr x .env"],
+  ["bash -c 'cat .env'"],
+  ["cat < .env"],
+  ["cat <.env"],
+  ["grep --file=.env x"],
+  ["Get-Content -Path:.env"],
+  ["cp .env.local .env"],
+  ["Copy-Item -Path .env -Destination x"],
+  ["mv .env .env.bak"],
+  // コンテナに渡すと env で表示できる。つないだ形・引数の順番を入れ替えた形も止める
+  ["docker run --env-file .env alpine env"],
+  ["docker compose --env-file=.env up"],
+  ["Copy-Item -Destination x -Path .env"],
+  ["cat 2<.env"],
+  ["grep -f.env x"],
+  ["cp .env.example .env x"],
 ];
 const OK = [
   ['git commit -m "api:fix:二重登録を防ぐ"'],
@@ -68,6 +112,23 @@ const OK = [
   ["rd /s /q node_modules"],
   ["git push origin HEAD"],
   ["git commit -m \"$(cat <<'EOF'\nweb:feat:x\n\nbody\nEOF\n)\""],
+  ["git.exe status"],
+  ["env"],
+  ["command -v git"],
+  ["time npm test"],
+  ["bash -c 'git status'"],
+  ["cmd /c npm test"],
+  [`pwsh -Command "git commit -m 'web:feat:x y'"`],
+  ["grep x .env.example"],
+  // 見本から .env を作る・書き込むだけなら中身は出ないので通す
+  ["cp .env.example .env"],
+  ["copy .env.example .env"],
+  ["Copy-Item .env.example .env"],
+  ["Copy-Item .env.example -Destination .env"],
+  ["mv .env.sample .env"],
+  ["echo X >> .env"],
+  ["echo X > .env"],
+  ["echo X >.env"],
 ];
 
 for (const [cmd, branch = "develop"] of NG) {

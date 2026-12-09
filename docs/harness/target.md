@@ -1,11 +1,11 @@
 # ハーネスの目標形
 
-最終見直し: 2026-12-06（2690065）
+最終見直し: 2026-12-09（b99af4a）
 
 ## プロジェクトの特性
 
 - 目的: WinUI 版 FarmFlow（`../FarmFlow`）の Web への作り直し。業務仕様の正は WinUI 版 `docs/`
-- フェーズ: マスタ（設定の 7 画面）が完了。次は伝票（期間つきの基本単価 F-022 の設計から）。移植した domain は `src/legacy-port/` に残り（services 42・models 3）、機能ごとに作り直して消す。画面 15（ページ数）。機能は masters・settlements
+- フェーズ: マスタ（設定の 7 画面）と伝票 1〜4（仕入の入力・一覧、収穫、スマホの［＋仕入］と下書き）が完了。次は伝票 5（仕入先ごとの流れ）。移植した domain は `src/legacy-port/` に残り、機能ごとに作り直して消す。画面 24（ページ数）。機能は masters・settlements・purchases
 - アプリ 1 つ。開発者 1 人（依頼者が唯一の決定権者）。画面はマスタ・伝票・帳票などで 10 超の見込み
 - スタック: Next.js 16 + OpenNext on Cloudflare Workers、Supabase（Postgres・Auth・Storage）、Drizzle + Hyperdrive、Tailwind + shadcn/ui
 - 層: core / features（rules・server・components）/ platform / app。移行中は legacy-port も（ADR 008）
@@ -48,7 +48,7 @@
 
 | 区分 | プラグイン | 版 | 理由 |
 |---|---|---|---|
-| 依存 | superpowers など 6 つ | superpowers 7.0.2 ほか | harness と一緒に入る |
+| ユーザー単位 | harness（nextgen-plugins）と依存の superpowers など | harness 0.7.0・superpowers 7.0.2 ほか | 依頼者がユーザー単位で入れる。プロジェクトの settings には書かない（2026-12-09） |
 | 推奨 | cloudflare（`cloudflare@cloudflare`、settings に記載） | 1.0.4 | Workers・wrangler・Hyperdrive |
 | 推奨（ユーザー単位） | typescript-lsp | 1.0.0 | TypeScript の型エラーを編集の直後に捕まえる |
 | 推奨（ユーザー単位） | playwright | 7d7dbbd9bc87 | 画面を自分で動かす（P7）・E2E |

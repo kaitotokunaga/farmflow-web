@@ -41,7 +41,6 @@
     ]
   },
   "enabledPlugins": {
-    "harness@nextgen-plugins": true,
     "cloudflare@cloudflare": true,
     "canva@anthropic-plugin-directory": false,
     "code-review-anthropics@anthropic-plugin-directory": false,
@@ -60,12 +59,6 @@
     "gsap-skills@gsap-skills": false
   },
   "extraKnownMarketplaces": {
-    "nextgen-plugins": {
-      "source": {
-        "source": "github",
-        "repo": "HyperSoft-SalondeNet/nextgen-plugins"
-      }
-    },
     "cloudflare": {
       "source": {
         "source": "github",
