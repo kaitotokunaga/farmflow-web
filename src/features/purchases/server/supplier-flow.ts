@@ -18,6 +18,7 @@ import {
 
 import { FLOW_ROW_LIMIT, type SupplierFlowFilter } from "../rules/supplier-flow";
 
+import { readLinkedSales, type LinkedSale } from "./line-allocations";
 import { amountSums, specTitle } from "./purchase-list";
 
 export type FlowPurchaseRow = {
@@ -38,6 +39,8 @@ export type FlowPurchaseRow = {
   paid: boolean;
   /** 入庫重量を厳密に管理する区分（振り分けで入庫重量を入れる） */
   requiresStrictInboundQuantity: boolean;
+  /** 紐づいている販売（取り消していないもの）。件数と kg の合計は画面が出す */
+  linkedSales: LinkedSale[];
 };
 export type FlowSaleRow = {
   lineId: string;
@@ -191,8 +194,13 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
       .where(salesWhere),
   ]);
 
+  const shown = purchaseRows.slice(0, FLOW_ROW_LIMIT);
+  const linked = await readLinkedSales(
+    db,
+    shown.map((r) => r.lineId),
+  );
   return {
-    purchases: purchaseRows.slice(0, FLOW_ROW_LIMIT).map((r) => ({
+    purchases: shown.map((r) => ({
       documentId: r.documentId,
       version: r.version,
       lineId: r.lineId,
@@ -207,6 +215,7 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
       unitPriceTaxMode: r.unitPriceTaxMode,
       paid: r.settlementUnitId !== null,
       requiresStrictInboundQuantity: r.requiresStrictInboundQuantity,
+      linkedSales: linked.get(r.lineId) ?? [],
     })),
     purchaseTotals: {
       gross: key(pt.gross),

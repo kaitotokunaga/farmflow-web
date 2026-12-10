@@ -8,6 +8,9 @@ import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 
+import type { LinkedSale } from "../server/line-allocations";
+import { LinkedSalesLinks } from "./linked-sales-links";
+
 import { followGross, type PricingMode } from "../rules/purchase-amounts";
 
 export type TaxMode = "exclusive" | "inclusive";
@@ -50,6 +53,7 @@ export function PurchaseLineCard({
   amountText,
   errors,
   readOnly,
+  linkedSales,
   onChange,
   onSpecChange,
   onToggleDeleted,
@@ -63,6 +67,7 @@ export function PurchaseLineCard({
   amountText: string;
   errors: (field: string) => string[] | undefined;
   readOnly: boolean;
+  linkedSales: LinkedSale[];
   onChange: (patch: Partial<LineState>) => void;
   onSpecChange: (specId: string) => void;
   onToggleDeleted: () => void;
@@ -178,6 +183,12 @@ export function PurchaseLineCard({
           <span className="font-semibold tabular-nums">{amountText}</span>
         </div>
       </div>
+      {linkedSales.length > 0 && (
+        <div className="flex flex-col gap-1 border-t border-dashed pt-4">
+          <p className="text-sm text-muted-foreground">紐づいている販売（外すのは販売の画面で）</p>
+          <LinkedSalesLinks sales={linkedSales} />
+        </div>
+      )}
       {auxiliaryTypes.length > 0 && (
         <div className="grid grid-cols-1 gap-4 border-t border-dashed pt-4 sm:grid-cols-3">
           {auxiliaryTypes.map((t) => (

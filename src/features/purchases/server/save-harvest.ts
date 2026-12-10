@@ -15,6 +15,7 @@ import { COMPANY_PARTNER_MISSING, type SaveHarvestInput } from "../rules/harvest
 import { DECIMAL_MESSAGE } from "@/core/decimal-text";
 import { formatDocumentNumber, needsRenumber, periodOf } from "@/core/document-number";
 import { harvestCategoryCond } from "./harvest-forms";
+import { guardAllocatedLines } from "./line-allocations";
 import { visibleSpec } from "./visible-spec";
 import {
   checkAuxiliaries,
@@ -40,6 +41,7 @@ export async function saveHarvest(
     // 既存で版が無い入力は、どの版とも合わないので競合になる。仕入の ID は見つからない
     const existing = input.id === null ? null : await lockEditablePurchase(tx, input.id, input.version ?? 0, "harvest");
     const { oldLines, keptIds, storedSpecIds, storedTypeIds } = await readStoredLines(tx, input.id, input.lines);
+    await guardAllocatedLines(tx, oldLines, input.lines);
     const oldIds = new Set(oldLines.map((l) => l.id));
     const rounding = existing?.roundingMethod ?? NEW_ROUNDING;
 

@@ -27,6 +27,7 @@ import {
 } from "@/platform/db/schema";
 
 import { decOrNull } from "./decimal";
+import { readLinkedSales, type LinkedSale } from "./line-allocations";
 import { visibleSpec } from "./visible-spec";
 
 type CategoryRow = typeof itemCategories.$inferSelect;
@@ -46,6 +47,8 @@ export type PurchaseFormLine = Pick<
   quantity: string | null;
   unitPrice: string;
   auxiliaries: { typeId: string; name: string; unitName: string; quantity: string }[];
+  /** 紐づいている販売（取り消していないもの）。仕入の側では外せないので、リンクで販売へ行く */
+  linkedSales: LinkedSale[];
 };
 type DocumentRow = typeof purchaseDocuments.$inferSelect;
 export type PurchaseFormDocument = Pick<
@@ -127,6 +130,10 @@ export async function readDocument(
               lines.map((l) => l.line.id),
             ),
           );
+  const linked = await readLinkedSales(
+    db,
+    lines.map((l) => l.line.id),
+  );
   const d = doc.doc;
   return {
     id: d.id,
@@ -154,6 +161,7 @@ export async function readDocument(
       lineAmount: l.lineAmount,
       memo: l.memo,
       internalMemo: l.internalMemo,
+      linkedSales: linked.get(l.id) ?? [],
       auxiliaries: auxiliaries
         .filter((a) => a.lineId === l.id)
         .map((a) => ({

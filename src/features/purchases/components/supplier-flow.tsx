@@ -8,6 +8,7 @@ import { FormMessage } from "@/components/form/field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateSlash } from "@/core/date-only";
 import { Decimal } from "@/core/decimal";
@@ -22,6 +23,7 @@ import {
 } from "../rules/supplier-flow";
 import { isSplittable } from "../rules/line-split";
 import type { FlowPurchaseRow, SupplierFlow } from "../server/supplier-flow";
+import { LinkedSalesLinks } from "./linked-sales-links";
 import { SupplierFlowFilter, type FlowChoices } from "./supplier-flow-filter";
 
 type Settle = (input: {
@@ -135,13 +137,14 @@ function Purchases({
               <TableHead className={num}>清算重量</TableHead>
               <TableHead className={num}>単価</TableHead>
               <TableHead className={num}>金額</TableHead>
+              <TableHead>紐づいた販売</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
             {flow.purchases.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9} className="text-center text-muted-foreground">
+                <TableCell colSpan={10} className="text-center text-muted-foreground">
                   条件に合う仕入はありません
                 </TableCell>
               </TableRow>
@@ -164,6 +167,9 @@ function Purchases({
                     <TableCell className={num}>{r.quantity ?? "未確定"}</TableCell>
                     <TableCell className={num}>{flowUnitPriceText(r.unitPrice)}</TableCell>
                     <TableCell className={num}>{flowAmountText(r.lineAmount, r.unitPriceTaxMode)}</TableCell>
+                    <TableCell>
+                      <LinkedSalesCell sales={r.linkedSales} />
+                    </TableCell>
                     <TableCell>
                       {r.paid ? (
                         <Badge variant="secondary">支払済み</Badge>
@@ -326,8 +332,25 @@ function SplitRow({
         errors={errors.fields.unitPrice}
       />
       <TableCell />
+      <TableCell />
       <SaveCancel pending={pending} onSave={() => onSave(v)} onCancel={onCancel} />
     </TableRow>
+  );
+}
+
+/** 件数と kg の合計。押すとリンクの一覧（紐づけは仕入の側では外せない） */
+function LinkedSalesCell({ sales }: { sales: FlowPurchaseRow["linkedSales"] }) {
+  if (sales.length === 0) return null;
+  const kg = sales.reduce((sum, s) => sum.add(Decimal.parse(s.quantity)), Decimal.ZERO).toKey();
+  return (
+    <Popover>
+      <PopoverTrigger render={<Button size="sm" variant="outline" />}>
+        {sales.length} 件・{kg}kg
+      </PopoverTrigger>
+      <PopoverContent className="w-auto">
+        <LinkedSalesLinks sales={sales} />
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -369,6 +392,7 @@ function EditRow({
       <RowHead row={row} categoryId={categoryId} />
       <NumField label="清算重量" value={quantity} onChange={setQuantity} errors={errors.fields.quantity} />
       <NumField label="単価" value={unitPrice} onChange={setUnitPrice} errors={errors.fields.unitPrice} />
+      <TableCell />
       <TableCell />
       <SaveCancel pending={pending} onSave={() => onSave(quantity, unitPrice)} onCancel={onCancel} />
     </TableRow>

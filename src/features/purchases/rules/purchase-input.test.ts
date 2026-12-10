@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { Decimal } from "@/core/decimal";
 
 import {
+  allocatedLineMessage,
   DeletePurchaseInput,
   GROSS_QUANTITY_MESSAGE,
   INBOUND_QUANTITY_MESSAGE,
@@ -111,5 +112,13 @@ describe("DeletePurchaseInput", () => {
   it("id と版が要る", () => {
     expect(DeletePurchaseInput.safeParse({ id: ID, version: 1 }).success).toBe(true);
     expect(DeletePurchaseInput.safeParse({ id: ID, version: 0 }).success).toBe(false);
+  });
+});
+
+describe("allocatedLineMessage", () => {
+  it("販売の番号を「、」で並べる", () => {
+    expect(allocatedLineMessage("消せません", ["S-202612-0001", "S-202612-0002"])).toBe(
+      "販売 S-202612-0001、S-202612-0002 に紐づいているため、消せません。",
+    );
   });
 });

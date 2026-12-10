@@ -34,6 +34,7 @@ import { lineQuantityError, settledMessage, VOIDED_MESSAGE, type SavePurchaseInp
 import { formatDocumentNumber, needsRenumber, periodOf } from "@/core/document-number";
 import { PurchaseSnapshot } from "../rules/version-snapshot";
 
+import { guardAllocatedLines } from "./line-allocations";
 import { visibleSpec } from "./visible-spec";
 
 export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要ります";
@@ -254,6 +255,7 @@ export async function savePurchase(
 
     // 既存の明細は自分の区分のまま、新しい明細は一覧の区分。他の仕入の明細 id は見つからない
     const { oldLines, keptIds, storedSpecIds, storedTypeIds } = await readStoredLines(tx, input.id, input.lines);
+    await guardAllocatedLines(tx, oldLines, input.lines);
     const oldCategory = new Map(oldLines.map((l) => [l.id, l.categoryId]));
     const storedTaxIds = new Set(oldLines.map((l) => l.taxCategoryId));
 

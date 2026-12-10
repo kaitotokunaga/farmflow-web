@@ -18,6 +18,10 @@ export const VOIDED_MESSAGE = "この仕入は削除されています。";
 export const settledMessage = (unitNumber: string) =>
   `支払 ${unitNumber} に入っているため、支払の画面ができるまで直せません。`;
 
+/** 販売に紐づいている仕入の明細を直せないときの文言。action は「消せません」「規格を変えられません」「仕入を削除できません」 */
+export const allocatedLineMessage = (action: string, salesNumbers: readonly string[]) =>
+  `販売 ${salesNumbers.join("、")} に紐づいているため、${action}。`;
+
 type Quantities = { quantity: Decimal | null; grossQuantity: Decimal | null; inboundQuantity: Decimal | null };
 export type QuantityField = "quantity" | "grossQuantity" | "inboundQuantity";
 

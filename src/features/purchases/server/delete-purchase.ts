@@ -9,11 +9,13 @@ import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { appendVersion } from "@/platform/tx/version";
 
 import type { DeletePurchaseInput } from "../rules/purchase-input";
+import { guardAllocatedDocument } from "./line-allocations";
 import { lockEditablePurchase, readPurchaseSnapshot } from "./save-purchase";
 
 async function voidDocument(kind: "purchase" | "harvest", userId: string, input: DeletePurchaseInput, db: Db) {
   await runInTransaction(db, userId, async (tx) => {
     const { version } = await lockEditablePurchase(tx, input.id, input.version, kind);
+    await guardAllocatedDocument(tx, input.id);
     await tx
       .update(purchaseDocuments)
       .set({ voidedAt: sql`now()` })

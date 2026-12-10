@@ -416,6 +416,7 @@ export function PurchaseForm({
             amountText={amountText(l)}
             errors={(field) => errors.fields[`${l.key}.${field}`]}
             readOnly={readOnly}
+            linkedSales={doc?.lines.find((x) => x.id === l.id)?.linkedSales ?? []}
             onChange={(patch) => patchLine(l.key, patch)}
             onSpecChange={(specId) => selectSpec(l, specId)}
             onToggleDeleted={() => patchLine(l.key, { deleted: !l.deleted })}
