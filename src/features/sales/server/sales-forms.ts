@@ -71,6 +71,7 @@ export type SalesFormLine = Pick<
     purchaseLineId: string;
     quantity: string;
     purchaseDocumentId: string;
+    kind: "purchase" | "harvest";
     documentNumber: string;
     purchaseDate: string;
     partnerId: string;
@@ -161,6 +162,7 @@ async function readDocument(db: Db, id: string): Promise<SalesFormDocument | nul
             purchaseLineId: salesLineAllocations.purchaseLineId,
             quantity: salesLineAllocations.quantity,
             purchaseDocumentId: purchaseDocuments.id,
+            kind: purchaseDocuments.kind,
             documentNumber: purchaseDocuments.documentNumber,
             purchaseDate: purchaseDocuments.purchaseDate,
             partnerId: purchaseLines.partnerId,

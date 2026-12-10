@@ -1,0 +1,234 @@
+// 責務: 販売の入力と仕入の紐づけ（仕入 2 つ → 販売で 300／200kg を紐づけ → 開き直しても残り、候補の残りが減る → 紐づけないで保存して後から紐づける → 出荷 → 仕入の詳細のリンクから販売の明細へ → 紐づいた仕入の明細は消せない）
+import { expect, test, type Page } from "@playwright/test";
+
+import { logIn, requireE2eUser } from "./log-in";
+
+test.beforeAll(requireE2eUser);
+
+const unique = (p: string) => `${p}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+const SHOT_DIR = process.env.SALES_SHOT_DIR ?? "test-results";
+
+const line = (page: Page, n: number) => page.getByRole("group", { name: `明細 No.${String(n).padStart(2, "0")}` });
+
+async function createPartner(page: Page, name: string, customer: boolean) {
+  await page.getByRole("link", { name: "取引先", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/partners$/);
+  await page.getByRole("button", { name: "新規" }).click();
+  const dialog = page.getByRole("dialog", { name: "取引先を追加" });
+  await dialog.getByLabel("名称").fill(name);
+  await dialog.getByRole("button", { name: "保存" }).click();
+  await expect(page).toHaveURL(/\/settings\/partners\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  if (customer) {
+    await page.getByRole("checkbox", { name: "得意先に使用する" }).click();
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(page.getByText("取引先を保存しました。").first()).toBeVisible();
+  }
+}
+
+/** 重量清算・在庫を仕入先で分ける区分と、品目・仕入先 2 つ・得意先。どれも E2E で始まる名前（後片付けが消す） */
+async function seed(page: Page) {
+  const category = unique("E2E販売区分");
+  const item = unique("E2E販売品目");
+  const supplierA = unique("E2E販売仕入先A");
+  const supplierB = unique("E2E販売仕入先B");
+  const customer = unique("E2E販売得意先");
+
+  await page.getByRole("link", { name: "区分", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/item-categories$/);
+  await page.getByRole("button", { name: "新規" }).click();
+  const cDialog = page.getByRole("dialog", { name: "区分を追加" });
+  await cDialog.getByLabel("名称").fill(category);
+  await cDialog.getByRole("button", { name: "保存" }).click();
+  await expect(page).toHaveURL(/\/settings\/item-categories\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  await page.getByLabel("金額計算方式").selectOption({ label: "重量清算" });
+  await page.getByRole("checkbox", { name: "在庫管理を利用する" }).check();
+  await page.getByRole("checkbox", { name: "在庫を仕入先で分ける" }).check();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("区分を保存しました。").first()).toBeVisible();
+
+  await page.getByRole("link", { name: "品目", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/items(\?|$)/);
+  await page.getByRole("button", { name: "新規" }).click();
+  const iDialog = page.getByRole("dialog", { name: "品目を追加" });
+  await iDialog.getByLabel("名称").fill(item);
+  await iDialog.getByLabel("区分").selectOption({ label: category });
+  await iDialog.getByRole("button", { name: "保存" }).click();
+  await expect(page).toHaveURL(/\/settings\/items\/[0-9a-f-]{36}/, { timeout: 30_000 });
+
+  await createPartner(page, supplierA, false);
+  await createPartner(page, supplierB, false);
+  await createPartner(page, customer, true);
+  return { category, item, spec: `${item}：規格1`, supplierA, supplierB, customer };
+}
+
+/** 仕入を画面で作る。総重量ごとに明細を足し、仕入番号と詳細の URL を返す */
+async function createPurchase(page: Page, o: { category: string; spec: string; partner: string; grosses: string[] }) {
+  await page.goto("/");
+  await page.getByRole("link", { name: o.category, exact: true }).click();
+  await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
+  await page.getByRole("link", { name: "新規" }).click();
+  await page.getByLabel("仕入先").selectOption({ label: o.partner });
+  for (const [i, gross] of o.grosses.entries()) {
+    if (i > 0) await page.getByRole("button", { name: "＋ 明細を追加" }).click();
+    await line(page, i + 1)
+      .getByLabel("品目")
+      .selectOption({ label: o.spec });
+    await line(page, i + 1)
+      .getByLabel(/^総重量/)
+      .fill(gross);
+    await line(page, i + 1)
+      .getByLabel("単価(円)")
+      .fill("10");
+  }
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
+  await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  return { number: await page.getByLabel("仕入番号").inputValue(), url: page.url() };
+}
+
+/** 販売の明細の区分・品目・重量・単価 */
+async function fillSalesLine(page: Page, n: number, o: { category: string; spec: string; quantity: string }) {
+  const card = line(page, n);
+  await card.getByLabel("区分").selectOption({ label: o.category });
+  await card.getByLabel("品目").selectOption({ label: o.spec });
+  await card.getByLabel(/^重量/).fill(o.quantity);
+  await card.getByLabel("単価(円)").fill("100");
+}
+
+/** ［＋ 仕入を選ぶ］から仕入先名で絞り込み、その仕入番号の行を選ぶ */
+async function pickPurchase(page: Page, n: number, filter: string, number: string) {
+  await line(page, n).getByRole("button", { name: "仕入を選ぶ" }).click();
+  await page.getByPlaceholder("仕入先・仕入番号で絞り込む").fill(filter);
+  await page.getByRole("option").filter({ hasText: number }).click();
+}
+
+/** 保存の確認 → 在庫不足の確認が出たらそれも通す → 詳細の URL */
+async function saveSales(page: Page) {
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
+  // 保存できたか（トースト）、在庫不足の確認が出るまで待つ。編集は URL が変わらないので URL では待てない
+  const shortage = page.getByRole("alertdialog", { name: "在庫不足の確認" });
+  const saved = page.getByText("販売を保存しました。").first();
+  await expect(shortage.or(saved)).toBeVisible({ timeout: 30_000 });
+  if (await shortage.isVisible()) {
+    await shortage.getByRole("button", { name: "保存する" }).click();
+    await expect(saved).toBeVisible({ timeout: 30_000 });
+  }
+  await expect(page).toHaveURL(/\/sales\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  await expect(page.getByLabel("販売番号")).toHaveValue(/^S-\d{6}-\d{3}$/);
+}
+
+test("販売: 仕入 2 つに 300／200kg を紐づけて保存 → 後から紐づけ → 出荷 → 仕入の詳細から販売の明細へ → 紐づいた仕入の明細は消せない", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await logIn(page);
+  const s = await seed(page);
+  // A は 2 明細（1 つ目を紐づけ、2 つ目は紐づけない。紐づいた明細だけ消せないのを見る）
+  const a = await createPurchase(page, {
+    category: s.category,
+    spec: s.spec,
+    partner: s.supplierA,
+    grosses: ["400", "10"],
+  });
+  const b = await createPurchase(page, { category: s.category, spec: s.spec, partner: s.supplierB, grosses: ["300"] });
+  const allocation = line(page, 1).getByRole("group", { name: "仕入の紐づけ" });
+  const status = allocation.getByRole("status", { name: "紐づけの合計" });
+  let salesNumber = "";
+  let salesUrl = "";
+
+  await test.step("(a) 新規で重量 500、仕入 2 つを選んで 300／200 → 保存で S- の番号、開き直しても紐づけが残る", async () => {
+    await page.getByRole("link", { name: "販売", exact: true }).click();
+    await expect(page).toHaveURL(/\/sales$/);
+    await page.getByRole("link", { name: "新規" }).click();
+    await expect(page).toHaveURL(/\/sales\/new$/);
+    await page.getByLabel("得意先").selectOption({ label: s.customer });
+    await fillSalesLine(page, 1, { category: s.category, spec: s.spec, quantity: "500" });
+
+    // 選んでいないまま保存すると、紐づけの区画に文言
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(allocation).toContainText("仕入を選ぶか、［紐づけない］にしてください。");
+
+    // A を選ぶと、少ない方（残り 400）が入り、その欄にフォーカスが移る
+    await pickPurchase(page, 1, s.supplierA, a.number);
+    const kgA = allocation.getByLabel(`${a.number} の紐づける重量`);
+    await expect(kgA).toHaveValue("400");
+    await expect(kgA).toBeFocused();
+    await kgA.fill("300");
+    // B を選ぶと、足りない分（200）が入る
+    await pickPurchase(page, 1, s.supplierB, b.number);
+    const kgB = allocation.getByLabel(`${b.number} の紐づける重量`);
+    await expect(kgB).toHaveValue("200");
+    await expect(status).toHaveText(/紐づけ 500 \/ 500kg/);
+
+    // ずれは赤の状態で出し、保存で欄の文言になる
+    await kgB.fill("150");
+    await expect(status).toHaveText(/紐づけ 450 \/ 500kg/);
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(allocation).toContainText("紐づけた重量の合計（450kg）を明細の重量（500kg）と同じにしてください。");
+    await allocation.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: `${SHOT_DIR}/sales-allocation.png`, fullPage: true });
+    await kgB.fill("200");
+
+    await saveSales(page);
+    salesNumber = await page.getByLabel("販売番号").inputValue();
+    salesUrl = page.url();
+    await page.reload();
+    await expect(allocation.getByLabel(`${a.number} の紐づける重量`)).toHaveValue("300");
+    await expect(allocation.getByLabel(`${b.number} の紐づける重量`)).toHaveValue("200");
+    await expect(status).toHaveText(/紐づけ 500 \/ 500kg/);
+    // A の残り 400 − 300 = 100
+    // 残りの列（仕入先・仕入日・仕入番号・総重量・残り の 5 つ目）だけを見る
+    await expect(allocation.locator("tr").filter({ hasText: a.number }).locator("td").nth(4)).toHaveText("100");
+  });
+
+  await test.step("(b) 別の販売: 候補の A は残り 100 → 紐づけないで保存 → 開き直して紐づけるに変えて保存", async () => {
+    await page.goto("/sales/new");
+    await page.getByLabel("得意先").selectOption({ label: s.customer });
+    await fillSalesLine(page, 1, { category: s.category, spec: s.spec, quantity: "50" });
+    await line(page, 1).getByRole("button", { name: "仕入を選ぶ" }).click();
+    await page.getByPlaceholder("仕入先・仕入番号で絞り込む").fill(s.supplierA);
+    await expect(page.getByRole("option").filter({ hasText: a.number }).first()).toContainText("残 100kg");
+    await page.keyboard.press("Escape");
+
+    await allocation.getByRole("button", { name: "紐づけない", exact: true }).click();
+    await allocation.getByLabel("仕入先").selectOption({ label: s.supplierA });
+    await saveSales(page);
+    await page.reload();
+    await expect(allocation.getByLabel("仕入先")).toHaveValue(/[0-9a-f-]{36}/);
+
+    await allocation.getByRole("button", { name: "紐づける", exact: true }).click();
+    await pickPurchase(page, 1, s.supplierA, a.number);
+    await expect(allocation.getByLabel(`${a.number} の紐づける重量`)).toHaveValue("50");
+    await saveSales(page);
+    await page.reload();
+    await expect(allocation.getByLabel(`${a.number} の紐づける重量`)).toHaveValue("50");
+  });
+
+  await test.step("(c) 出荷を完了 → バッジが出荷済", async () => {
+    await page.goto(salesUrl);
+    await page.getByRole("button", { name: "出荷を完了" }).click();
+    await expect(page.getByRole("button", { name: "出荷を取消" })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole("region", { name: "合計" })).toContainText("出荷済");
+  });
+
+  await test.step("(d) 仕入の詳細に販売のリンク → 押すとその販売の明細へ飛び、紐づけの区画が目立つ", async () => {
+    await page.goto(a.url);
+    const link = line(page, 1).getByRole("link", { name: new RegExp(`販売 ${salesNumber}`) });
+    await expect(link).toContainText("300kg");
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`/sales/[0-9a-f-]{36}\\?line=[0-9a-f-]{36}$`), { timeout: 30_000 });
+    await expect(page.getByLabel("販売番号")).toHaveValue(salesNumber);
+    await expect(allocation).toHaveClass(/ring-2/);
+  });
+
+  await test.step("(e) 紐づいた仕入の明細を消して保存 → 拒まれ、販売へのリンクが出る", async () => {
+    await page.goto(a.url);
+    await line(page, 1).getByRole("button", { name: "削除" }).click();
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
+    await expect(page.getByRole("alert")).toContainText(`販売 ${salesNumber}`, { timeout: 30_000 });
+    await expect(page.getByRole("link", { name: new RegExp(`販売 ${salesNumber}`) }).first()).toBeVisible();
+    await expect(page).toHaveURL(a.url);
+  });
+});

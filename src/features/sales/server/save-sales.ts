@@ -38,15 +38,16 @@ import {
   ALLOCATION_SPEC_MISMATCH_MESSAGE,
   ALLOCATION_VOIDED_MESSAGE,
   invoicedMessage,
+  RENUMBER_REQUIRED_MESSAGE,
   SALES_VOIDED_MESSAGE,
   salesLineIssues,
   type SaveSalesInput,
+  SHORTAGE_CONFIRM_REQUIRED_MESSAGE,
 } from "../rules/sales-input";
 import { stockForecast } from "../rules/stock-forecast";
 import { SalesSnapshot } from "../rules/version-snapshot";
 
-export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要ります";
-export const SHORTAGE_CONFIRM_REQUIRED_MESSAGE = "在庫不足の確認が要ります";
+export { RENUMBER_REQUIRED_MESSAGE, SHORTAGE_CONFIRM_REQUIRED_MESSAGE };
 
 const orNull = (s: string) => (s.trim() === "" ? null : s);
 const dec = (s: string) => Decimal.parse(s);

@@ -29,10 +29,14 @@ export default async function globalTeardown() {
       // 下書きは区分・仕入先・品目・仕上げ先の仕入を指すので先に消す
       await tx`delete from purchase_drafts where category_id in (${categories}) or item_id in (${items})
         or partner_id in (select id from partners where name like 'E2E%') or completed_purchase_id in (${purchases})`;
-      // 販売は E2E が SQL で入れたものだけ（版は無い。明細は連鎖で消える）
-      await tx`delete from sales_documents where customer_id in (select id from partners where name like 'E2E%')
+      // 販売（明細・付帯・紐づけは連鎖で消える）。画面で作った販売は版を持つので、仕入と同じく版を消す間だけトリガーを外す
+      const sales = tx`select id from sales_documents where customer_id in (select id from partners where name like 'E2E%')
         or id in (select document_id from sales_lines where source_partner_id in (select id from partners where name like 'E2E%')
           or spec_id in (select id from specs where item_id in (${items})))`;
+      await tx`alter table sales_document_versions disable trigger guard_append_only`;
+      await tx`delete from sales_document_versions where document_id in (${sales})`;
+      await tx`alter table sales_document_versions enable trigger guard_append_only`;
+      await tx`delete from sales_documents where id in (${sales})`;
       await tx`alter table purchase_document_versions disable trigger guard_append_only`;
       await tx`delete from purchase_document_versions where document_id in (${purchases})`;
       await tx`alter table purchase_document_versions enable trigger guard_append_only`;

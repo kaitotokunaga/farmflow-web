@@ -17,6 +17,8 @@ import {
 export type AllocationCandidate = {
   purchaseLineId: string;
   purchaseDocumentId: string;
+  /** 仕入か収穫か（詳細の画面が違う） */
+  kind: "purchase" | "harvest";
   documentNumber: string;
   purchaseDate: string;
   partnerId: string;
@@ -50,6 +52,7 @@ export async function listAllocationCandidates(
     .select({
       purchaseLineId: purchaseLines.id,
       purchaseDocumentId: purchaseDocuments.id,
+      kind: purchaseDocuments.kind,
       documentNumber: purchaseDocuments.documentNumber,
       purchaseDate: purchaseDocuments.purchaseDate,
       partnerId: purchaseLines.partnerId,

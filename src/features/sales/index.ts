@@ -6,3 +6,5 @@ export { RENUMBER_REQUIRED_MESSAGE, SHORTAGE_CONFIRM_REQUIRED_MESSAGE, saveSales
 export { deleteSales } from "./server/delete-sales";
 export { setShippingStatus } from "./server/set-shipping";
 export { listSalesDocuments, type SalesDocumentRow } from "./server/sales-list";
+export { SalesList } from "./components/sales-list";
+export { SalesForm } from "./components/sales-form";

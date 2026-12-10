@@ -17,6 +17,9 @@ export const SALES_LINE_REQUIRED = "明細に区分・品目を入力してく�
 export const SALES_QUANTITY_MESSAGE = "明細に数量（0以外）を入力してください。";
 /** 読むだけの販売の文言（画面に出し、サーバーは保存・削除・出荷の切替を拒む） */
 export const SALES_VOIDED_MESSAGE = "この販売は削除されています。";
+/** 保存で確認が要るときのサーバーの文言。画面はこの文言で確認のダイアログを出して送り直す */
+export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要ります";
+export const SHORTAGE_CONFIRM_REQUIRED_MESSAGE = "在庫不足の確認が要ります";
 export const invoicedMessage = (n: string) => `請求 ${n} に入っているため、請求の画面ができるまで直せません。`;
 
 export const ALLOCATION_REQUIRED_MESSAGE = "仕入を選ぶか、［紐づけない］にしてください。";

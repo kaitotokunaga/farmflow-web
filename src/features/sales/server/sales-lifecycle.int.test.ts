@@ -179,6 +179,7 @@ describe("getSalesForm", () => {
           purchaseLineId: p.purchaseLineId,
           quantity: "500",
           purchaseDocumentId: p.purchaseDocumentId,
+          kind: "purchase",
           documentNumber: p.documentNumber,
           purchaseDate: "2090-01-10",
           partnerId: p.partnerId,

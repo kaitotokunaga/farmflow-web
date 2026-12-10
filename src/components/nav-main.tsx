@@ -3,7 +3,7 @@
 // 責務: サイドバーのメニュー（shadcn dashboard-01）。今の画面の項目を選択中にする。子を持つ項目（設定）は子を並べる
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { HouseIcon, Settings2Icon, ShoppingCartIcon, type LucideIcon } from "lucide-react";
+import { HandCoinsIcon, HouseIcon, Settings2Icon, ShoppingCartIcon, type LucideIcon } from "lucide-react";
 
 import {
   SidebarGroup,
@@ -16,12 +16,17 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 
-export type NavIcon = "home" | "purchase" | "settings";
+export type NavIcon = "home" | "purchase" | "sales" | "settings";
 export type NavChild = { href: string; label: string; /** 件数（下書きの未完了など）。0 は出さない */ count?: number };
 export type NavItem = { href?: string; label: string; icon: NavIcon; children?: NavChild[] };
 
 // アイコンはクライアント側で引く（Server Component からコンポーネントを props で渡せないため）
-const ICONS: Record<NavIcon, LucideIcon> = { home: HouseIcon, purchase: ShoppingCartIcon, settings: Settings2Icon };
+const ICONS: Record<NavIcon, LucideIcon> = {
+  home: HouseIcon,
+  purchase: ShoppingCartIcon,
+  sales: HandCoinsIcon,
+  settings: Settings2Icon,
+};
 
 /** 今のパスに合う項目か。ホームは完全一致、ほかは配下も含める */
 export function isActive(href: string, pathname: string): boolean {

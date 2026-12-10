@@ -33,6 +33,7 @@ export function buildNavItems(categories: readonly { id: string; name: string }[
         { href: "/harvests", label: "収穫" },
       ],
     },
+    { href: "/sales", label: "販売", icon: "sales" },
     SETTINGS,
   ];
 }
