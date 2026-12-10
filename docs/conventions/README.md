@@ -4,7 +4,7 @@
 
 ## 全体の規約
 
-- G1 ファイルの冒頭に 1 行の責務コメント（`// 責務: …`）。何をするファイルかを書く。shadcn の生成物は除く（範囲は [ADR 011](../decisions/011-shadcn-generated-files.md)。lint と整形は当てる）
+- G1 ファイルの冒頭に 1 行の責務コメント（`// 責務: …`）。何をするファイルかを書く。shadcn の生成物は除く（範囲は [ADR 011](../decisions/011-shadcn-generated-files.md)。lint と整形は当てる）。テストのファイル（`*.test.ts`・`*.int.test.ts`・`e2e/`）は対象と同じ名前で分かるので要らない（[ADR 018](../decisions/018-ci-integration-and-small-conventions.md)）
 - G2 命名: ファイルは kebab-case、型・コンポーネントは PascalCase、関数・変数は camelCase。業務用語は WinUI 版 `../FarmFlow/docs/glossary.md` の英語名に揃える
 - G3 コメントはコードで分からない「なぜ」だけ。WinUI 版の仕様に由来するものは `SPEC-00N` や `Q-NNN` を書く
 - G4 TODO は `// TODO(F-NNN): …` か `// TODO(Q-NNN): …`。番号の無い TODO は書かない

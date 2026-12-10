@@ -1,4 +1,4 @@
-# 責務: push と PR で verify と同じ検査を流す。結合テストと E2E は載せない（CI の Postgres にスキーマを入れる方法が未決：docs/findings.md F-007）
+# 責務: push と PR で verify と同じ検査を流す。結合テストは CI の Postgres に drizzle/ を migrate して回す（F-007）。E2E は Supabase Auth が要るので手元だけ
 name: CI
 
 on:
@@ -9,6 +9,22 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
@@ -21,3 +37,4 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test:unit
+      - run: pnpm test:integration
