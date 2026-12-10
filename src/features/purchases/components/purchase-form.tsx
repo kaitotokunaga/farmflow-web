@@ -26,13 +26,12 @@ import {
   documentTotals,
   formatLineAmount,
   lineAmount,
-  settledQuantity,
   totalLines,
-  weightStatus,
-} from "../rules/purchase-amounts";
+} from "@/core/document-amounts";
+import { settledQuantity, weightStatus } from "../rules/purchase-amounts";
 import { quickToPurchaseLine, type QuickValues } from "../rules/purchase-draft";
 import { SavePurchaseInput, settledMessage, VOIDED_MESSAGE } from "../rules/purchase-input";
-import { needsRenumber } from "../rules/purchase-number";
+import { needsRenumber } from "@/core/document-number";
 import { defaultTaxCategoryId } from "../rules/tax-default";
 import type { PurchaseFormData, PurchaseFormLine } from "../server/purchase-forms";
 import { InvoiceConfirmDialog, type ConfirmInvoiceValues } from "./invoice-confirm-dialog";

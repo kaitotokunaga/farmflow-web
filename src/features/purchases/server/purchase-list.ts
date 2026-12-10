@@ -33,13 +33,8 @@ import {
   units,
 } from "@/platform/db/schema";
 
-import {
-  documentTotals,
-  formatLineAmount,
-  totalLines,
-  weightStatus,
-  type WeightStatus,
-} from "../rules/purchase-amounts";
+import { documentTotals, formatLineAmount, totalLines } from "@/core/document-amounts";
+import { weightStatus, type WeightStatus } from "../rules/purchase-amounts";
 import {
   itemSpecLabel,
   lineCaption,

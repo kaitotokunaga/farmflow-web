@@ -4,7 +4,8 @@ import { Id } from "@/core/id";
 import { addDays, addMonths } from "@/core/date-only";
 import { Decimal } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
-import { totalLines, type PricingMode, type WeightStatus } from "./purchase-amounts";
+import { totalLines } from "@/core/document-amounts";
+import { type PricingMode, type WeightStatus } from "./purchase-amounts";
 
 export type ListView = "lines" | "documents";
 export type SettledFilter = "unsettled" | "settled";

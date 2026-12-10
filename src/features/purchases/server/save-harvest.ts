@@ -12,8 +12,8 @@ import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { appendVersion } from "@/platform/tx/version";
 
 import { COMPANY_PARTNER_MISSING, type SaveHarvestInput } from "../rules/harvest-input";
-import { DECIMAL_MESSAGE } from "../rules/purchase-input";
-import { formatDocumentNumber, needsRenumber, periodOf } from "../rules/purchase-number";
+import { DECIMAL_MESSAGE } from "@/core/decimal-text";
+import { formatDocumentNumber, needsRenumber, periodOf } from "@/core/document-number";
 import { harvestCategoryCond } from "./harvest-forms";
 import { visibleSpec } from "./visible-spec";
 import {

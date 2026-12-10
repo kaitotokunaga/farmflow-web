@@ -4,8 +4,8 @@ import { z } from "zod";
 import { Id } from "@/core/id";
 import type { DateOnly } from "@/core/primitives";
 
-import { formatLineAmount, totalLines } from "./purchase-amounts";
-import { DecimalText, DECIMAL_MESSAGE, Version } from "./purchase-input";
+import { formatLineAmount, totalLines } from "@/core/document-amounts";
+import { DecimalText, DECIMAL_MESSAGE, Version } from "@/core/decimal-text";
 import { parsePeriod, pick, type Query } from "./purchase-list";
 
 /** 1 画面の行の上限（仕入・販売それぞれ） */

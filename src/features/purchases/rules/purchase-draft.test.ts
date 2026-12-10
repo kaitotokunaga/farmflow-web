@@ -11,7 +11,7 @@ import {
   quickToPurchaseLine,
   type QuickValues,
 } from "./purchase-draft";
-import { DECIMAL_DIGITS_MESSAGE } from "./purchase-input";
+import { DECIMAL_DIGITS_MESSAGE } from "@/core/decimal-text";
 
 const ID = "11111111-1111-1111-1111-111111111111";
 const draft = (over: Record<string, unknown> = {}) => ({

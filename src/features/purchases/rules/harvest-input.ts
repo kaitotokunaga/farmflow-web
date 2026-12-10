@@ -2,7 +2,8 @@
 import { z } from "zod";
 import { Id, requiredId } from "@/core/id";
 import { Decimal } from "@/core/decimal";
-import { DECIMAL_MESSAGE, DecimalText, LINES_REQUIRED, QUANTITY_MESSAGE } from "./purchase-input";
+import { DECIMAL_MESSAGE, DecimalText } from "@/core/decimal-text";
+import { LINES_REQUIRED, QUANTITY_MESSAGE } from "./purchase-input";
 
 export const HARVEST_DATE_REQUIRED = "収穫日は必須です。";
 

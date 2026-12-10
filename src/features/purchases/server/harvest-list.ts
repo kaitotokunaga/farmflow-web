@@ -8,7 +8,7 @@ import { getDb, type Db } from "@/platform/db/client";
 import { itemCategories, items, purchaseDocuments, purchaseLines, specs, units } from "@/platform/db/schema";
 
 import { harvestLineTitle, type HarvestListFilter, type SpecQuantityTotal } from "../rules/harvest-list";
-import { documentTotals, totalLines } from "../rules/purchase-amounts";
+import { documentTotals, totalLines } from "@/core/document-amounts";
 import type { ListSummary } from "../rules/purchase-list";
 import {
   amountSums,

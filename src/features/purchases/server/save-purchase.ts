@@ -26,16 +26,12 @@ import { allocateSequence } from "@/platform/tx/number-sequence";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { appendVersion, bumpVersion } from "@/platform/tx/version";
 
-import { AMOUNT_TOO_LARGE_MESSAGE, lineAmount, normalizeQuantities } from "../rules/purchase-amounts";
+import { AMOUNT_TOO_LARGE_MESSAGE, lineAmount } from "@/core/document-amounts";
+import { normalizeQuantities } from "../rules/purchase-amounts";
 import { DRAFT_COMPLETED_MESSAGE } from "../rules/purchase-draft";
-import {
-  DECIMAL_MESSAGE,
-  lineQuantityError,
-  settledMessage,
-  VOIDED_MESSAGE,
-  type SavePurchaseInput,
-} from "../rules/purchase-input";
-import { formatDocumentNumber, needsRenumber, periodOf } from "../rules/purchase-number";
+import { DECIMAL_MESSAGE } from "@/core/decimal-text";
+import { lineQuantityError, settledMessage, VOIDED_MESSAGE, type SavePurchaseInput } from "../rules/purchase-input";
+import { formatDocumentNumber, needsRenumber, periodOf } from "@/core/document-number";
 import { PurchaseSnapshot } from "../rules/version-snapshot";
 
 import { visibleSpec } from "./visible-spec";

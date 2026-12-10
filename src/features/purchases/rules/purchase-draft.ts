@@ -5,7 +5,7 @@ import { Id, requiredId } from "@/core/id";
 import type { DateOnly } from "@/core/primitives";
 
 import type { PricingMode } from "./purchase-amounts";
-import { DecimalText } from "./purchase-input";
+import { DecimalText } from "@/core/decimal-text";
 
 export const CATEGORY_REQUIRED = "区分を選んでください。";
 export const DRAFT_COMPLETED_MESSAGE = "この下書きはもう仕上げられています。";

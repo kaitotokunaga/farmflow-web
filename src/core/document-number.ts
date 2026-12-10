@@ -1,4 +1,4 @@
-// 責務: 伝票番号 P（仕入）・H（収穫）-{yyyyMM}-{連番} の組み立てと、対象日の年月がずれたときの再採番の判定。WinUI 版 DocumentNumberRules と同じ結果
+// 責務: 伝票番号 P（仕入）・H（収穫）・S（販売）-{yyyyMM}-{連番} の組み立てと、対象日の年月がずれたときの再採番の判定。WinUI 版 DocumentNumberRules と同じ結果
 import { toYearMonth } from "@/core/date-only";
 import type { DateOnly } from "@/core/primitives";
 
@@ -6,7 +6,7 @@ import type { DateOnly } from "@/core/primitives";
 export const periodOf = toYearMonth;
 
 /** 連番は 3 桁に 0 埋め（1000 以上はそのまま） */
-export function formatDocumentNumber(prefix: "P" | "H", date: DateOnly, sequence: number): string {
+export function formatDocumentNumber(prefix: "P" | "H" | "S", date: DateOnly, sequence: number): string {
   return `${prefix}-${periodOf(date)}-${String(sequence).padStart(3, "0")}`;
 }
 

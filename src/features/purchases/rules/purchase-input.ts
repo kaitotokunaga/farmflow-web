@@ -2,16 +2,11 @@
 import { z } from "zod";
 
 import { Decimal } from "@/core/decimal";
-import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
+import { DECIMAL_MESSAGE, DecimalText, Version } from "@/core/decimal-text";
 import { Id, requiredId } from "@/core/id";
 
 import type { LineCategory } from "./purchase-amounts";
 
-// masters の入口は server-only を含み client から import できない。旧データの固定 ID は RFC に合わないので guid
-export const Version = z.number().int().min(1);
-
-export const DECIMAL_MESSAGE = "数値で入力してください。";
-export const DECIMAL_DIGITS_MESSAGE = "整数は14桁、小数は4桁までで入力してください。";
 export const PURCHASE_DATE_REQUIRED = "仕入日は必須です。";
 export const PARTNER_REQUIRED = "仕入先は必須です。";
 export const LINES_REQUIRED = "明細に区分・品目を入力してください。";
@@ -22,21 +17,6 @@ export const QUANTITY_MESSAGE = "明細に数量（0以外）を入力してく�
 export const VOIDED_MESSAGE = "この仕入は削除されています。";
 export const settledMessage = (unitNumber: string) =>
   `支払 ${unitNumber} に入っているため、支払の画面ができるまで直せません。`;
-
-// DB の numeric(18,4) に丸めずに入る桁。末尾の 0 は数えない
-const fitsColumn = (d: Decimal): boolean => {
-  const [int, frac = ""] = d.abs().toKey().split(".");
-  return int.length <= 14 && frac.length <= 4;
-};
-
-/** 空・空白は null、十進数は Decimal、それ以外と桁あふれは誤り */
-export const DecimalText = z.string().transform((text, ctx): Decimal | null => {
-  if (text.trim() === "") return null;
-  const d = tryParseDecimalInput(text);
-  if (d === null) ctx.addIssue({ code: "custom", message: DECIMAL_MESSAGE });
-  else if (!fitsColumn(d)) ctx.addIssue({ code: "custom", message: DECIMAL_DIGITS_MESSAGE });
-  return d;
-});
 
 type Quantities = { quantity: Decimal | null; grossQuantity: Decimal | null; inboundQuantity: Decimal | null };
 export type QuantityField = "quantity" | "grossQuantity" | "inboundQuantity";

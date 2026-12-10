@@ -1,6 +1,6 @@
-// 責務: 仕入番号の形式・年月ずれの再採番判定を固定する。WinUI 版 DocumentNumberingTests（NeedsRenumber）の期待値の移し先
+// 責務: 伝票番号の形式・年月ずれの再採番判定を固定する。WinUI 版 DocumentNumberingTests（NeedsRenumber）の期待値の移し先
 import { describe, expect, it } from "vitest";
-import { formatDocumentNumber, needsRenumber, periodOf } from "./purchase-number";
+import { formatDocumentNumber, needsRenumber, periodOf } from "./document-number";
 
 describe("formatDocumentNumber", () => {
   it("P-yyyyMM-連番（3 桁埋め、超えたらそのまま）", () => {
@@ -26,5 +26,11 @@ describe("needsRenumber", () => {
     ["手書き番号", "2026-09-05", false],
   ] as const)("年月が違うときだけ再採番（%s, %s）", (number, date, expected) => {
     expect(needsRenumber(number, date)).toBe(expected);
+  });
+});
+
+describe("販売の伝票番号", () => {
+  it("S-yyyyMM-連番（P と同じ桁）", () => {
+    expect(formatDocumentNumber("S", "2026-08-01", 2)).toBe("S-202608-002");
   });
 });

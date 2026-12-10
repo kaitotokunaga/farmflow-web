@@ -4,7 +4,8 @@ import { z } from "zod";
 import { Decimal } from "@/core/decimal";
 import { Id } from "@/core/id";
 
-import { DecimalText, DECIMAL_MESSAGE, GROSS_QUANTITY_MESSAGE, QUANTITY_MESSAGE, Version } from "./purchase-input";
+import { DecimalText, DECIMAL_MESSAGE, Version } from "@/core/decimal-text";
+import { GROSS_QUANTITY_MESSAGE, QUANTITY_MESSAGE } from "./purchase-input";
 
 export const SPLIT_GROSS_MESSAGE = "元の総重量より小さい値を入れてください。全部なら［入力］で確定してください。";
 export const SPLIT_INBOUND_MESSAGE = "元の入庫重量より小さい値を入れてください。";

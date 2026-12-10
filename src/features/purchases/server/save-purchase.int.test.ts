@@ -32,7 +32,7 @@ import {
 } from "@/testing/purchase-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
-import { AMOUNT_TOO_LARGE_MESSAGE } from "../rules/purchase-amounts";
+import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 import { DRAFT_COMPLETED_MESSAGE } from "../rules/purchase-draft";
 import { QUANTITY_MESSAGE } from "../rules/purchase-input";
 import { PurchaseSnapshot } from "../rules/version-snapshot";
