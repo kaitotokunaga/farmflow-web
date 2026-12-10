@@ -50,6 +50,20 @@
       "when": 1796635993506,
       "tag": "0006_bumpy_blink",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796914879054,
+      "tag": "0007_lowly_miek",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796914890816,
+      "tag": "0008_sales_line_allocations_rls",
+      "breakpoints": true
     }
   ]
 }

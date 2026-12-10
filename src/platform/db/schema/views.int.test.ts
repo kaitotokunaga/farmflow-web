@@ -371,3 +371,53 @@ test("ビューは呼び出した人の権限で読む（anon と authenticated 
     expect(rows.every((r) => r.invoker && !r.anon)).toBe(true);
   });
 });
+
+const link = (db: Db, salesLine: string, purchaseLine: string, quantity: number, sortOrder: number) =>
+  run(
+    db,
+    `insert into sales_line_allocations (sales_line_id, purchase_line_id, quantity, sort_order) values ('${salesLine}', '${purchaseLine}', ${quantity}, ${sortOrder})`,
+  );
+
+async function allocatedFixture(db: Db) {
+  await masters(db);
+  const [P1, P2, SL] = [nextId(), nextId(), nextId()];
+  await purchase(db, { partner: PA }, [{ spec: S_SPLIT, partner: PA, qty: "1000", id: P1 }]);
+  await purchase(db, { partner: PB }, [{ spec: S_SPLIT, partner: PB, qty: "400", id: P2 }]);
+  const doc = await sales(db, { customer: PB }, [{ spec: S_SPLIT, partner: PB, qty: "500", id: SL }]);
+  await link(db, SL, P1, 300, 1);
+  await link(db, SL, P2, 200, 2);
+  return { SL, doc };
+}
+
+const stock = async (db: Db) => {
+  const rows = await db.select().from(inventoryBalances).where(eq(inventoryBalances.specId, S_SPLIT));
+  return Object.fromEntries(rows.map((r) => [r.partnerId, Number(r.quantity)]));
+};
+
+test("inventory_balances: 紐づけた販売は仕入の明細の仕入先から引き、source_partner_id は見ない。紐づけない販売は今の式。取消で戻る", async () => {
+  await withRollback(async (db) => {
+    const { doc } = await allocatedFixture(db);
+    expect(await stock(db)).toEqual({ [PA]: 700, [PB]: 200 });
+
+    await sales(db, { customer: PB }, [{ spec: S_SPLIT, partner: PA, qty: "50" }]);
+    expect(await stock(db)).toEqual({ [PA]: 650, [PB]: 200 });
+
+    await run(db, `update sales_documents set voided_at = now() where id = '${doc}'`);
+    expect(await stock(db)).toEqual({ [PA]: 950, [PB]: 400 });
+  });
+});
+
+test("inventory_balance_auxiliaries: 紐づけた販売の付帯は、先頭の紐づけの仕入先から引く", async () => {
+  await withRollback(async (db) => {
+    const { SL } = await allocatedFixture(db);
+    await run(
+      db,
+      `insert into sales_line_auxiliaries (line_id, auxiliary_quantity_type_id, name, unit_name, quantity) values ('${SL}', '${AUX}', 'コンテナ', '個', 5)`,
+    );
+    const rows = await db
+      .select()
+      .from(inventoryBalanceAuxiliaries)
+      .where(eq(inventoryBalanceAuxiliaries.specId, S_SPLIT));
+    expect(rows.map((r) => [r.partnerId, Number(r.quantity)])).toEqual([[PA, -5]]);
+  });
+});

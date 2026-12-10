@@ -7,7 +7,7 @@ import { settlementSide } from "./enums";
 
 const qty = (name: string) => numeric(name, { precision: 18, scale: 4 });
 
-/** 在庫: 規格×仕入先ごとの Σ入庫 − Σ販売 ＋ Σ調整。仕入先で分けない区分は仕入先 NULL（収穫も同じ） */
+/** 在庫: 規格×仕入先ごとの Σ入庫 − Σ販売 ＋ Σ調整（紐づけた販売は仕入の明細の規格×仕入先から引く）。仕入先で分けない区分は仕入先 NULL（収穫も同じ） */
 export const inventoryBalances = pgView("inventory_balances", {
   specId: uuid("spec_id").notNull(),
   partnerId: uuid("partner_id"),
@@ -26,6 +26,18 @@ WITH contrib AS (
   FROM sales_lines sl
   JOIN sales_documents sd ON sd.id = sl.document_id
   JOIN specs s ON s.id = sl.spec_id
+  JOIN items i ON i.id = s.item_id
+  JOIN item_categories ic ON ic.id = i.category_id
+  WHERE sd.voided_at IS NULL AND ic.tracks_inventory
+    AND NOT EXISTS (SELECT 1 FROM sales_line_allocations x WHERE x.sales_line_id = sl.id)
+  UNION ALL
+  -- 紐づけのある販売明細は、紐づけた仕入の明細の規格×仕入先から引く
+  SELECT pl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN pl.partner_id END, -al.quantity
+  FROM sales_line_allocations al
+  JOIN sales_lines sl ON sl.id = al.sales_line_id
+  JOIN sales_documents sd ON sd.id = sl.document_id
+  JOIN purchase_lines pl ON pl.id = al.purchase_line_id
+  JOIN specs s ON s.id = pl.spec_id
   JOIN items i ON i.id = s.item_id
   JOIN item_categories ic ON ic.id = i.category_id
   WHERE sd.voided_at IS NULL AND ic.tracks_inventory
@@ -61,7 +73,11 @@ WITH contrib AS (
   JOIN item_categories ic ON ic.id = i.category_id
   WHERE pd.voided_at IS NULL AND ic.tracks_inventory AND a.quantity <> 0
   UNION ALL
-  SELECT sl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN sl.source_partner_id END,
+  SELECT sl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN COALESCE(
+      -- 紐づけのある明細は、sort_order が一番小さい紐づけの仕入の明細の仕入先
+      (SELECT pl2.partner_id FROM sales_line_allocations al JOIN purchase_lines pl2 ON pl2.id = al.purchase_line_id
+       WHERE al.sales_line_id = sl.id ORDER BY al.sort_order LIMIT 1),
+      sl.source_partner_id) END,
     a.auxiliary_quantity_type_id, a.name, a.unit_name, -a.quantity
   FROM sales_line_auxiliaries a
   JOIN sales_lines sl ON sl.id = a.line_id

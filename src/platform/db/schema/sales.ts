@@ -16,6 +16,7 @@ import {
 
 import { roundingMethod, shippingStatus, unitPriceTaxMode, versionChange } from "./enums";
 import { auxiliaryQuantityTypes, partners, specs, surchargeTypes, taxCategories } from "./masters";
+import { purchaseLines } from "./purchases";
 import { settlementUnits } from "./settlements";
 import { auditColumns, fk } from "./system";
 
@@ -110,6 +111,25 @@ export const salesLineAuxiliaries = pgTable(
     fk("sales_line_auxiliaries", t.auxiliaryQuantityTypeId, auxiliaryQuantityTypes.id),
     unique("sales_line_auxiliaries_line_id_type_id_key").on(t.lineId, t.auxiliaryQuantityTypeId),
     index("sales_line_auxiliaries_auxiliary_quantity_type_id_idx").on(t.auxiliaryQuantityTypeId),
+  ],
+);
+
+/** 販売明細と仕入明細の紐づけ（設計 §6）。1 明細に複数の仕入から、kg を分けて引き当てる */
+export const salesLineAllocations = pgTable(
+  "sales_line_allocations",
+  {
+    id: id(),
+    salesLineId: uuid("sales_line_id").notNull(),
+    purchaseLineId: uuid("purchase_line_id").notNull(),
+    quantity: qty("quantity").notNull(),
+    sortOrder: integer("sort_order").notNull(),
+  },
+  (t) => [
+    fk("sales_line_allocations", t.salesLineId, salesLines.id, "cascade"),
+    fk("sales_line_allocations", t.purchaseLineId, purchaseLines.id),
+    unique("sales_line_allocations_sales_line_id_purchase_line_id_key").on(t.salesLineId, t.purchaseLineId),
+    index("sales_line_allocations_purchase_line_id_idx").on(t.purchaseLineId),
+    check("sales_line_allocations_quantity_check", sql`${t.quantity} > 0`),
   ],
 );
 
