@@ -31,6 +31,7 @@ const line = z.object({
   unitPriceTaxMode: z.enum(["exclusive", "inclusive"]),
   taxCategoryId: Id,
   surchargeTypeId: Id.nullable(),
+  surchargeName: text,
   surchargeUnitPrice: z.number().int().nullable(),
   surchargeAmount: z.number().int().nullable(),
   lineAmount: z.number().int(),

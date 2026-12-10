@@ -26,6 +26,7 @@ describe("SalesSnapshot", () => {
           unitPriceTaxMode: "exclusive",
           taxCategoryId: ID,
           surchargeTypeId: null,
+          surchargeName: null,
           surchargeUnitPrice: null,
           surchargeAmount: null,
           lineAmount: 50000,
