@@ -1,11 +1,11 @@
 # ハーネスの目標形
 
-最終見直し: 2026-12-09（b99af4a）
+最終見直し: 2026-12-11（472723d）
 
 ## プロジェクトの特性
 
 - 目的: WinUI 版 FarmFlow（`../FarmFlow`）の Web への作り直し。業務仕様の正は WinUI 版 `docs/`
-- フェーズ: マスタ（設定の 7 画面）と伝票 1〜4（仕入の入力・一覧、収穫、スマホの［＋仕入］と下書き）が完了。次は伝票 5（仕入先ごとの流れ）。移植した domain は `src/legacy-port/` に残り、機能ごとに作り直して消す。画面 24（ページ数）。機能は masters・settlements・purchases
+- フェーズ: マスタ（設定の 7 画面）、伝票 1〜5（仕入の入力・一覧、収穫、スマホの［＋仕入］と下書き、仕入先ごとの流れと明細の振り分け）、販売 1〜2（販売の入力と仕入の紐づけ、販売一覧）が完了。次は販売 3（仕入の確定・入庫重量の廃止）。移植した domain は `src/legacy-port/` に残り、機能ごとに作り直して消す。画面 29（ページ数）。機能は masters・settlements・purchases・sales
 - アプリ 1 つ。開発者 1 人（依頼者が唯一の決定権者）。画面はマスタ・伝票・帳票などで 10 超の見込み
 - スタック: Next.js 16 + OpenNext on Cloudflare Workers、Supabase（Postgres・Auth・Storage）、Drizzle + Hyperdrive、Tailwind + shadcn/ui
 - 層: core / features（rules・server・components）/ platform / app。移行中は legacy-port も（ADR 008）
@@ -28,7 +28,7 @@
 | 原則 | 今 | 目標 | 扱い |
 |---|---|---|---|
 | P1 | AGENTS.md・CLAUDE.md あり | 同じ | 済 |
-| P2 | verify は format:check・lint・typecheck・Vitest。CI は unit まで | lint・型・Vitest・E2E と CI | 一部済（結合テストと E2E の CI は F-007） |
+| P2 | verify は format:check・lint・typecheck・Vitest。CI は unit と結合テスト（Postgres）。E2E は手元だけ（ADR 018） | lint・型・Vitest・E2E と CI | 済（E2E は Supabase Auth が要るので手元） |
 | P2 | Prettier と `format.mjs` あり | 同じ | 済（eslint-config-prettier は F-008） |
 | P3 | guard・deny あり | 同じ | 済 |
 | P4 | 層の境界の lint・お手本あり。フォームの誤り・数値の欄・見つからない誤りを規約 F13〜F15 に（ADR 012） | お手本 1 つずつ＋層の境界の lint | 済 |
