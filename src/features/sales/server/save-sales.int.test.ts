@@ -235,7 +235,7 @@ describe("saveSales", () => {
       expect(await allocsOf(db, lineId)).toEqual([]);
       expect((await linesOf(db, id))[0].sourcePartnerId).toBe(s.sato.partnerId);
       expect(await elsewhere(db, s.specId, s.tanaka.purchaseLineId)).toBe("0");
-      expect(await stock(db, s.specId, s.sato.partnerId)).toBe(-100);
+      expect(await stock(db, s.specId, s.sato.partnerId)).toBe(400); // 紐づけない重量清算の販売は在庫を減らさない
 
       await save(2, s.line([{ purchaseLineId: s.tanaka.purchaseLineId, quantity: "500" }]));
       expect((await linesOf(db, id))[0].sourcePartnerId).toBeNull();
@@ -358,11 +358,9 @@ describe("saveSales", () => {
     withRollback(async (db) => {
       const s = await setup(db);
       const p = await seedPurchaseLine(db, s, { gross: "500" });
-      const plain = (q: string, id: string | null = null) => ({
-        ...s.line([], q),
+      const plain = (q: string, id: string | null = null, from: { purchaseLineId: string } = p) => ({
+        ...s.line([{ purchaseLineId: from.purchaseLineId, quantity: q }], q),
         id,
-        allocate: false,
-        sourcePartnerId: p.partnerId,
       });
       const form = (lines: ReturnType<typeof plain>[], o: { id?: string; version?: number } = {}) =>
         salesForm({ customerId: s.customerId, shortageConfirmed: false, lines, ...o });
@@ -379,18 +377,14 @@ describe("saveSales", () => {
         salesForm({
           customerId: s.customerId,
           shortageConfirmed: false,
-          lines: [{ ...plain("400"), sourcePartnerId: q.partnerId }],
+          lines: [plain("400", null, q)],
         }),
         db,
       );
       expect(await stock(db, s.specId, q.partnerId)).toBe(100);
       const lineId = (await linesOf(db, sale.id))[0].id;
       const edit = (quantity: string, version: number) =>
-        saveSales(
-          USER,
-          form([{ ...plain(quantity, lineId), sourcePartnerId: q.partnerId }], { id: sale.id, version }),
-          db,
-        );
+        saveSales(USER, form([plain(quantity, lineId, q)], { id: sale.id, version }), db);
       expect((await edit("400", 1)).version).toBe(2);
       await expect(edit("600", 2)).rejects.toThrow(SHORTAGE_CONFIRM_REQUIRED_MESSAGE);
     }));

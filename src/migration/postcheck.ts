@@ -125,7 +125,20 @@ const documentTotals = (doc: string, lines: string) => `
 
 const scope = (expr: string) => enumCase(expr, E.numberScope, "number_scope", "number_sequences.scope");
 
-export async function postcheck(tx: Db, store: AppDataStore): Promise<void> {
+/** 在庫の旧との差（新は確定で在庫を 0 にするなど数え方が変わるので、一致は求めず報告だけにする。最初の 20 件） */
+async function inventoryDiffs(tx: Db): Promise<Row[]> {
+  const q = (
+    legacy: string,
+    current: string,
+  ) => `(SELECT 'legacy' AS side, * FROM ((${legacy}) EXCEPT ALL (${current})) a)
+     UNION ALL (SELECT 'new' AS side, * FROM ((${current}) EXCEPT ALL (${legacy})) b)`;
+  return rows(
+    tx,
+    `${q("SELECT spec_id, partner_id, quantity FROM legacy.inventory_balances", "SELECT spec_id, partner_id, quantity FROM inventory_balances")} LIMIT 20`,
+  );
+}
+
+export async function postcheck(tx: Db, store: AppDataStore): Promise<Row[]> {
   await ensureEnumError(tx);
   for (const mv of [
     "mv_partner_activity_summaries",
@@ -205,20 +218,7 @@ export async function postcheck(tx: Db, store: AppDataStore): Promise<void> {
     `${documentTotals("purchase_documents", "purchase_lines")} UNION ALL ${documentTotals("sales_documents", "sales_lines")}`,
   );
 
-  // 6. 在庫（規格×仕入先、付帯は ×付帯区分）
-  await sameRows(
-    tx,
-    "在庫",
-    `SELECT spec_id, partner_id, quantity FROM legacy.inventory_balances`,
-    `SELECT spec_id, partner_id, quantity FROM inventory_balances`,
-  );
-  await sameRows(
-    tx,
-    "在庫",
-    `SELECT spec_id, partner_id, auxiliary_quantity_type_id, name_snapshot, unit_name_snapshot, quantity
-     FROM legacy.inventory_balance_auxiliaries`,
-    `SELECT spec_id, partner_id, auxiliary_quantity_type_id, name, unit_name, quantity FROM inventory_balance_auxiliaries`,
-  );
+  // 6. 在庫: 数え方が変わったので一致を求めない（差は呼び出し側が報告に出す）
 
   // 7. 日ごとの実績: 旧の stream 0／1 は purchase／sales、旧の amount_total は外税の列
   await sameRows(
@@ -283,4 +283,6 @@ export async function postcheck(tx: Db, store: AppDataStore): Promise<void> {
      LIMIT 5`,
   );
   if (behind.length > 0) throw new CutoverCheckError("採番", behind);
+
+  return inventoryDiffs(tx);
 }

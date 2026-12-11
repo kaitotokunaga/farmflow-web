@@ -119,9 +119,8 @@ const BLOCKING: [string, string][] = [
   [
     "item_categories_flags",
     `SELECT count(*) FROM legacy.item_categories WHERE (split_inventory_by_supplier AND NOT tracks_inventory)
-       OR (requires_strict_inbound_quantity AND NOT (tracks_inventory AND purchase_pricing_mode = 1))
        OR (allows_settlement_adjustment AND (purchase_pricing_mode <> 0 OR tracks_inventory OR split_inventory_by_supplier
-         OR requires_strict_inbound_quantity OR allows_surcharge OR allows_auxiliary_quantity OR allows_own_harvest OR uses_specs))`,
+         OR allows_surcharge OR allows_auxiliary_quantity OR allows_own_harvest OR uses_specs))`,
   ],
   ["stock_thresholds", `SELECT count(*) FROM legacy.stock_thresholds WHERE low_quantity > max_quantity`],
   [
@@ -133,7 +132,7 @@ const BLOCKING: [string, string][] = [
   // 数量 ≠ 0（仕入の清算数量の 0 は zero_quantity_not_unconfirmed で別に数える）
   [
     "quantity_nonzero",
-    `SELECT (SELECT count(*) FROM ${LATEST_PURCHASE_LINES} WHERE l.gross_quantity = 0 OR l.inbound_quantity = 0)
+    `SELECT (SELECT count(*) FROM ${LATEST_PURCHASE_LINES} WHERE l.gross_quantity = 0)
           + (SELECT count(*) FROM ${LATEST_SALES_LINES} WHERE l.quantity = 0)
           + (SELECT count(*) FROM legacy.settlement_unit_lines l
                JOIN legacy.settlement_unit_revisions r ON r.id = l.revision_id AND r.is_latest WHERE l.quantity = 0)`,

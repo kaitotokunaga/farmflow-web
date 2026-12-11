@@ -179,7 +179,6 @@ test("区分を規格 ON で保存: 見える規格 0 件の品目に「規格1�
         pricingMode: "standard",
         tracksInventory: false,
         splitInventoryBySupplier: false,
-        requiresStrictInboundQuantity: false,
         allowsSurcharge: false,
         allowsAuxiliaryQuantity: false,
         allowsOwnHarvest: false,

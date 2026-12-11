@@ -215,7 +215,6 @@ test("伝票の版: リビジョンの数だけ行があり、snapshot はヘッ
           specId: I.specWeight,
           partnerId: I.partnerSupplier,
           grossQuantity: "12.0000",
-          inboundQuantity: "10.0000",
           quantity: "10.0000",
           unitPrice: "100.0000",
           unitPriceTaxMode: "exclusive",

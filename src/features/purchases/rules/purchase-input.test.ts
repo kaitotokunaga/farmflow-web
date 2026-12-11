@@ -7,7 +7,6 @@ import {
   allocatedLineMessage,
   DeletePurchaseInput,
   GROSS_QUANTITY_MESSAGE,
-  INBOUND_QUANTITY_MESSAGE,
   LINES_REQUIRED,
   PARTNER_REQUIRED,
   PURCHASE_DATE_REQUIRED,
@@ -21,10 +20,8 @@ const line = (over: Record<string, unknown> = {}) => ({
   id: null,
   specId: ID,
   pricingMode: "standard",
-  requiresStrictInboundQuantity: false,
   quantity: "1",
   grossQuantity: "",
-  inboundQuantity: "",
   unitPrice: "100",
   unitPriceTaxMode: "exclusive",
   taxCategoryId: ID,
@@ -81,13 +78,6 @@ describe("SavePurchaseInput", () => {
   it("重量清算の清算重量 0 は空と同じ未確定で通る（WinUI は 0 を未確定とみなす）", () => {
     expect(SavePurchaseInput.safeParse(save({ lines: [weight({ quantity: "0" })] })).success).toBe(true);
   });
-  it("厳密な入庫重量は空・0 で拒む", () => {
-    const strict = { requiresStrictInboundQuantity: true };
-    expect(messages(save({ lines: [weight(strict)] }))).toEqual([INBOUND_QUANTITY_MESSAGE]);
-    expect(SavePurchaseInput.safeParse(save({ lines: [weight({ ...strict, inboundQuantity: "9" })] })).success).toBe(
-      true,
-    );
-  });
   it("数量の誤りは明細のその欄の path に付く", () => {
     const r = SavePurchaseInput.safeParse(save({ lines: [line({ quantity: "" })] }));
     expect(r.error?.issues[0].path).toEqual(["lines", 0, "quantity"]);
@@ -97,14 +87,9 @@ describe("SavePurchaseInput", () => {
 describe("lineQuantityError", () => {
   const d = (s: string) => Decimal.parse(s);
   it("区分の値で同じ検査をやり直せる", () => {
-    const q = { quantity: null, grossQuantity: d("5"), inboundQuantity: null };
-    expect(lineQuantityError({ pricingMode: "weight_settlement", requiresStrictInboundQuantity: false }, q)).toBeNull();
-    expect(lineQuantityError({ pricingMode: "weight_settlement", requiresStrictInboundQuantity: true }, q)).toBe(
-      INBOUND_QUANTITY_MESSAGE,
-    );
-    expect(lineQuantityError({ pricingMode: "standard", requiresStrictInboundQuantity: false }, q)).toBe(
-      QUANTITY_MESSAGE,
-    );
+    const q = { quantity: null, grossQuantity: d("5") };
+    expect(lineQuantityError({ pricingMode: "weight_settlement" }, q)).toBeNull();
+    expect(lineQuantityError({ pricingMode: "standard" }, q)).toBe(QUANTITY_MESSAGE);
   });
 });
 

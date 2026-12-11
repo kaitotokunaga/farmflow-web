@@ -12,7 +12,6 @@ const allOff: CategoryFlags = {
   pricingMode: "standard",
   tracksInventory: false,
   splitInventoryBySupplier: false,
-  requiresStrictInboundQuantity: false,
   allowsSurcharge: false,
   allowsAuxiliaryQuantity: false,
   allowsOwnHarvest: false,
@@ -33,7 +32,6 @@ describe("ItemCategoryRulesTests", () => {
       splitInventoryBySupplier: true,
       allowsSurcharge: true,
       allowsAuxiliaryQuantity: true,
-      requiresStrictInboundQuantity: true,
     };
     expect(normalizeCategoryFlags(input)).toEqual(input);
   });
@@ -56,32 +54,19 @@ describe("ItemCategoryRulesTests", () => {
       splitInventoryBySupplier: true,
       allowsSurcharge: true,
       allowsAuxiliaryQuantity: true,
-      requiresStrictInboundQuantity: true,
     });
     expect(out).toEqual({ ...allOff, allowsSettlementAdjustment: true });
   });
 });
 
 describe("normalizeCategoryFlags の依存", () => {
-  it("在庫 OFF なら仕入先分割と入庫厳密は OFF", () => {
-    const out = normalizeCategoryFlags({
-      ...allOff,
-      pricingMode: "weight_settlement",
-      splitInventoryBySupplier: true,
-      requiresStrictInboundQuantity: true,
-    });
+  it("在庫 OFF なら仕入先分割は OFF", () => {
+    const out = normalizeCategoryFlags({ ...allOff, pricingMode: "weight_settlement", splitInventoryBySupplier: true });
     expect(out.splitInventoryBySupplier).toBe(false);
-    expect(out.requiresStrictInboundQuantity).toBe(false);
   });
 
-  it("在庫 ON でも標準なら入庫厳密は OFF、仕入先分割は残る", () => {
-    const out = normalizeCategoryFlags({
-      ...allOff,
-      tracksInventory: true,
-      splitInventoryBySupplier: true,
-      requiresStrictInboundQuantity: true,
-    });
-    expect(out.requiresStrictInboundQuantity).toBe(false);
+  it("在庫 ON なら仕入先分割は残る", () => {
+    const out = normalizeCategoryFlags({ ...allOff, tracksInventory: true, splitInventoryBySupplier: true });
     expect(out.splitInventoryBySupplier).toBe(true);
   });
 

@@ -9,7 +9,6 @@ export type CategoryFlags = {
   pricingMode: PricingMode;
   tracksInventory: boolean;
   splitInventoryBySupplier: boolean;
-  requiresStrictInboundQuantity: boolean;
   allowsSurcharge: boolean;
   allowsAuxiliaryQuantity: boolean;
   allowsOwnHarvest: boolean;
@@ -25,7 +24,6 @@ export function normalizeCategoryFlags(f: CategoryFlags): CategoryFlags {
       pricingMode: "standard",
       tracksInventory: false,
       splitInventoryBySupplier: false,
-      requiresStrictInboundQuantity: false,
       allowsSurcharge: false,
       allowsAuxiliaryQuantity: false,
       allowsOwnHarvest: false,
@@ -43,8 +41,6 @@ export function normalizeCategoryFlags(f: CategoryFlags): CategoryFlags {
     allowsSettlementAdjustment: f.allowsSettlementAdjustment,
     usesSpecs: f.usesSpecs,
     splitInventoryBySupplier: f.tracksInventory && f.splitInventoryBySupplier,
-    requiresStrictInboundQuantity:
-      f.tracksInventory && f.pricingMode === "weight_settlement" && f.requiresStrictInboundQuantity,
     printSpecOnDocuments: f.usesSpecs && f.printSpecOnDocuments,
   };
 }
@@ -68,7 +64,6 @@ export const NEW_CATEGORY_DEFAULTS: CategoryFlags & { defaultTaxCategoryId: stri
   pricingMode: "standard",
   tracksInventory: true,
   splitInventoryBySupplier: false,
-  requiresStrictInboundQuantity: false,
   allowsSurcharge: false,
   allowsAuxiliaryQuantity: false,
   allowsOwnHarvest: false,

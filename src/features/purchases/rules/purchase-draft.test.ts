@@ -100,19 +100,17 @@ describe("canSaveAsPurchase", () => {
 });
 
 describe("quickToPurchaseLine", () => {
-  it("標準は入庫と数量が同じ、単価の空は 0", () => {
+  it("標準は数量そのまま、単価の空は 0", () => {
     expect(quickToPurchaseLine(quick(), standard)).toEqual({
       grossQuantity: null,
-      inboundQuantity: "10",
       quantity: "10",
       unitPrice: "0",
     });
   });
 
-  it("重量清算は総重量 = 入庫重量、清算重量は未確定", () => {
+  it("重量清算は清算重量が未確定", () => {
     expect(quickToPurchaseLine(quick({ quantity: "", grossQuantity: "50", unitPrice: "120" }), weight)).toEqual({
       grossQuantity: "50",
-      inboundQuantity: "50",
       quantity: null,
       unitPrice: "120",
     });

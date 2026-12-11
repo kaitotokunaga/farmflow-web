@@ -29,6 +29,8 @@ const C_OFF = "00000000-0000-0000-0000-00000000c003";
 const S_SPLIT = "00000000-0000-0000-0000-00000000e001";
 const S_NOSPLIT = "00000000-0000-0000-0000-00000000e002";
 const S_OFF = "00000000-0000-0000-0000-00000000e003";
+const C_WEIGHT = "00000000-0000-0000-0000-00000000c004";
+const S_WEIGHT = "00000000-0000-0000-0000-00000000e004";
 const AUX = "00000000-0000-0000-0000-00000000f001";
 
 const run = (db: Db, q: string) => db.execute(sql.raw(q));
@@ -46,18 +48,20 @@ async function masters(db: Db) {
     [C_SPLIT, true, true],
     [C_NOSPLIT, true, false],
     [C_OFF, false, false],
+    [C_WEIGHT, true, false],
   ];
   for (const [id, tracks, split] of cats) {
     await run(
       db,
-      `insert into item_categories (id, name, default_tax_category_id, tracks_inventory, split_inventory_by_supplier, allows_auxiliary_quantity)
-       values ('${id}', 'c-${id}', '${TAX}', ${tracks}, ${split}, true)`,
+      `insert into item_categories (id, name, default_tax_category_id, pricing_mode, tracks_inventory, split_inventory_by_supplier, allows_auxiliary_quantity)
+       values ('${id}', 'c-${id}', '${TAX}', '${id === C_WEIGHT ? "weight_settlement" : "standard"}', ${tracks}, ${split}, true)`,
     );
   }
   for (const [spec, cat] of [
     [S_SPLIT, C_SPLIT],
     [S_NOSPLIT, C_NOSPLIT],
     [S_OFF, C_OFF],
+    [S_WEIGHT, C_WEIGHT],
   ]) {
     await run(
       db,
@@ -71,7 +75,18 @@ async function masters(db: Db) {
   );
 }
 
-type Line = { spec: string; partner: string | null; qty: string | null; amount?: number; mode?: string; id?: string };
+type Line = {
+  spec: string;
+  partner: string | null;
+  qty: string | null;
+  amount?: number;
+  mode?: string;
+  id?: string;
+  /** 総重量（重量清算の仕入） */
+  gross?: string;
+  /** 確定済み */
+  fixed?: boolean;
+};
 
 async function purchase(
   db: Db,
@@ -89,8 +104,8 @@ async function purchase(
     const amount = l.qty === null ? "NULL" : (l.amount ?? 0);
     await run(
       db,
-      `insert into purchase_lines (id, document_id, line_no, spec_id, partner_id, inbound_quantity, quantity, unit_price, unit_price_tax_mode, tax_category_id, line_amount)
-       values ('${l.id ?? nextId()}', '${id}', ${++no}, '${l.spec}', '${l.partner}', ${l.qty ?? 1}, ${l.qty ?? "NULL"}, 100, '${l.mode ?? "exclusive"}', '${TAX}', ${amount})`,
+      `insert into purchase_lines (id, document_id, line_no, spec_id, partner_id, gross_quantity, quantity, unit_price, unit_price_tax_mode, tax_category_id, line_amount, fixed_at)
+       values ('${l.id ?? nextId()}', '${id}', ${++no}, '${l.spec}', '${l.partner}', ${l.gross ?? "NULL"}, ${l.qty ?? "NULL"}, 100, '${l.mode ?? "exclusive"}', '${TAX}', ${amount}, ${l.fixed ? "now()" : "NULL"})`,
     );
   }
   return id;
@@ -191,6 +206,96 @@ test("inventory_balances: 仕入先で分けない区分は NULL の 1 行、分
       [`${S_SPLIT}/${PB}`]: 4,
       [`${S_SPLIT}/${SELF}`]: 2,
     });
+  });
+});
+
+async function allocate1(db: Db, salesLine: string, purchaseLine: string, q: number) {
+  await run(
+    db,
+    `insert into sales_line_allocations (sales_line_id, purchase_line_id, quantity, sort_order) values ('${salesLine}', '${purchaseLine}', ${q}, 0)`,
+  );
+}
+
+const weightStock = async (db: Db) =>
+  Number((await db.select().from(inventoryBalances).where(eq(inventoryBalances.specId, S_WEIGHT)))[0]?.quantity ?? 0);
+
+test("inventory_balances: 重量清算の明細は確定するまで総重量で数え、確定したら 0。清算重量は在庫に関係しない", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const L = nextId();
+    await purchase(db, { partner: PA }, [{ spec: S_WEIGHT, partner: PA, gross: "500", qty: null, id: L }]);
+    expect(await weightStock(db)).toBe(500);
+    await run(db, `update purchase_lines set quantity = 480, line_amount = 0 where id = '${L}'`);
+    expect(await weightStock(db)).toBe(500);
+    await run(db, `update purchase_lines set fixed_at = now() where id = '${L}'`);
+    expect(await weightStock(db)).toBe(0);
+  });
+});
+
+test("inventory_balances: 紐づけた販売は未確定の明細から引き、確定したら引かない。紐づけない販売は重量清算の区分では引かず、標準では引く", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const [L, SL, SL2, SL3] = [nextId(), nextId(), nextId(), nextId()];
+    await purchase(db, { partner: PA }, [{ spec: S_WEIGHT, partner: PA, gross: "500", qty: null, id: L }]);
+    await sales(db, { customer: PB }, [{ spec: S_WEIGHT, partner: PA, qty: "300", id: SL }]);
+    await allocate1(db, SL, L, 300);
+    expect(await weightStock(db)).toBe(200);
+    await sales(db, { customer: PB }, [{ spec: S_WEIGHT, partner: PA, qty: "100", id: SL2 }]);
+    expect(await weightStock(db)).toBe(200);
+    await run(db, `update purchase_lines set fixed_at = now() where id = '${L}'`);
+    expect(await weightStock(db)).toBe(0);
+
+    await purchase(db, { partner: PA }, [{ spec: S_NOSPLIT, partner: PA, qty: "10" }]);
+    await sales(db, { customer: PB }, [{ spec: S_NOSPLIT, partner: PA, qty: "4", id: SL3 }]);
+    const rows = await db.select().from(inventoryBalances).where(eq(inventoryBalances.specId, S_NOSPLIT));
+    expect(Number(rows[0]?.quantity)).toBe(6);
+  });
+});
+
+test("inventory_balances: 収穫（清算重量＝総重量で保存）も総重量で入り、確定で 0", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const L = nextId();
+    await purchase(db, { kind: "harvest", partner: SELF }, [
+      { spec: S_WEIGHT, partner: SELF, gross: "80", qty: "80", id: L },
+    ]);
+    expect(await weightStock(db)).toBe(80);
+    await run(db, `update purchase_lines set fixed_at = now() where id = '${L}'`);
+    expect(await weightStock(db)).toBe(0);
+  });
+});
+
+test("inventory_balance_auxiliaries: 仕入の付帯は確定で 0、販売の付帯は最初の紐づけが未確定のときだけ引く（紐づけない重量清算は引かない）", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    // 付帯数量の種類はコンテナ（C_SPLIT の区分）なので、重量清算の区分にも 1 つ作る
+    const AUXW = nextId();
+    await run(
+      db,
+      `insert into auxiliary_quantity_types (id, item_category_id, name, unit_id) values ('${AUXW}', '${C_WEIGHT}', '箱', '${UNIT}')`,
+    );
+    const [L, SL, SL2] = [nextId(), nextId(), nextId()];
+    await purchase(db, { partner: PA }, [{ spec: S_WEIGHT, partner: PA, gross: "500", qty: null, id: L }]);
+    await sales(db, { customer: PB }, [
+      { spec: S_WEIGHT, partner: PA, qty: "300", id: SL },
+      { spec: S_WEIGHT, partner: PA, qty: "50", id: SL2 },
+    ]);
+    await allocate1(db, SL, L, 300);
+    const aux = (table: string, line: string, q: number) =>
+      run(
+        db,
+        `insert into ${table} (line_id, auxiliary_quantity_type_id, name, unit_name, quantity) values ('${line}', '${AUXW}', '箱', '個', ${q})`,
+      );
+    await aux("purchase_line_auxiliaries", L, 10);
+    await aux("sales_line_auxiliaries", SL, 4);
+    await aux("sales_line_auxiliaries", SL2, 3); // 紐づけが無い重量清算の販売は引かない
+    const qtyOf = async () =>
+      (await db.select().from(inventoryBalanceAuxiliaries).where(eq(inventoryBalanceAuxiliaries.specId, S_WEIGHT))).map(
+        (r) => Number(r.quantity),
+      );
+    expect(await qtyOf()).toEqual([6]);
+    await run(db, `update purchase_lines set fixed_at = now() where id = '${L}'`);
+    expect(await qtyOf()).toEqual([]);
   });
 });
 

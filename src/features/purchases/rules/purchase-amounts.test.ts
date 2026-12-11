@@ -2,7 +2,6 @@
 import { describe, expect, it } from "vitest";
 import { Decimal } from "@/core/decimal";
 import {
-  followGross,
   WEIGHT_STATUS_LABEL,
   containsCategory,
   normalizeQuantities,
@@ -11,29 +10,26 @@ import {
 } from "./purchase-amounts";
 
 const d = Decimal.parse;
-const standard = { pricingMode: "standard", requiresStrictInboundQuantity: false } as const;
-const weight = { pricingMode: "weight_settlement", requiresStrictInboundQuantity: false } as const;
-const strict = { pricingMode: "weight_settlement", requiresStrictInboundQuantity: true } as const;
+const standard = { pricingMode: "standard" } as const;
+const weight = { pricingMode: "weight_settlement" } as const;
 
 describe("normalizeQuantities", () => {
-  it("標準は総数量・入庫数量を数量に合わせる", () => {
-    const r = normalizeQuantities(standard, { quantity: d("12.5"), grossQuantity: d("1"), inboundQuantity: d("2") });
+  it("標準は総数量を数量に合わせる", () => {
+    const r = normalizeQuantities(standard, { quantity: d("12.5"), grossQuantity: d("1") });
     expect(r.grossQuantity?.eq(d("12.5"))).toBe(true);
-    expect(r.inboundQuantity.eq(d("12.5"))).toBe(true);
     expect(r.quantity?.eq(d("12.5"))).toBe(true);
   });
-  it("重量清算（厳密でない）は入庫数量を総数量にする。数量は触らない", () => {
-    const r = normalizeQuantities(weight, { quantity: null, grossQuantity: d("42"), inboundQuantity: d("1") });
-    expect(r.inboundQuantity.eq(d("42"))).toBe(true);
+  it("重量清算は総重量をそのまま残し、数量は未確定のまま", () => {
+    const r = normalizeQuantities(weight, { quantity: null, grossQuantity: d("42") });
+    expect(r.grossQuantity?.eq(d("42"))).toBe(true);
     expect(r.quantity).toBeNull();
   });
   it("重量清算の清算重量 0 は未確定（null）にする", () => {
-    const r = normalizeQuantities(weight, { quantity: d("0.000"), grossQuantity: d("42"), inboundQuantity: null });
+    const r = normalizeQuantities(weight, { quantity: d("0.000"), grossQuantity: d("42") });
     expect(r.quantity).toBeNull();
   });
-  it("重量清算（厳密）は入力の入庫数量を残す", () => {
-    const r = normalizeQuantities(strict, { quantity: d("80"), grossQuantity: d("100"), inboundQuantity: d("90") });
-    expect(r.inboundQuantity.eq(d("90"))).toBe(true);
+  it("重量清算は清算重量が入っていればそのまま残す", () => {
+    const r = normalizeQuantities(weight, { quantity: d("80"), grossQuantity: d("100") });
     expect(r.grossQuantity?.eq(d("100"))).toBe(true);
     expect(r.quantity?.eq(d("80"))).toBe(true);
   });
@@ -81,18 +77,5 @@ describe("containsCategory", () => {
     expect(containsCategory(["a", "b"], "b")).toBe(true);
     expect(containsCategory(["a"], "b")).toBe(false);
     expect(containsCategory([], "a")).toBe(false);
-  });
-});
-
-describe("followGross（重量清算＋厳密 ON の入庫重量。WinUI purchase.md: 入庫数量＝総数量のときだけ追従）", () => {
-  it("入庫が空なら総重量に合わせる", () => {
-    expect(followGross({ grossQuantity: "", inboundQuantity: "" }, "5")).toBe("5");
-  });
-  it("入庫が前の総重量と同じ（数として）なら追従する", () => {
-    expect(followGross({ grossQuantity: "10", inboundQuantity: "10" }, "12")).toBe("12");
-    expect(followGross({ grossQuantity: "10", inboundQuantity: "10.0" }, "12")).toBe("12");
-  });
-  it("入庫を手で変えていれば残す", () => {
-    expect(followGross({ grossQuantity: "10", inboundQuantity: "9" }, "12")).toBe("9");
   });
 });

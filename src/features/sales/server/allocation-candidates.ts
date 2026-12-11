@@ -25,7 +25,6 @@ export type AllocationCandidate = {
   partnerName: string;
   /** 十進数の文字列（末尾の 0 は落とす） */
   grossQuantity: string | null;
-  inboundQuantity: string;
   allocatedElsewhere: string;
 };
 
@@ -58,7 +57,6 @@ export async function listAllocationCandidates(
       partnerId: purchaseLines.partnerId,
       partnerName: partners.name,
       grossQuantity: purchaseLines.grossQuantity,
-      inboundQuantity: purchaseLines.inboundQuantity,
       allocatedElsewhere: allocatedElsewhereSql(input.excludeSalesDocumentId),
     })
     .from(purchaseLines)
@@ -69,7 +67,6 @@ export async function listAllocationCandidates(
   return rows.map((r) => ({
     ...r,
     grossQuantity: keyOrNull(r.grossQuantity),
-    inboundQuantity: Decimal.parse(r.inboundQuantity).toKey(),
     allocatedElsewhere: Decimal.parse(r.allocatedElsewhere).toKey(),
   }));
 }

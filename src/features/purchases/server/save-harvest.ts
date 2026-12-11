@@ -77,7 +77,6 @@ export async function saveHarvest(
           specId: line.specId,
           partnerId: company.id,
           grossQuantity: quantity.toString(),
-          inboundQuantity: quantity.toString(),
           quantity: quantity.toString(),
           unitPrice: unitPrice.toString(),
           unitPriceTaxMode: line.unitPriceTaxMode,

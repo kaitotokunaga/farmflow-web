@@ -49,7 +49,6 @@ export const flowAmountText = (amount: number | null, mode: "exclusive" | "inclu
 
 type FlowTotals = {
   gross: string;
-  inbound: string;
   settled: string;
   taxExcluded: number;
   taxIncluded: number;
@@ -59,5 +58,5 @@ type FlowTotals = {
 /** 仕入の合計の 1 行。金額は税区分ごと（伝票・一覧と同じ） */
 export function flowPurchaseTotalText(t: FlowTotals): string {
   const amount = totalLines({ taxExcluded: t.taxExcluded, taxIncluded: t.taxIncluded, unconfirmed: false }).join("／");
-  return `総重量 ${t.gross}・入庫重量 ${t.inbound}・清算重量 ${t.settled}・金額 ${amount}・未確定 ${t.unsettledCount} 件`;
+  return `総重量 ${t.gross}・清算重量 ${t.settled}・金額 ${amount}・未確定 ${t.unsettledCount} 件`;
 }

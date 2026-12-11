@@ -75,7 +75,6 @@ describe("readSupplierFlow", () => {
         specId: s.specL,
         partnerId: s.a,
         grossQuantity: "9",
-        inboundQuantity: "9",
         quantity: "9",
         unitPrice: "1",
         unitPriceTaxMode: "exclusive",
@@ -118,7 +117,6 @@ describe("readSupplierFlow", () => {
           purchaseDate: "2091-03-05",
           number: p1.documentNumber,
           grossQuantity: "100",
-          inboundQuantity: "100",
           quantity: "98",
           unitPrice: "200",
           lineAmount: 19600,
@@ -137,7 +135,6 @@ describe("readSupplierFlow", () => {
       expect(flow.purchases[0].specLabel).toMatch(/：L$/);
       expect(flow.purchaseTotals).toEqual({
         gross: "150",
-        inbound: "150",
         settled: "98",
         taxExcluded: 19600,
         taxIncluded: 0,

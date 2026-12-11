@@ -85,7 +85,6 @@ describe("savePurchase", () => {
       });
       const [l] = await linesOf(db, r.id);
       expect(l).toMatchObject({ lineNo: 1, partnerId: s.partnerId, lineAmount: 5 });
-      expect(Number(l.inboundQuantity)).toBe(1.5);
       expect(Number(await stock(db, s.specId))).toBe(1.5);
       const vs = await versionsOf(db, r.id);
       expect(vs.map((v) => [v.version, v.change])).toEqual([[1, "created"]]);
@@ -179,7 +178,7 @@ describe("savePurchase", () => {
       ).rejects.toThrow(NOT_FOUND_MESSAGE);
     }));
 
-  it("重量清算で清算重量が空なら数量・金額は NULL、在庫には入庫数量", () =>
+  it("重量清算で清算重量が空なら数量・金額は NULL、在庫には総重量", () =>
     withRollback(async (db) => {
       const s = await setup(db, { pricingMode: "weight_settlement" });
       const { id } = await savePurchase(
@@ -196,7 +195,6 @@ describe("savePurchase", () => {
       expect(l.quantity).toBeNull();
       expect(l.lineAmount).toBeNull();
       expect(Number(l.grossQuantity)).toBe(12.5);
-      expect(Number(l.inboundQuantity)).toBe(12.5);
       expect(Number(await stock(db, s.specId))).toBe(12.5);
     }));
 

@@ -77,7 +77,6 @@ export type SalesFormLine = Pick<
     partnerId: string;
     partnerName: string;
     grossQuantity: string | null;
-    inboundQuantity: string;
     allocatedElsewhere: string;
   }[];
 };
@@ -168,7 +167,6 @@ async function readDocument(db: Db, id: string): Promise<SalesFormDocument | nul
             partnerId: purchaseLines.partnerId,
             partnerName: partners.name,
             grossQuantity: purchaseLines.grossQuantity,
-            inboundQuantity: purchaseLines.inboundQuantity,
             allocatedElsewhere: allocatedElsewhereSql(id),
           })
           .from(salesLineAllocations)
@@ -220,7 +218,6 @@ async function readDocument(db: Db, id: string): Promise<SalesFormDocument | nul
           ...a,
           quantity: dec(a.quantity),
           grossQuantity: keyOrNull(a.grossQuantity),
-          inboundQuantity: dec(a.inboundQuantity),
           allocatedElsewhere: dec(a.allocatedElsewhere),
         })),
     })),

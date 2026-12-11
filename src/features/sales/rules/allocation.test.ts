@@ -15,7 +15,6 @@ describe("initialAllocationQuantity", () => {
 
 describe("allocationTotal / purchaseRemaining", () => {
   it("合計", () => expect(allocationTotal([{ quantity: d("300.5") }, { quantity: d("199.5") }]).toKey()).toBe("500"));
-  it("総重量があればそれから引く", () => expect(purchaseRemaining(d("1000"), d("900"), d("300")).toKey()).toBe("700"));
-  it("総重量が null なら入庫重量で数える", () =>
-    expect(purchaseRemaining(null, d("900"), d("300")).toKey()).toBe("600"));
+  it("総重量から引く", () => expect(purchaseRemaining(d("1000"), d("300")).toKey()).toBe("700"));
+  it("総重量が null なら 0 から数える", () => expect(purchaseRemaining(null, d("300")).toKey()).toBe("-300"));
 });

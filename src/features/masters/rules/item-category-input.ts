@@ -40,7 +40,6 @@ export const UpdateItemCategoryInput = z.object({
   pricingMode: z.enum(PRICING_MODES),
   tracksInventory: z.boolean(),
   splitInventoryBySupplier: z.boolean(),
-  requiresStrictInboundQuantity: z.boolean(),
   allowsSurcharge: z.boolean(),
   allowsAuxiliaryQuantity: z.boolean(),
   allowsOwnHarvest: z.boolean(),

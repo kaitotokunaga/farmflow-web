@@ -124,7 +124,6 @@ export const itemCategories = pgTable(
     pricingMode: pricingMode("pricing_mode").notNull().default("standard"),
     tracksInventory: boolean("tracks_inventory").notNull().default(false),
     splitInventoryBySupplier: boolean("split_inventory_by_supplier").notNull().default(false),
-    requiresStrictInboundQuantity: boolean("requires_strict_inbound_quantity").notNull().default(false),
     allowsSurcharge: boolean("allows_surcharge").notNull().default(false),
     allowsAuxiliaryQuantity: boolean("allows_auxiliary_quantity").notNull().default(false),
     allowsOwnHarvest: boolean("allows_own_harvest").notNull().default(false),
@@ -145,14 +144,10 @@ export const itemCategories = pgTable(
     unique("item_categories_name_key").on(t.name),
     index("item_categories_default_tax_category_id_idx").on(t.defaultTaxCategoryId),
     check("item_categories_split_inventory_check", sql`NOT ${t.splitInventoryBySupplier} OR ${t.tracksInventory}`),
-    check(
-      "item_categories_strict_inbound_check",
-      sql`NOT ${t.requiresStrictInboundQuantity} OR (${t.tracksInventory} AND ${t.pricingMode} = 'weight_settlement')`,
-    ),
     // 調整項目は標準方式で、在庫・加算・補助数量・自家収穫・規格・規格の印字の各オプションは OFF
     check(
       "item_categories_settlement_adjustment_check",
-      sql`NOT ${t.allowsSettlementAdjustment} OR (${t.pricingMode} = 'standard' AND NOT ${t.tracksInventory} AND NOT ${t.splitInventoryBySupplier} AND NOT ${t.requiresStrictInboundQuantity} AND NOT ${t.allowsSurcharge} AND NOT ${t.allowsAuxiliaryQuantity} AND NOT ${t.allowsOwnHarvest} AND NOT ${t.usesSpecs} AND NOT ${t.printSpecOnDocuments})`,
+      sql`NOT ${t.allowsSettlementAdjustment} OR (${t.pricingMode} = 'standard' AND NOT ${t.tracksInventory} AND NOT ${t.splitInventoryBySupplier} AND NOT ${t.allowsSurcharge} AND NOT ${t.allowsAuxiliaryQuantity} AND NOT ${t.allowsOwnHarvest} AND NOT ${t.usesSpecs} AND NOT ${t.printSpecOnDocuments})`,
     ),
   ],
 );

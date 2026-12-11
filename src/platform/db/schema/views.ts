@@ -7,14 +7,18 @@ import { settlementSide } from "./enums";
 
 const qty = (name: string) => numeric(name, { precision: 18, scale: 4 });
 
-/** 在庫: 規格×仕入先ごとの Σ入庫 − Σ販売 ＋ Σ調整（紐づけた販売は仕入の明細の規格×仕入先から引く）。仕入先で分けない区分は仕入先 NULL（収穫も同じ） */
+/**
+ * 在庫: 規格×仕入先ごとの Σ入庫 − Σ販売 ＋ Σ調整（紐づけた販売は仕入の明細の規格×仕入先から引く）。仕入先で分けない区分は仕入先 NULL（収穫も同じ）。
+ * 数え方（設計 2026-12-11 §4.2）: 重量清算の仕入明細は確定（fixed_at）するまで総重量・確定したら 0、標準は数量。
+ * 確定した明細への紐づけは引かない。紐づけない販売は重量清算の区分では引かない
+ */
 export const inventoryBalances = pgView("inventory_balances", {
   specId: uuid("spec_id").notNull(),
   partnerId: uuid("partner_id"),
   quantity: qty("quantity").notNull(),
 }).with({ securityInvoker: true }).as(sql`
 WITH contrib AS (
-  SELECT pl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN pl.partner_id END AS partner_id, pl.inbound_quantity AS quantity
+  SELECT pl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN pl.partner_id END AS partner_id, CASE WHEN ic.pricing_mode = 'weight_settlement' THEN CASE WHEN pl.fixed_at IS NULL THEN COALESCE(pl.gross_quantity, 0) ELSE 0 END ELSE COALESCE(pl.quantity, 0) END AS quantity
   FROM purchase_lines pl
   JOIN purchase_documents pd ON pd.id = pl.document_id
   JOIN specs s ON s.id = pl.spec_id
@@ -29,6 +33,7 @@ WITH contrib AS (
   JOIN items i ON i.id = s.item_id
   JOIN item_categories ic ON ic.id = i.category_id
   WHERE sd.voided_at IS NULL AND ic.tracks_inventory
+    AND ic.pricing_mode <> 'weight_settlement'
     AND NOT EXISTS (SELECT 1 FROM sales_line_allocations x WHERE x.sales_line_id = sl.id)
   UNION ALL
   -- 紐づけのある販売明細は、紐づけた仕入の明細の規格×仕入先から引く
@@ -40,7 +45,7 @@ WITH contrib AS (
   JOIN specs s ON s.id = pl.spec_id
   JOIN items i ON i.id = s.item_id
   JOIN item_categories ic ON ic.id = i.category_id
-  WHERE sd.voided_at IS NULL AND ic.tracks_inventory
+  WHERE sd.voided_at IS NULL AND ic.tracks_inventory AND pl.fixed_at IS NULL
   UNION ALL
   SELECT ia.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN ia.partner_id END, ia.quantity_delta
   FROM inventory_adjustments ia
@@ -71,7 +76,7 @@ WITH contrib AS (
   JOIN specs s ON s.id = pl.spec_id
   JOIN items i ON i.id = s.item_id
   JOIN item_categories ic ON ic.id = i.category_id
-  WHERE pd.voided_at IS NULL AND ic.tracks_inventory AND a.quantity <> 0
+  WHERE pd.voided_at IS NULL AND ic.tracks_inventory AND a.quantity <> 0 AND pl.fixed_at IS NULL
   UNION ALL
   SELECT sl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN COALESCE(
       -- 紐づけのある明細は、sort_order が一番小さい紐づけの仕入の明細の仕入先
@@ -86,6 +91,11 @@ WITH contrib AS (
   JOIN items i ON i.id = s.item_id
   JOIN item_categories ic ON ic.id = i.category_id
   WHERE sd.voided_at IS NULL AND ic.tracks_inventory AND a.quantity <> 0
+    -- 最初の紐づけの明細が確定していないときだけ引く。紐づけが無ければ、重量清算の区分は引かない
+    AND COALESCE(
+      (SELECT pl2.fixed_at IS NULL FROM sales_line_allocations al JOIN purchase_lines pl2 ON pl2.id = al.purchase_line_id
+       WHERE al.sales_line_id = sl.id ORDER BY al.sort_order LIMIT 1),
+      ic.pricing_mode <> 'weight_settlement')
   UNION ALL
   SELECT ia.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN ia.partner_id END,
     a.auxiliary_quantity_type_id, a.name, a.unit_name, a.delta

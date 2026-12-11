@@ -38,11 +38,10 @@ type Split = (input: {
   version: number;
   lineId: string;
   grossQuantity: string;
-  inboundQuantity: string;
   quantity: string;
   unitPrice: string;
 }) => Promise<ActionResult<{ id: string; version: number }>>;
-type SplitValues = { grossQuantity: string; inboundQuantity: string; quantity: string; unitPrice: string };
+type SplitValues = { grossQuantity: string; quantity: string; unitPrice: string };
 type Editing = { lineId: string; mode: "settle" | "split" } | null;
 
 const num = "text-right tabular-nums";
@@ -133,7 +132,6 @@ function Purchases({
               <TableHead>仕入番号</TableHead>
               <TableHead>規格</TableHead>
               <TableHead className={num}>総重量</TableHead>
-              <TableHead className={num}>入庫重量</TableHead>
               <TableHead className={num}>清算重量</TableHead>
               <TableHead className={num}>単価</TableHead>
               <TableHead className={num}>金額</TableHead>
@@ -144,7 +142,7 @@ function Purchases({
           <TableBody>
             {flow.purchases.length === 0 && (
               <TableRow>
-                <TableCell colSpan={10} className="text-center text-muted-foreground">
+                <TableCell colSpan={9} className="text-center text-muted-foreground">
                   条件に合う仕入はありません
                 </TableCell>
               </TableRow>
@@ -292,7 +290,6 @@ function SplitRow({
 }) {
   const [v, setV] = useState<SplitValues>({
     grossQuantity: "",
-    inboundQuantity: "",
     quantity: "",
     unitPrice: row.unitPrice,
   });
@@ -308,17 +305,6 @@ function SplitRow({
         onChange={set("grossQuantity")}
         errors={errors.fields.grossQuantity}
       />
-      {row.requiresStrictInboundQuantity ? (
-        <NumField
-          label="振り分ける入庫重量"
-          placeholder="総重量と同じ"
-          value={v.inboundQuantity}
-          onChange={set("inboundQuantity")}
-          errors={errors.fields.inboundQuantity}
-        />
-      ) : (
-        <TableCell />
-      )}
       <NumField
         label="振り分けの清算重量"
         value={v.quantity}
@@ -365,7 +351,6 @@ function RowHead({ row: r, categoryId }: { row: FlowPurchaseRow; categoryId: str
       </TableCell>
       <TableCell className="min-w-24 whitespace-normal">{r.specLabel}</TableCell>
       <TableCell className={num}>{r.grossQuantity ?? ""}</TableCell>
-      <TableCell className={num}>{r.inboundQuantity}</TableCell>
     </>
   );
 }

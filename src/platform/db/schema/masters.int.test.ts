@@ -139,18 +139,6 @@ test("item_categories: 調整項目で在庫管理や規格の印字が ON は�
   });
 });
 
-test("item_categories: 入庫厳密は在庫管理 ON かつ重量清算でなければ拒む", async () => {
-  await withRollback(async (db) => {
-    await db.execute(sql`insert into tax_categories (id, name) values (${TAX}, 't')`);
-    const r = await violated(db, (tx) =>
-      tx.execute(
-        sql`insert into item_categories (name, default_tax_category_id, requires_strict_inbound_quantity, tracks_inventory) values ('t', ${TAX}, true, true)`,
-      ),
-    );
-    expect(r).toBe("item_categories_strict_inbound_check");
-  });
-});
-
 test("partners: 登録ありで番号が NULL は拒む", async () => {
   await withRollback(async (db) => {
     const r = await violated(db, (tx) =>

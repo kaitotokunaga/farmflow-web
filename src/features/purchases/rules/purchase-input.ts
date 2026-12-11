@@ -11,7 +11,6 @@ export const PURCHASE_DATE_REQUIRED = "仕入日は必須です。";
 export const PARTNER_REQUIRED = "仕入先は必須です。";
 export const LINES_REQUIRED = "明細に区分・品目を入力してください。";
 export const GROSS_QUANTITY_MESSAGE = "重量清算の明細には総重量（0以外）を入力してください。";
-export const INBOUND_QUANTITY_MESSAGE = "重量清算の明細には入庫重量（0以外）を入力してください。";
 export const QUANTITY_MESSAGE = "明細に数量（0以外）を入力してください。";
 /** 読むだけの仕入の文言（画面に出し、サーバーは保存・削除を拒む） */
 export const VOIDED_MESSAGE = "この仕入は削除されています。";
@@ -22,8 +21,8 @@ export const settledMessage = (unitNumber: string) =>
 export const allocatedLineMessage = (action: string, salesNumbers: readonly string[]) =>
   `販売 ${salesNumbers.join("、")} に紐づいているため、${action}。`;
 
-type Quantities = { quantity: Decimal | null; grossQuantity: Decimal | null; inboundQuantity: Decimal | null };
-export type QuantityField = "quantity" | "grossQuantity" | "inboundQuantity";
+type Quantities = { quantity: Decimal | null; grossQuantity: Decimal | null };
+export type QuantityField = "quantity" | "grossQuantity";
 
 const missing = (d: Decimal | null) => d === null || d.isZero();
 
@@ -35,8 +34,6 @@ export function lineQuantityIssue(
   if (category.pricingMode === "standard")
     return missing(q.quantity) ? { field: "quantity", message: QUANTITY_MESSAGE } : null;
   if (missing(q.grossQuantity)) return { field: "grossQuantity", message: GROSS_QUANTITY_MESSAGE };
-  if (category.requiresStrictInboundQuantity && missing(q.inboundQuantity))
-    return { field: "inboundQuantity", message: INBOUND_QUANTITY_MESSAGE };
   // 清算重量は空・0 が未確定で通る（WinUI は 0 を未確定とみなす）
   return null;
 }
@@ -49,10 +46,8 @@ const PurchaseLineInput = z
     id: Id.nullable(),
     specId: requiredId(LINES_REQUIRED), // 品目を選んでいない明細
     pricingMode: z.enum(["standard", "weight_settlement"]),
-    requiresStrictInboundQuantity: z.boolean(),
     quantity: DecimalText,
     grossQuantity: DecimalText,
-    inboundQuantity: DecimalText,
     unitPrice: DecimalText.refine((d) => d !== null, DECIMAL_MESSAGE),
     unitPriceTaxMode: z.enum(["exclusive", "inclusive"]),
     taxCategoryId: Id,

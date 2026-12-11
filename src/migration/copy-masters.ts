@@ -22,11 +22,11 @@ export async function copyMasters(tx: Db): Promise<void> {
      FROM legacy.rounding_rules`,
     // 調整項目の区分は規格の印字を OFF にする（WinUI が保存時に OFF にする。新の CHECK もそれを求める）
     `INSERT INTO item_categories (id, name, sort_order, default_tax_category_id, pricing_mode, tracks_inventory,
-       split_inventory_by_supplier, requires_strict_inbound_quantity, allows_surcharge, allows_auxiliary_quantity,
+       split_inventory_by_supplier, allows_surcharge, allows_auxiliary_quantity,
        allows_own_harvest, allows_settlement_adjustment, uses_specs, print_spec_on_documents, is_suspended)
      SELECT id, name, sort_order, default_tax_category_id,
        ${enumCase("purchase_pricing_mode", E.pricingMode, "pricing_mode", "item_categories.purchase_pricing_mode")},
-       tracks_inventory, split_inventory_by_supplier, requires_strict_inbound_quantity, allows_surcharge,
+       tracks_inventory, split_inventory_by_supplier, allows_surcharge,
        allows_auxiliary_quantity, allows_own_harvest, allows_settlement_adjustment, uses_specs,
        print_spec_on_documents AND NOT allows_settlement_adjustment, is_suspended
      FROM legacy.item_categories`,

@@ -30,10 +30,10 @@
 ## Review Focus
 
 1. 清算重量が入っているが確定していない重量清算の明細 — 在庫に総重量で残り、候補にも出る（清算重量の有無で判定しない）→ Task 1・3 のテスト
-2. 確定を取り消した明細 — 在庫と候補に戻り、紐づいた販売の kg も在庫から引かれ直す → Task 2 のテスト
+2. 確定を取り消した明細 — 在庫と候補に戻り、紐づいた販売の kg も在庫から引かれ直す → Task 1・3 のテスト
 3. 確定した明細に紐づいた販売を開いて、紐づけと関係ない単価だけ直して保存 — 保存できる（紐づけは同じ kg のまま）→ Task 3 のテスト
 4. 紐づけないで保存した重量清算の販売 — 在庫を減らさず、在庫見込みのバッジも出ない。標準の区分の紐づけない販売は今のまま引く → Task 1・3 のテスト
-5. 収穫（清算重量＝総重量で保存）— 保存しただけでは在庫から消えず、収穫の詳細で［確定］すると消える → Task 1・2 のテスト
+5. 収穫（清算重量＝総重量で保存）— 保存しただけでは在庫から消えず、収穫の詳細で［確定］すると消える → Task 1・3 のテスト
 
 ---
 
@@ -85,7 +85,7 @@
 - Create: `src/features/purchases/server/fix-purchase-line.ts`（＋ `.int.test.ts`）— `fixPurchaseLine(userId, input)`・`unfixPurchaseLine(userId, input)`。明細を `for update` でロック → 判定 → `fixed_at` を入れる／空にする → `appendVersion(tx, "purchase", …, "updated", snapshot)`。仕入・収穫のどちらの伝票でも使える
 - Modify: `src/features/purchases/server/{save-purchase.ts,save-harvest.ts,settle-purchase-line.ts,split-purchase-line.ts,delete-purchase.ts,line-allocations.ts}` — 確定した明細の総重量・清算重量・規格・仕入先の変更、明細の削除、伝票の取消、振り分けを `fixedLineMessage` で拒む（単価・メモは通す）。取消・削除・確定は仕入の明細を ID 昇順で `for update` してから紐づけを読む（F-038）。FK で落ちた削除は `allocatedLineMessage` で返す
 - Modify: `src/features/purchases/rules/version-snapshot.ts`（明細に `fixedAt` を入れる）
-- Modify: `src/features/sales/server/{allocation-candidates.ts,save-sales.ts,delete-sales.ts}` と `src/features/sales/rules/{allocation.ts,stock-forecast.ts}` — 候補は `fixed_at is null`。保存は販売の伝票のロックのあと、新旧の紐づけ先の仕入の明細を ID 昇順で `for share` し、新しく選んだ明細が確定済みなら `ALLOCATION_FIXED_MESSAGE`、確定済みの明細への既存の紐づけの kg が変わる・外れるなら `fixedAllocationMessage(仕入番号)`。取消も確定済みへの紐づけがあれば `fixedAllocationMessage`。紐づけない重量清算の明細は在庫見込みと不足の確認から外す
+- Modify: `src/features/sales/server/{allocation-candidates.ts,save-sales.ts,delete-sales.ts,sales-forms.ts}` と `src/features/sales/rules/{allocation.ts,stock-forecast.ts}` — 候補は `fixed_at is null`。保存は販売の伝票のロックのあと、新旧の紐づけ先の仕入の明細を ID 昇順で `for share` し、新しく選んだ明細が確定済みなら `ALLOCATION_FIXED_MESSAGE`、確定済みの明細への既存の紐づけの kg が変わる・外れるなら `fixedAllocationMessage(仕入番号)`。取消も確定済みへの紐づけがあれば `fixedAllocationMessage`。紐づけない重量清算の明細は在庫見込みと不足の確認から外す
 - Modify: `src/features/purchases/index.ts`・`src/features/sales/index.ts`（export）
 
 **Interfaces:**

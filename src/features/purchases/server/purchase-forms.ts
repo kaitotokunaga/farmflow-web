@@ -33,7 +33,7 @@ import { visibleSpec } from "./visible-spec";
 type CategoryRow = typeof itemCategories.$inferSelect;
 export type PurchaseFormCategory = Pick<
   CategoryRow,
-  "id" | "name" | "pricingMode" | "requiresStrictInboundQuantity" | "allowsAuxiliaryQuantity" | "defaultTaxCategoryId"
+  "id" | "name" | "pricingMode" | "allowsAuxiliaryQuantity" | "defaultTaxCategoryId"
 >;
 type LineRow = typeof purchaseLines.$inferSelect;
 export type PurchaseFormLine = Pick<
@@ -43,7 +43,6 @@ export type PurchaseFormLine = Pick<
   categoryId: string;
   /** 十進数の文字列（末尾の 0 は落とす） */
   grossQuantity: string | null;
-  inboundQuantity: string;
   quantity: string | null;
   unitPrice: string;
   auxiliaries: { typeId: string; name: string; unitName: string; quantity: string }[];
@@ -153,7 +152,6 @@ export async function readDocument(
       categoryId,
       specId: l.specId,
       grossQuantity: keyOrNull(l.grossQuantity),
-      inboundQuantity: dec(l.inboundQuantity),
       quantity: keyOrNull(l.quantity),
       unitPrice: dec(l.unitPrice),
       unitPriceTaxMode: l.unitPriceTaxMode,
@@ -191,7 +189,6 @@ export async function getPurchaseForm(
       id: itemCategories.id,
       name: itemCategories.name,
       pricingMode: itemCategories.pricingMode,
-      requiresStrictInboundQuantity: itemCategories.requiresStrictInboundQuantity,
       allowsAuxiliaryQuantity: itemCategories.allowsAuxiliaryQuantity,
       defaultTaxCategoryId: itemCategories.defaultTaxCategoryId,
     })

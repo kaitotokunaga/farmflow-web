@@ -187,14 +187,7 @@ export function ItemCategoryDetail({
         {flags.usesSpecs && flag("printSpecOnDocuments", "帳票印刷時に規格を印字する")}
         {flag("tracksInventory", "在庫管理を利用する")}
         {flags.tracksInventory && (
-          <div className="flex flex-col gap-2 pl-6">
-            {flag("splitInventoryBySupplier", "在庫を仕入先で分ける")}
-            {flag(
-              "requiresStrictInboundQuantity",
-              "入庫重量を厳密に管理する",
-              flags.pricingMode !== "weight_settlement",
-            )}
-          </div>
+          <div className="flex flex-col gap-2 pl-6">{flag("splitInventoryBySupplier", "在庫を仕入先で分ける")}</div>
         )}
         {flag("allowsSurcharge", "加算を利用する")}
         {flags.allowsSurcharge && (

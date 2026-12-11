@@ -66,7 +66,6 @@ export const purchaseLines = pgTable(
     specId: uuid("spec_id").notNull(),
     partnerId: uuid("partner_id").notNull(),
     grossQuantity: qty("gross_quantity"),
-    inboundQuantity: qty("inbound_quantity").notNull(),
     quantity: qty("quantity"),
     unitPrice: qty("unit_price").notNull(),
     unitPriceTaxMode: unitPriceTaxMode("unit_price_tax_mode").notNull(),
@@ -74,6 +73,8 @@ export const purchaseLines = pgTable(
     lineAmount: integer("line_amount"),
     memo: text("memo"),
     internalMemo: text("internal_memo"),
+    /** 確定（清算重量を締めた）時刻。確定した明細は在庫と紐づけの候補から外れる */
+    fixedAt: timestamp("fixed_at", { withTimezone: true }),
   },
   (t) => [
     fk("purchase_lines", t.documentId, purchaseDocuments.id, "cascade"),
@@ -85,7 +86,6 @@ export const purchaseLines = pgTable(
     index("purchase_lines_partner_id_idx").on(t.partnerId),
     index("purchase_lines_tax_category_id_idx").on(t.taxCategoryId),
     check("purchase_lines_gross_quantity_check", sql`${t.grossQuantity} <> 0`),
-    check("purchase_lines_inbound_quantity_check", sql`${t.inboundQuantity} <> 0`),
     check("purchase_lines_quantity_check", sql`${t.quantity} <> 0`),
     // 清算数量が NULL（重量が未確定）の行は金額も NULL
     check("purchase_lines_line_amount_check", sql`(${t.quantity} IS NULL) = (${t.lineAmount} IS NULL)`),

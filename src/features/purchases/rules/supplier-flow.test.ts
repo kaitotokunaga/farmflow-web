@@ -56,9 +56,9 @@ describe("表示の整形", () => {
   });
 
   it("合計は外税・内税を分け、0 の区分は出さず、両方 0 なら外税 0 円", () => {
-    const t = { gross: "10", inbound: "9", settled: "8", unsettledCount: 1 };
+    const t = { gross: "10", settled: "8", unsettledCount: 1 };
     expect(flowPurchaseTotalText({ ...t, taxExcluded: 1000, taxIncluded: 2000 })).toBe(
-      "総重量 10・入庫重量 9・清算重量 8・金額 外税 1,000 円／内税 2,000 円・未確定 1 件",
+      "総重量 10・清算重量 8・金額 外税 1,000 円／内税 2,000 円・未確定 1 件",
     );
     expect(flowPurchaseTotalText({ ...t, taxExcluded: 0, taxIncluded: 2000 })).toContain("金額 内税 2,000 円・");
     expect(flowPurchaseTotalText({ ...t, taxExcluded: 0, taxIncluded: 0 })).toContain("金額 外税 0 円・");

@@ -45,7 +45,7 @@ const companyId = async (db: Db) =>
   (await db.select({ id: partners.id }).from(partners).where(eq(partners.isSystemCompany, true)))[0].id;
 
 describe("saveHarvest", () => {
-  it("保存すると H- の番号・自社の仕入先・非課税・切り捨ての原価金額・入庫数量 = 数量・版 1 が入り、在庫が増える", () =>
+  it("保存すると H- の番号・自社の仕入先・非課税・切り捨ての原価金額・版 1 が入り、在庫が増える", () =>
     withRollback(async (db) => {
       const c = await seedHarvestCategory(db);
       const r = await saveHarvest(
@@ -75,7 +75,6 @@ describe("saveHarvest", () => {
       });
       expect(Number(l.quantity)).toBe(3);
       expect(Number(l.grossQuantity)).toBe(3);
-      expect(Number(l.inboundQuantity)).toBe(3);
       expect(Number(l.unitPrice)).toBe(33.5);
       expect(Number(await stock(db, c.specId))).toBe(3);
       const vs = await db.select().from(purchaseDocumentVersions).where(eq(purchaseDocumentVersions.documentId, r.id));

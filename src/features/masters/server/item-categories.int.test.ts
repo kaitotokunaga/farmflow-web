@@ -28,7 +28,6 @@ const flagsOff = {
   pricingMode: "standard",
   tracksInventory: false,
   splitInventoryBySupplier: false,
-  requiresStrictInboundQuantity: false,
   allowsSurcharge: false,
   allowsAuxiliaryQuantity: false,
   allowsOwnHarvest: false,
@@ -203,7 +202,7 @@ test("付帯の名前と単位を変えて true: 仕入・販売・在庫調整�
     );
     await run(
       db,
-      `insert into purchase_lines (id, document_id, line_no, spec_id, partner_id, inbound_quantity, quantity, unit_price, unit_price_tax_mode, tax_category_id, line_amount) values ('${P}', '${P}', 1, '${SPEC}', '${P}', 1, 1, 100, 'exclusive', '${TAX}', 100)`,
+      `insert into purchase_lines (id, document_id, line_no, spec_id, partner_id, quantity, unit_price, unit_price_tax_mode, tax_category_id, line_amount) values ('${P}', '${P}', 1, '${SPEC}', '${P}', 1, 100, 'exclusive', '${TAX}', 100)`,
     );
     await run(
       db,

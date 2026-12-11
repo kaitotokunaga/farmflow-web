@@ -14,7 +14,7 @@ import { precheck, type PrecheckItem } from "./precheck";
 import { buildSettlementVersions } from "./snapshots/build-settlement-versions";
 import { loadLegacyStore } from "./snapshots/load-legacy-store";
 
-export type CutoverReport = { info: PrecheckItem[]; counts: RowCount[] };
+export type CutoverReport = { info: PrecheckItem[]; counts: RowCount[]; inventoryDiffs: Record<string, unknown>[] };
 
 /** public の表で 1 行でもあるものの名前 */
 async function nonEmptyPublicTables(tx: Db): Promise<string[]> {
@@ -51,7 +51,7 @@ export async function runCutover(tx: Db, today: DateOnly): Promise<CutoverReport
   await buildSettlementVersions(tx, store);
   await seed(tx);
   await copyNumbering(tx);
-  await postcheck(tx, store);
+  const inventoryDiffs = await postcheck(tx, store);
 
-  return { info: pre.info, counts: await rowCounts(tx) };
+  return { info: pre.info, counts: await rowCounts(tx), inventoryDiffs };
 }

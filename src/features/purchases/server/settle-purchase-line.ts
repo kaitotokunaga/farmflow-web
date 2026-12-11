@@ -34,7 +34,6 @@ export async function readLineEditInput(
     .select({
       id: itemCategories.id,
       pricingMode: itemCategories.pricingMode,
-      requiresStrictInboundQuantity: itemCategories.requiresStrictInboundQuantity,
     })
     .from(itemCategories)
     .where(inArray(itemCategories.id, [...new Set(doc.lines.map((l) => l.categoryId))]));
@@ -56,10 +55,8 @@ export async function readLineEditInput(
         id: l.id,
         specId: l.specId,
         pricingMode: c.pricingMode,
-        requiresStrictInboundQuantity: c.requiresStrictInboundQuantity,
         quantity: decOrNull(l.quantity),
         grossQuantity: decOrNull(l.grossQuantity),
-        inboundQuantity: Decimal.parse(l.inboundQuantity),
         unitPrice: Decimal.parse(l.unitPrice),
         unitPriceTaxMode: l.unitPriceTaxMode,
         taxCategoryId: l.taxCategoryId,

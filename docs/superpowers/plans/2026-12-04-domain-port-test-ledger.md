@@ -26,8 +26,8 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | DocumentNumbering | 19 | 19 | 0 | 9 | `NeedsRenumber_*` の 5 行は `document-number-rules.test.ts`（関数）と `store/document-numbering.test.ts`（store 経由）の 2 か所にある。移植済みには 1 回だけ数え、store 側の 5 を Web 版のみに入れた。ほかの Web 版のみ 4 は `allocateSequence` 2・リビジョンと作成日時・範囲外の削除 2026-12-06 `NeedsRenumber_*` の 5 行は `src/features/purchases/rules/purchase-number.test.ts` へ移した（採番の store 側は残す） |
 | DocumentQuery | 3 | 3 | 0 | 1 | Web 版のみ 1 は取引先の絞り込み |
 | DocumentTotalsDisplay | 10 | 10 | 0 | 1 | 2026-12-06 `purchase-amounts.test.ts` の `totalLines`・`formatLineAmount` へ移した（`format`・`isMixed` などは使わないので移さない。未確定の表示を足した）。legacy は残す。2026-12-07 `Format_*` 4 つ（`／` でつなぐ形）の期待値を `purchase-list.test.ts` の `summaryText` へ移した |
-| HarvestDocumentUseCase | 3 | 0 | 3 | 0 | 2026-12-07 server 段階で `save-harvest.int.test.ts` へ 3 つとも移した: `Save_harvest_keeps_cost_unit_price_and_separate_number`（5×100=500 の原価金額と、H- と P- の連番が別 → 「保存すると H- の番号…」「編集で収穫日の月を変えると…P- の連番は進まない」）、`Harvest_increases_inventory_by_inbound`（入庫数量だけ在庫が増える → 「保存すると…在庫が増える」）、`Save_harvest_keeps_optional_delivery_date`（納品日 → 「納品日は任意で…」。年はテストの範囲の 2092 に読み替え） |
-| InventoryBalance | 6 | 0 | 6 | 0 | server の結合テスト・MATVIEW（`aggregates.inventoryBalances` で受ける。ADR 003） |
+| HarvestDocumentUseCase | 3 | 0 | 3 | 0 | 2026-12-07 server 段階で `save-harvest.int.test.ts` へ 3 つとも移した: `Save_harvest_keeps_cost_unit_price_and_separate_number`（5×100=500 の原価金額と、H- と P- の連番が別 → 「保存すると H- の番号…」「編集で収穫日の月を変えると…P- の連番は進まない」）、`Harvest_increases_inventory_by_inbound`（入庫数量だけ在庫が増える → 「保存すると…在庫が増える」）、`Save_harvest_keeps_optional_delivery_date`（納品日 → 「納品日は任意で…」。年はテストの範囲の 2092 に読み替え） 。`Harvest_increases_inventory_by_inbound` の入庫数量の期待値は廃止（F-035・販売 3）。収穫は総重量で在庫に入る |
+| InventoryBalance | 6 | 0 | 6 | 0 | server の結合テスト・MATVIEW（`aggregates.inventoryBalances` で受ける。ADR 003） 。在庫の数え方は設計 販売 3 §4.2 に変わった（入庫重量の期待値は廃止（F-035・販売 3）。`src/platform/db/schema/views.int.test.ts`） |
 | InventoryChangeLog | 2 | 2 | 0 | 2 | Web 版のみ 2 は棚卸ログの要約と、集計なしの在庫カード |
 | ItemCategoryRules | 2 | 2 | 0 | 0 | 2026-12-05 `src/features/masters/rules/item-category-rules.test.ts` へ移した（旗の依存の正規化。入力は依存を満たす形）。legacy は削除 |
 | MasterCatalogUseCase | 2 | 0 | 2 | 0 |  |
@@ -37,7 +37,7 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | PartnerActivityService | 12 | 12 | 0 | 3 |  |
 | PresenceService | 2 | 0 | 2 | 0 | server（Presence は domain に移さない。ADR 003） |
 | PurchaseDocumentUseCase | 2 | 0 | 2 | 0 |  |
-| PurchaseWeightService | 10 | 10 | 0 | 1 | Web 版のみ 1 は `queryWeightUnconfirmedPurchaseIds` 2026-12-06 `purchase-amounts.test.ts` の `normalizeQuantities`・`weightStatus` へ移した（0 = 未確定は null = 未確定。在庫寄与・`showsGrossAndSettlementInDetail` は仕入の server・画面で扱う）。legacy は残す |
+| PurchaseWeightService | 10 | 10 | 0 | 1 | Web 版のみ 1 は `queryWeightUnconfirmedPurchaseIds` 2026-12-06 `purchase-amounts.test.ts` の `normalizeQuantities`・`weightStatus` へ移した（0 = 未確定は null = 未確定。在庫寄与・`showsGrossAndSettlementInDetail` は仕入の server・画面で扱う）。legacy は残す 。入庫重量の期待値（`Standard_pricing_syncs_gross_and_inbound_to_quantity` の入庫の部分・`Weight_settlement_inventory_contribution_is_inbound_not_settled_quantity`・`Weight_settlement_without_strict_inbound_copies_gross_to_inbound`・厳密な区分の入庫重量）は廃止（F-035・販売 3）。入庫重量の列と「厳密」の旗をなくし、在庫は総重量（確定したら 0）で数える（`views.int.test.ts`） |
 | SalesDocumentUseCase | 4 | 0 | 4 | 0 |  |
 | SettlementAutoCreate | 11 | 11 | 0 | 0 |  |
 | SettlementBalance | 54 | 54 | 0 | 5 | store 48 件＋DeriveCashProgress の 6 行。Web 版のみ 5 は内訳の整形・連鎖で触れた清算単位の記録・FK の伝票の規則（F-015）・同じ操作で外した伝票を FK で足し戻さない・範囲を絞った表で消した伝票が再計算を壊さない |

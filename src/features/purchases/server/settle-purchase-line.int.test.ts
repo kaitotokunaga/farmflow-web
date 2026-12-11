@@ -31,24 +31,21 @@ const versionCount = async (db: Db, id: string) =>
 const linesOf = (db: Db, id: string) =>
   db.select().from(purchaseLines).where(eq(purchaseLines.documentId, id)).orderBy(asc(purchaseLines.lineNo));
 
-/** 入庫重量が必須・付帯 ON の重量清算の区分に、2 明細（どちらも未確定）の仕入 */
+/** 付帯 ON の重量清算の区分に、2 明細（どちらも未確定）の仕入 */
 async function setup(db: Db) {
   const c = await seedCategory(db, {
     pricingMode: "weight_settlement",
     splitInventoryBySupplier: true,
-    requiresStrictInboundQuantity: true,
     allowsAuxiliaryQuantity: true,
   });
   const m = await seedSpec(db, c.categoryId, c.unitId);
   const aux = await seedAuxiliaryType(db, c.categoryId, "コンテナ", "個");
   const partnerId = await seedPartner(db);
-  const line = (specId: string, gross: string, inbound: string, memo: string, quantity = "", unitPrice = "0") => ({
+  const line = (specId: string, gross: string, memo: string, quantity = "", unitPrice = "0") => ({
     ...lineForm({
       specId,
       pricingMode: "weight_settlement",
-      requiresStrictInboundQuantity: true,
       grossQuantity: gross,
-      inboundQuantity: inbound,
       quantity,
       unitPrice,
       unitPriceTaxMode: "inclusive",
@@ -59,7 +56,7 @@ async function setup(db: Db) {
   });
   const form = (lines: ReturnType<typeof line>[]) =>
     purchaseForm({ categoryId: c.categoryId, partnerId, memo: "見出しメモ", lines });
-  const { id } = await savePurchase(USER, form([line(c.specId, "100", "95", "一"), line(m, "50", "48", "二")]), db);
+  const { id } = await savePurchase(USER, form([line(c.specId, "100", "一"), line(m, "50", "二")]), db);
   const [l1, l2] = await linesOf(db, id);
   return { ...c, id, l1, l2, line, form, partnerId };
 }
@@ -80,7 +77,7 @@ describe("settlePurchaseLine", () => {
       expect(r).toEqual({ id: s.id, version: 2 });
 
       // 伝票 1 の詳細で同じ値を保存したときの金額
-      const twin = await savePurchase(USER, s.form([s.line(s.specId, "100", "95", "一", "98.5", "200.3")]), db);
+      const twin = await savePurchase(USER, s.form([s.line(s.specId, "100", "一", "98.5", "200.3")]), db);
       const [twinLine] = await linesOf(db, twin.id);
 
       const after = await readPurchaseSnapshot(db, s.id);

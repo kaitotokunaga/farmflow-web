@@ -40,11 +40,9 @@ test("作る → 既定 → 調整項目 → 加算・付帯 → 過去の名前
     "在庫 / 規格 / 標準",
   );
 
-  // 在庫 OFF → 仕入先・入庫厳密が消える。標準では入庫厳密は押せない
-  await expect(page.getByRole("checkbox", { name: "入庫重量を厳密に管理する" })).toBeDisabled();
+  // 在庫 OFF → 仕入先が消える
   await page.getByRole("checkbox", { name: "在庫管理を利用する" }).click();
   await expect(page.getByRole("checkbox", { name: "在庫を仕入先で分ける" })).toHaveCount(0);
-  await expect(page.getByRole("checkbox", { name: "入庫重量を厳密に管理する" })).toHaveCount(0);
   await page.getByRole("checkbox", { name: "在庫管理を利用する" }).click();
 
   // 調整項目 ON（確認 → オンにする）
@@ -108,14 +106,6 @@ test("作る → 既定 → 調整項目 → 加算・付帯 → 過去の名前
   await expect(page.getByText("利用停止中")).toBeVisible();
   await page.getByRole("button", { name: "利用を再開する" }).click();
   await expect(page.getByRole("button", { name: "利用を停止する" })).toBeVisible();
-});
-
-test("重量清算のときだけ入庫重量の厳密を押せる", async ({ page }) => {
-  await openCategories(page);
-  await createCategory(page, uniqueName());
-  await expect(page.getByRole("checkbox", { name: "入庫重量を厳密に管理する" })).toBeDisabled();
-  await page.getByLabel("金額計算方式").selectOption({ label: "重量清算" });
-  await expect(page.getByRole("checkbox", { name: "入庫重量を厳密に管理する" })).toBeEnabled();
 });
 
 test("種まきの区分（諸経費）も開ける", async ({ page }) => {

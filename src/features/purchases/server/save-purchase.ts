@@ -290,7 +290,6 @@ export async function savePurchase(
         id: specs.id,
         categoryId: itemCategories.id,
         pricingMode: itemCategories.pricingMode,
-        requiresStrictInboundQuantity: itemCategories.requiresStrictInboundQuantity,
         defaultTaxCategoryId: itemCategories.defaultTaxCategoryId,
         allowsAuxiliaryQuantity: itemCategories.allowsAuxiliaryQuantity,
         // 画面が出さない規格（停止中、規格を使う区分の裏の規格、使わない区分の表の規格）。getPurchaseForm と同じ
@@ -382,7 +381,6 @@ export async function savePurchase(
           specId: line.specId,
           partnerId: input.partnerId,
           grossQuantity: q.grossQuantity?.toString() ?? null,
-          inboundQuantity: q.inboundQuantity.toString(),
           quantity: q.quantity?.toString() ?? null,
           unitPrice: unitPrice.toString(),
           unitPriceTaxMode: line.unitPriceTaxMode,

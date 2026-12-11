@@ -25,7 +25,7 @@ async function base(db: Db) {
 const purchase = (id: string, kind = "purchase", extra = "") =>
   `insert into purchase_documents (id, kind, document_number, purchase_date, rounding_method ${extra ? ", settlement_unit_id" : ""}) values ('${id}', '${kind}', 'P-${id}', '2026-12-01', 'floor' ${extra ? `, '${extra}'` : ""})`;
 const line = (docId: string, qty: string, amount: string) =>
-  `insert into purchase_lines (document_id, line_no, spec_id, partner_id, inbound_quantity, quantity, unit_price, unit_price_tax_mode, tax_category_id, line_amount) values ('${docId}', 1, '${SPEC}', '${P1}', 1, ${qty}, 100, 'exclusive', '${TAX}', ${amount})`;
+  `insert into purchase_lines (document_id, line_no, spec_id, partner_id, quantity, unit_price, unit_price_tax_mode, tax_category_id, line_amount) values ('${docId}', 1, '${SPEC}', '${P1}', ${qty}, 100, 'exclusive', '${TAX}', ${amount})`;
 const unit = (id: string, side: string, partner: string, due: string, issue = "2026-12-01") =>
   `insert into settlement_units (id, side, unit_number, partner_id, name, issue_date, transfer_due_date) values ('${id}', '${side}', 'U-${id}', '${partner}', 'n', '${issue}', ${due})`;
 const U_R = "00000000-0000-0000-0000-0000000000e1";

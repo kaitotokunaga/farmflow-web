@@ -66,6 +66,10 @@ async function main(argv: string[]): Promise<void> {
       console.log("移行を COMMIT した");
       console.table(report.info);
       console.table(report.counts);
+      if (report.inventoryDiffs.length > 0) {
+        console.log("在庫の旧との差（数え方が変わるので報告だけ。先頭 20 件）");
+        console.table(report.inventoryDiffs);
+      }
     }
   } finally {
     await client.end();

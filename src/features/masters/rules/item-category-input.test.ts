@@ -12,7 +12,6 @@ const valid = {
   pricingMode: "standard",
   tracksInventory: true,
   splitInventoryBySupplier: false,
-  requiresStrictInboundQuantity: false,
   allowsSurcharge: true,
   allowsAuxiliaryQuantity: true,
   allowsOwnHarvest: false,

@@ -74,10 +74,8 @@ type LineForm = {
   id?: string | null;
   specId: string;
   pricingMode?: "standard" | "weight_settlement";
-  requiresStrictInboundQuantity?: boolean;
   quantity?: string;
   grossQuantity?: string;
-  inboundQuantity?: string;
   unitPrice?: string;
   unitPriceTaxMode?: "exclusive" | "inclusive";
   taxCategoryId?: string;
@@ -87,10 +85,8 @@ type LineForm = {
 export const lineForm = (o: LineForm) => ({
   id: null,
   pricingMode: "standard",
-  requiresStrictInboundQuantity: false,
   quantity: "10",
   grossQuantity: "",
-  inboundQuantity: "",
   unitPrice: "100",
   unitPriceTaxMode: "exclusive",
   taxCategoryId: REDUCED,

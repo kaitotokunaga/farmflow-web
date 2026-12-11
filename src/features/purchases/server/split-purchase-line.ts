@@ -26,23 +26,17 @@ export async function splitPurchaseLine(
   )
     throw new BusinessError("invalid_input", INVALID_INPUT_MESSAGE);
 
-  const r = splitLine(
-    {
-      grossQuantity: original.grossQuantity!, // isSplittable が null でないことを確かめた
-      inboundQuantity: original.inboundQuantity!,
-      strict: original.requiresStrictInboundQuantity,
-    },
-    { grossQuantity: input.grossQuantity!, inboundQuantity: input.inboundQuantity },
-  );
+  // isSplittable が総重量が null でないことを確かめた
+  const r = splitLine(original.grossQuantity!, input.grossQuantity!);
   if (!r.ok) throw new BusinessError("invalid_input", INVALID_INPUT_MESSAGE, r.fieldErrors);
 
   save.lines.splice(
     index,
     1,
-    { ...original, ...r.rest },
+    { ...original, grossQuantity: r.rest },
     {
       ...original,
-      ...r.part,
+      grossQuantity: r.part,
       id: null,
       quantity: input.quantity,
       unitPrice: input.unitPrice,

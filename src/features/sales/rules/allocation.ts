@@ -15,6 +15,6 @@ export function initialAllocationQuantity(
 export const allocationTotal = (allocs: readonly { quantity: Decimal }[]): Decimal =>
   allocs.reduce((sum, a) => sum.add(a.quantity), Decimal.ZERO);
 
-/** 仕入明細の残り。総重量が無ければ入庫重量で数え、ほかの販売への紐づけを引く */
-export const purchaseRemaining = (gross: Decimal | null, inbound: Decimal, allocatedElsewhere: Decimal): Decimal =>
-  (gross ?? inbound).sub(allocatedElsewhere);
+/** 仕入明細の残り（総重量から、ほかの販売への紐づけを引く）。総重量が無ければ 0 から数える */
+export const purchaseRemaining = (gross: Decimal | null, allocatedElsewhere: Decimal): Decimal =>
+  (gross ?? Decimal.ZERO).sub(allocatedElsewhere);

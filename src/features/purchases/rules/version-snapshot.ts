@@ -20,7 +20,6 @@ const line = z.object({
   specId: Id,
   partnerId: Id,
   grossQuantity: decimal.nullable(),
-  inboundQuantity: decimal,
   quantity: decimal.nullable(),
   unitPrice: decimal,
   unitPriceTaxMode: z.enum(["exclusive", "inclusive"]),

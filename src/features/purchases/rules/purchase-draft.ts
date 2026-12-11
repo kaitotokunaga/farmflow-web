@@ -56,18 +56,18 @@ export function canSaveAsPurchase(v: QuickValues, category: { pricingMode: Prici
   return category.pricingMode === "standard" ? nonZero(v.quantity) : nonZero(v.grossQuantity);
 }
 
-/** クイックの値を明細の数量に。標準は入庫 = 数量、重量清算は入庫重量 = 総重量で清算重量は未確定。単価の空は 0 */
+/** クイックの値を明細の数量に。重量清算は清算重量が未確定。単価の空は 0 */
 export function quickToPurchaseLine(
   v: QuickValues,
   category: { pricingMode: PricingMode },
-): { grossQuantity: string | null; inboundQuantity: string; quantity: string | null; unitPrice: string } {
+): { grossQuantity: string | null; quantity: string | null; unitPrice: string } {
   const unitPrice = v.unitPrice.trim() || "0";
   if (category.pricingMode === "standard") {
     const quantity = v.quantity.trim();
-    return { grossQuantity: null, inboundQuantity: quantity, quantity, unitPrice };
+    return { grossQuantity: null, quantity, unitPrice };
   }
   const gross = v.grossQuantity.trim();
-  return { grossQuantity: gross, inboundQuantity: gross, quantity: null, unitPrice };
+  return { grossQuantity: gross, quantity: null, unitPrice };
 }
 
 /** recentIds の順に並ぶものを先に、残りは元の順 */

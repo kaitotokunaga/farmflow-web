@@ -32,12 +32,11 @@ const versionCount = async (db: Db, id: string) =>
 const linesOf = (db: Db, id: string) =>
   db.select().from(purchaseLines).where(eq(purchaseLines.documentId, id)).orderBy(asc(purchaseLines.lineNo));
 
-/** 厳密でない・付帯 ON の重量清算の区分に、総重量 1000 の未確定の明細 1 つ */
+/** 付帯 ON の重量清算の区分に、総重量 1000 の未確定の明細 1 つ */
 async function setup(db: Db) {
   const c = await seedCategory(db, {
     pricingMode: "weight_settlement",
     splitInventoryBySupplier: true,
-    requiresStrictInboundQuantity: false,
     allowsAuxiliaryQuantity: true,
   });
   const aux = await seedAuxiliaryType(db, c.categoryId, "コンテナ", "個");
@@ -45,9 +44,7 @@ async function setup(db: Db) {
   const line = lineForm({
     specId: c.specId,
     pricingMode: "weight_settlement",
-    requiresStrictInboundQuantity: false,
     grossQuantity: "1000",
-    inboundQuantity: "1000",
     quantity: "",
     unitPrice: "100",
     auxiliaries: [{ typeId: aux.id, quantity: "3" }],
@@ -57,37 +54,27 @@ async function setup(db: Db) {
   return { id, l1, partnerId };
 }
 
-const input = (o: {
-  documentId: string;
-  lineId: string;
-  version?: number;
-  grossQuantity?: string;
-  inboundQuantity?: string;
-}) =>
+const input = (o: { documentId: string; lineId: string; version?: number; grossQuantity?: string }) =>
   SplitLineInput.parse({
     version: 1,
     grossQuantity: "400",
-    inboundQuantity: "",
     quantity: "390",
     unitPrice: "120",
     ...o,
   });
 
-/** 厳密な区分に 3 明細（真ん中を振り分ける。最後は総重量が負） */
-async function setupStrict(db: Db) {
+/** 3 明細（真ん中を振り分ける。最後は総重量が負） */
+async function setupThree(db: Db) {
   const c = await seedCategory(db, {
     pricingMode: "weight_settlement",
     splitInventoryBySupplier: true,
-    requiresStrictInboundQuantity: true,
   });
   const partnerId = await seedPartner(db);
-  const line = (gross: string, inbound: string) =>
+  const line = (gross: string) =>
     lineForm({
       specId: c.specId,
       pricingMode: "weight_settlement",
-      requiresStrictInboundQuantity: true,
       grossQuantity: gross,
-      inboundQuantity: inbound,
       quantity: "",
       unitPrice: "100",
     });
@@ -96,7 +83,7 @@ async function setupStrict(db: Db) {
     purchaseForm({
       categoryId: c.categoryId,
       partnerId,
-      lines: [line("10", "9"), line("1000", "950"), line("-5", "-5")],
+      lines: [line("10"), line("1000"), line("-5")],
     }),
     db,
   );
@@ -104,29 +91,25 @@ async function setupStrict(db: Db) {
 }
 
 describe("splitPurchaseLine", () => {
-  it("厳密な区分: 入庫重量を入力から引き、新しい明細は元のすぐ後ろ（最後ではない）。入庫重量の合計は同じ", () =>
+  it("新しい明細は元のすぐ後ろ（最後ではない）。総重量の合計は同じ", () =>
     withRollback(async (db) => {
-      const s = await setupStrict(db);
-      await splitPurchaseLine(
-        USER,
-        input({ documentId: s.id, lineId: s.lines[1].id, grossQuantity: "400", inboundQuantity: "380" }),
-        db,
-      );
+      const s = await setupThree(db);
+      await splitPurchaseLine(USER, input({ documentId: s.id, lineId: s.lines[1].id, grossQuantity: "400" }), db);
       const after = await linesOf(db, s.id);
-      expect(after.map((l) => [l.grossQuantity, l.inboundQuantity, l.quantity])).toEqual([
-        ["10.0000", "9.0000", null],
-        ["600.0000", "570.0000", null],
-        ["400.0000", "380.0000", "390.0000"],
-        ["-5.0000", "-5.0000", null],
+      expect(after.map((l) => [l.grossQuantity, l.quantity])).toEqual([
+        ["10.0000", null],
+        ["600.0000", null],
+        ["400.0000", "390.0000"],
+        ["-5.0000", null],
       ]);
       expect(after[1].id).toBe(s.lines[1].id);
-      const sum = (ls: typeof after) => ls.reduce((a, l) => a + Number(l.inboundQuantity), 0);
+      const sum = (ls: typeof after) => ls.reduce((a, l) => a + Number(l.grossQuantity), 0);
       expect(sum(after)).toBe(sum(s.lines));
     }));
 
   it("総重量が負の明細は入力の誤りで、保存しない", () =>
     withRollback(async (db) => {
-      const s = await setupStrict(db);
+      const s = await setupThree(db);
       const e = await splitPurchaseLine(
         USER,
         input({ documentId: s.id, lineId: s.lines[2].id, grossQuantity: "1" }),
@@ -145,11 +128,10 @@ describe("splitPurchaseLine", () => {
         version: 2,
       });
       const [a, b] = await linesOf(db, s.id);
-      expect(a).toMatchObject({ id: s.l1.id, grossQuantity: "600.0000", inboundQuantity: "600.0000", quantity: null });
+      expect(a).toMatchObject({ id: s.l1.id, grossQuantity: "600.0000", quantity: null });
       expect(b).toMatchObject({
         specId: s.l1.specId,
         grossQuantity: "400.0000",
-        inboundQuantity: "400.0000",
         quantity: "390.0000",
         unitPrice: "120.0000",
         unitPriceTaxMode: s.l1.unitPriceTaxMode,

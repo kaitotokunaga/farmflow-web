@@ -15,14 +15,16 @@ const PURCHASE_HEADERS = `
     r.revision_number AS "version", r.id AS rev, r.is_latest AS latest, r.created_at AS "revAt", d.created_at AS "docAt"
   FROM legacy.purchase_documents d JOIN legacy.purchase_document_revisions r ON r.document_id = d.id`;
 
-// 旧の未確定（区分が重量清算かつ quantity = 0。仕入区分＝仕入のときだけ）は quantity と line_amount を NULL にする
+// 旧の未確定（区分が重量清算かつ quantity = 0。仕入区分＝仕入のときだけ）は quantity と line_amount を NULL にする。
+// 重量清算で清算重量が入っている明細（収穫を含む）は確定済みにして移す（fixed。版には載せない。設計 販売 3 §4.7）
 const PURCHASE_LINES = `
   SELECT l.id, r.document_id AS "documentId", l.sort_order + 1 AS "lineNo", l.spec_id AS "specId",
-    l.partner_id AS "partnerId", l.gross_quantity AS "grossQuantity", l.inbound_quantity AS "inboundQuantity",
+    l.partner_id AS "partnerId", l.gross_quantity AS "grossQuantity",
     CASE WHEN u.unconfirmed THEN NULL ELSE l.quantity END AS "quantity", l.unit_price::numeric(18,4) AS "unitPrice",
     ${enumCase("l.unit_price_tax_mode", E.unitPriceTaxMode, "unit_price_tax_mode", "purchase_lines.unit_price_tax_mode")} AS "unitPriceTaxMode",
     l.tax_category_id AS "taxCategoryId",
     CASE WHEN u.unconfirmed THEN NULL ELSE l.line_amount END AS "lineAmount", l.memo, l.internal_memo AS "internalMemo",
+    c.purchase_pricing_mode = 1 AND NOT u.unconfirmed AS "fixed",
     l.revision_id AS rev, r.is_latest AS latest
   FROM legacy.purchase_lines l
   JOIN legacy.purchase_document_revisions r ON r.id = l.revision_id
@@ -68,7 +70,7 @@ const decimals = (alias: string, cols: string[]) => cols.map((c) => `'${c}', ${a
 function versionsSql(table: string, headers: string, lines: string, aux: string, lineDecimals: string[]): string {
   const auxJson = `coalesce((SELECT jsonb_agg((to_jsonb(a) - 'quantity') || jsonb_build_object('quantity', a.quantity::text)
       ORDER BY a.id) FROM (${aux}) a WHERE a."lineId" = l.id), '[]'::jsonb)`;
-  const linesJson = `coalesce((SELECT jsonb_agg((to_jsonb(l) - 'rev' - 'latest')
+  const linesJson = `coalesce((SELECT jsonb_agg((to_jsonb(l) - 'rev' - 'latest' - 'fixed')
       || jsonb_build_object(${decimals("l", lineDecimals)}, 'auxiliaries', ${auxJson}) ORDER BY l."lineNo")
     FROM (${lines}) l WHERE l.rev = h.rev), '[]'::jsonb)`;
   return `INSERT INTO ${table} (id, document_id, version, change, snapshot, created_at)
@@ -90,10 +92,10 @@ export async function copyDocuments(tx: Db): Promise<void> {
      SELECT id, "kind", "documentNumber", "purchaseDate", "deliveryDate", "partnerId", "roundingMethod",
        "invoiceRegistrationConfirmed", memo, "internalMemo", "settlementUnitId", "voidedAt", "version", "docAt", "revAt"
      FROM (${PURCHASE_HEADERS}) h WHERE latest`,
-    `INSERT INTO purchase_lines (id, document_id, line_no, spec_id, partner_id, gross_quantity, inbound_quantity, quantity,
-       unit_price, unit_price_tax_mode, tax_category_id, line_amount, memo, internal_memo)
-     SELECT id, "documentId", "lineNo", "specId", "partnerId", "grossQuantity", "inboundQuantity", "quantity", "unitPrice",
-       "unitPriceTaxMode", "taxCategoryId", "lineAmount", memo, "internalMemo"
+    `INSERT INTO purchase_lines (id, document_id, line_no, spec_id, partner_id, gross_quantity, quantity,
+       unit_price, unit_price_tax_mode, tax_category_id, line_amount, memo, internal_memo, fixed_at)
+     SELECT id, "documentId", "lineNo", "specId", "partnerId", "grossQuantity", "quantity", "unitPrice",
+       "unitPriceTaxMode", "taxCategoryId", "lineAmount", memo, "internalMemo", CASE WHEN "fixed" THEN now() END
      FROM (${PURCHASE_LINES}) l WHERE latest`,
     `INSERT INTO purchase_line_auxiliaries (id, line_id, auxiliary_quantity_type_id, name, unit_name, quantity)
      SELECT a.id, a."lineId", a."auxiliaryQuantityTypeId", a.name, a."unitName", a.quantity
@@ -103,7 +105,7 @@ export async function copyDocuments(tx: Db): Promise<void> {
       PURCHASE_HEADERS,
       PURCHASE_LINES,
       auxiliaries("purchase_line_auxiliaries"),
-      ["grossQuantity", "inboundQuantity", "quantity", "unitPrice"],
+      ["grossQuantity", "quantity", "unitPrice"],
     ),
     `INSERT INTO sales_documents (id, document_number, sales_date, customer_id, rounding_method, shipping_status, memo,
        internal_memo, settlement_unit_id, voided_at, version, created_at, updated_at)

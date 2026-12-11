@@ -28,7 +28,7 @@ const dec = (s: string | null) => (s === null ? null : Decimal.parse(s));
 const qty = (s: string) => tryParseDecimalInput(s) ?? Decimal.ZERO;
 /** 仕入の明細の残り（ほかの販売の分を引いた値。この販売の分は呼び出し側が引く） */
 export const remainingOf = (c: AllocationCandidate) =>
-  purchaseRemaining(dec(c.grossQuantity), Decimal.parse(c.inboundQuantity), Decimal.parse(c.allocatedElsewhere));
+  purchaseRemaining(dec(c.grossQuantity), Decimal.parse(c.allocatedElsewhere));
 
 export function AllocationEditor({
   lineKey,
@@ -178,7 +178,7 @@ export function AllocationEditor({
                             {a.documentNumber}
                           </Link>
                         </td>
-                        <td className="py-1.5 pr-2 text-right tabular-nums">{a.grossQuantity ?? a.inboundQuantity}</td>
+                        <td className="py-1.5 pr-2 text-right tabular-nums">{a.grossQuantity ?? "-"}</td>
                         <td
                           className={cn(
                             "py-1.5 pr-2 text-right tabular-nums",

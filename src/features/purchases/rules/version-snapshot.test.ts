@@ -10,7 +10,6 @@ const line = (n: number, auxiliaries: unknown[] = []) => ({
   specId: ID,
   partnerId: ID,
   grossQuantity: "10.5",
-  inboundQuantity: "10.5",
   quantity: null,
   unitPrice: "100",
   unitPriceTaxMode: "exclusive",
@@ -46,7 +45,7 @@ describe("PurchaseSnapshot", () => {
   });
   it("数量が数値型だと拒む", () => {
     const s = snapshot();
-    (s.lines[1] as { inboundQuantity: unknown }).inboundQuantity = 10;
+    (s.lines[1] as { grossQuantity: unknown }).grossQuantity = 10;
     expect(PurchaseSnapshot.safeParse(s).success).toBe(false);
   });
 });

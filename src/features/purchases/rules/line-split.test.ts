@@ -1,58 +1,21 @@
-// 責務: 仕入明細の振り分け（総重量・入庫重量の割り算と入力）の単体テスト
+// 責務: 仕入明細の振り分け（総重量の割り算と入力）の単体テスト
 import { describe, expect, it } from "vitest";
 
 import { Decimal } from "@/core/decimal";
 
-import { isSplittable, SPLIT_GROSS_MESSAGE, SPLIT_INBOUND_MESSAGE, splitLine, SplitLineInput } from "./line-split";
+import { isSplittable, SPLIT_GROSS_MESSAGE, splitLine, SplitLineInput } from "./line-split";
 
 const d = Decimal.parse;
-const orig = (gross: string, inbound: string, strict: boolean) => ({
-  grossQuantity: d(gross),
-  inboundQuantity: d(inbound),
-  strict,
-});
 const text = (r: ReturnType<typeof splitLine>) =>
-  r.ok
-    ? {
-        rest: [r.rest.grossQuantity.toString(), r.rest.inboundQuantity.toString()],
-        part: [r.part.grossQuantity.toString(), r.part.inboundQuantity.toString()],
-      }
-    : r.fieldErrors;
+  r.ok ? { rest: r.rest.toString(), part: r.part.toString() } : r.fieldErrors;
 
 describe("splitLine", () => {
-  it("厳密でない区分は入庫重量が総重量の写しになる", () => {
-    expect(text(splitLine(orig("1000", "1000", false), { grossQuantity: d("400"), inboundQuantity: d("1") }))).toEqual({
-      rest: ["600", "600"],
-      part: ["400", "400"],
-    });
-  });
-
-  it("厳密な区分は入庫重量を入力から引く", () => {
-    expect(text(splitLine(orig("1000", "950", true), { grossQuantity: d("400"), inboundQuantity: d("380") }))).toEqual({
-      rest: ["600", "570"],
-      part: ["400", "380"],
-    });
-  });
-
-  it("厳密な区分で入庫重量が空なら振り分ける総重量を使う", () => {
-    expect(text(splitLine(orig("1000", "1000", true), { grossQuantity: d("400"), inboundQuantity: null }))).toEqual({
-      rest: ["600", "600"],
-      part: ["400", "400"],
-    });
+  it("元の総重量から振り分ける分を引く", () => {
+    expect(text(splitLine(d("1000"), d("400")))).toEqual({ rest: "600", part: "400" });
   });
 
   it.each(["1000", "1200", "0", "-1"])("振り分ける総重量が %s なら誤り", (g) => {
-    expect(splitLine(orig("1000", "1000", false), { grossQuantity: d(g), inboundQuantity: null })).toEqual({
-      ok: false,
-      fieldErrors: { grossQuantity: [SPLIT_GROSS_MESSAGE] },
-    });
-  });
-
-  it.each(["950", "0"])("厳密な区分で入庫重量が %s なら誤り", (i) => {
-    expect(splitLine(orig("1000", "950", true), { grossQuantity: d("400"), inboundQuantity: d(i) })).toEqual({
-      ok: false,
-      fieldErrors: { inboundQuantity: [SPLIT_INBOUND_MESSAGE] },
-    });
+    expect(splitLine(d("1000"), d(g))).toEqual({ ok: false, fieldErrors: { grossQuantity: [SPLIT_GROSS_MESSAGE] } });
   });
 });
 
@@ -73,14 +36,12 @@ describe("SplitLineInput", () => {
     version: 1,
     lineId: "22222222-2222-4222-8222-222222222222",
     grossQuantity: "400",
-    inboundQuantity: "",
     quantity: "390",
     unitPrice: "120",
   };
 
-  it("正しい入力は通る（入庫重量の空は null）", () => {
+  it("正しい入力は通る", () => {
     const r = SplitLineInput.parse(base);
-    expect(r.inboundQuantity).toBeNull();
     expect(r.quantity?.toString()).toBe("390");
   });
 

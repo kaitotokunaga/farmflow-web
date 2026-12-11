@@ -187,7 +187,6 @@ describe("getSalesForm", () => {
           partnerId: p.partnerId,
           partnerName: expect.any(String),
           grossQuantity: "1000",
-          inboundQuantity: "1000",
           allocatedElsewhere: "0",
         },
       ]);

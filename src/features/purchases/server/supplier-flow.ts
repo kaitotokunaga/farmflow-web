@@ -29,7 +29,6 @@ export type FlowPurchaseRow = {
   number: string;
   specLabel: string;
   grossQuantity: string | null;
-  inboundQuantity: string;
   /** null は清算重量が未確定 */
   quantity: string | null;
   unitPrice: string;
@@ -37,8 +36,6 @@ export type FlowPurchaseRow = {
   unitPriceTaxMode: "exclusive" | "inclusive";
   /** 支払に入っている（直せない） */
   paid: boolean;
-  /** 入庫重量を厳密に管理する区分（振り分けで入庫重量を入れる） */
-  requiresStrictInboundQuantity: boolean;
   /** 紐づいている販売（取り消していないもの）。件数と kg の合計は画面が出す */
   linkedSales: LinkedSale[];
 };
@@ -55,7 +52,6 @@ export type SupplierFlow = {
   purchases: FlowPurchaseRow[];
   purchaseTotals: {
     gross: string;
-    inbound: string;
     settled: string;
     taxExcluded: number;
     taxIncluded: number;
@@ -138,13 +134,11 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
         number: purchaseDocuments.documentNumber,
         ...specFields,
         grossQuantity: purchaseLines.grossQuantity,
-        inboundQuantity: purchaseLines.inboundQuantity,
         quantity: purchaseLines.quantity,
         unitPrice: purchaseLines.unitPrice,
         lineAmount: purchaseLines.lineAmount,
         unitPriceTaxMode: purchaseLines.unitPriceTaxMode,
         settlementUnitId: purchaseDocuments.settlementUnitId,
-        requiresStrictInboundQuantity: itemCategories.requiresStrictInboundQuantity,
       })
       .from(purchaseLines)
       .innerJoin(purchaseDocuments, eq(purchaseDocuments.id, purchaseLines.documentId))
@@ -158,7 +152,6 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
     db
       .select({
         gross: sql<string>`coalesce(sum(${purchaseLines.grossQuantity}), 0)`,
-        inbound: sql<string>`coalesce(sum(${purchaseLines.inboundQuantity}), 0)`,
         settled: sql<string>`coalesce(sum(${purchaseLines.quantity}), 0)`,
         ...amountSums,
         unsettledCount: sql<string>`count(*) filter (where ${purchaseLines.quantity} is null)`,
@@ -208,18 +201,15 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
       number: r.number,
       specLabel: specTitle(r),
       grossQuantity: keyOrNull(r.grossQuantity),
-      inboundQuantity: key(r.inboundQuantity),
       quantity: keyOrNull(r.quantity),
       unitPrice: key(r.unitPrice),
       lineAmount: r.lineAmount,
       unitPriceTaxMode: r.unitPriceTaxMode,
       paid: r.settlementUnitId !== null,
-      requiresStrictInboundQuantity: r.requiresStrictInboundQuantity,
       linkedSales: linked.get(r.lineId) ?? [],
     })),
     purchaseTotals: {
       gross: key(pt.gross),
-      inbound: key(pt.inbound),
       settled: key(pt.settled),
       taxExcluded: Number(pt.taxExcluded),
       taxIncluded: Number(pt.taxIncluded),

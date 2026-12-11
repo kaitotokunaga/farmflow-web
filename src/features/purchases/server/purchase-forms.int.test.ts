@@ -38,7 +38,6 @@ describe("getPurchaseForm", () => {
       const c = await seedCategory(db, {
         allowsAuxiliaryQuantity: true,
         pricingMode: "weight_settlement",
-        requiresStrictInboundQuantity: true,
       });
       const stoppedSpec = await seedSpec(db, c.categoryId, c.unitId, { specSuspended: true });
       const active = await seedPartner(db);
@@ -55,7 +54,6 @@ describe("getPurchaseForm", () => {
       expect(f.category).toMatchObject({
         id: c.categoryId,
         pricingMode: "weight_settlement",
-        requiresStrictInboundQuantity: true,
         allowsAuxiliaryQuantity: true,
         defaultTaxCategoryId: REDUCED,
       });
