@@ -7,16 +7,19 @@ import { getDb, type Db } from "@/platform/db/client";
 import {
   auxiliaryQuantityTypes,
   inventoryAdjustmentAuxiliaries,
+  inventoryAdjustments,
   itemCategories,
   items,
   purchaseLineAuxiliaries,
+  purchaseLines,
   salesLineAuxiliaries,
   salesLines,
+  specs,
   surchargeTypes,
   taxCategories,
   units,
 } from "@/platform/db/schema";
-import { notFound } from "@/platform/errors";
+import { BusinessError, notFound } from "@/platform/errors";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { bumpVersion } from "@/platform/tx/version";
 
@@ -39,6 +42,9 @@ export type ItemCategoryDetailData = Omit<
   taxCategoryOptions: { id: string; name: string }[];
   unitOptions: { id: string; name: string }[];
 };
+
+/** 在庫のビューは区分の今の計算方式で数えるため、明細のある区分で変えると過去の在庫が数え直される（F-041） */
+export const PRICING_MODE_LOCKED_MESSAGE = "仕入・販売・在庫調整の明細がある区分は、金額計算方式を変えられません";
 
 const guardName = <T>(run: () => Promise<T>) => guardUnique(duplicateName("item_categories_name_key"), run);
 
@@ -122,6 +128,22 @@ export async function updateItemCategory(
     runInTransaction(db, userId, async (tx) => {
       await bumpVersion(tx, itemCategories, input.id, input.version);
       const flags = normalizeCategoryFlags(input);
+      const [current] = await tx
+        .select({ pricingMode: itemCategories.pricingMode })
+        .from(itemCategories)
+        .where(eq(itemCategories.id, input.id));
+      if (current.pricingMode !== flags.pricingMode) {
+        const specIds = tx
+          .select({ id: specs.id })
+          .from(specs)
+          .innerJoin(items, eq(items.id, specs.itemId))
+          .where(eq(items.categoryId, input.id));
+        const [{ used }] = await tx.execute<{ used: boolean }>(sql`select
+          exists (select 1 from ${purchaseLines} where ${inArray(purchaseLines.specId, specIds)})
+          or exists (select 1 from ${salesLines} where ${inArray(salesLines.specId, specIds)})
+          or exists (select 1 from ${inventoryAdjustments} where ${inArray(inventoryAdjustments.specId, specIds)}) as used`);
+        if (used) throw new BusinessError("rule_violation", PRICING_MODE_LOCKED_MESSAGE);
+      }
       await tx
         .update(itemCategories)
         .set({ name: input.name, defaultTaxCategoryId: input.defaultTaxCategoryId, ...flags })

@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import type { Db } from "@/platform/db/client";
 import { auxiliaryQuantityTypes, itemCategories, surchargeTypes, units } from "@/platform/db/schema";
 import { BusinessError } from "@/platform/errors";
+import { seedPurchaseLine, setupSales } from "@/testing/sales-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import type { UpdateItemCategoryInput } from "../rules/item-category-input";
@@ -12,6 +13,7 @@ import {
   createItemCategory,
   getItemCategory,
   listItemCategories,
+  PRICING_MODE_LOCKED_MESSAGE,
   reorderItemCategories,
   updateItemCategory,
 } from "./item-categories";
@@ -262,5 +264,21 @@ test("並べ替え", async () => {
     await reorderItemCategories(USER, [b.id, a.id], db);
     const [ra] = await db.select().from(itemCategories).where(eq(itemCategories.id, a.id));
     expect(ra.sortOrder).toBe(1);
+  });
+});
+
+test("明細のある区分は金額計算方式を変えられない。明細が無ければ変えられる（F-041）", async () => {
+  await withRollback(async (db) => {
+    const used = await setupSales(db);
+    await seedPurchaseLine(db, used, { gross: "10" });
+    const [c] = await db.select().from(itemCategories).where(eq(itemCategories.id, used.categoryId));
+    const err = await update(db, c, { tracksInventory: true, pricingMode: "standard" }).catch((e) => e);
+    expect(err).toMatchObject({ code: "rule_violation", message: PRICING_MODE_LOCKED_MESSAGE });
+    // 計算方式を変えなければ他の旗は直せる
+    await update(db, c, { tracksInventory: true, pricingMode: "weight_settlement" });
+
+    const fresh = await make(db, "区分V");
+    await update(db, fresh, { pricingMode: "weight_settlement" });
+    expect(await getItemCategory(fresh.id, db)).toMatchObject({ pricingMode: "weight_settlement" });
   });
 });

@@ -433,7 +433,7 @@ export function PurchaseForm({
 
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          {doc && !readOnly && (
+          {doc && !readOnly && !doc.lines.some((l) => l.fixed) && (
             <Button type="button" className={DANGER_BUTTON} disabled={pending} onClick={() => setDialog("delete")}>
               取引を削除
             </Button>
