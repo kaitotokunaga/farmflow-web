@@ -24,7 +24,7 @@ const PURCHASE_LINES = `
     ${enumCase("l.unit_price_tax_mode", E.unitPriceTaxMode, "unit_price_tax_mode", "purchase_lines.unit_price_tax_mode")} AS "unitPriceTaxMode",
     l.tax_category_id AS "taxCategoryId",
     CASE WHEN u.unconfirmed THEN NULL ELSE l.line_amount END AS "lineAmount", l.memo, l.internal_memo AS "internalMemo",
-    c.purchase_pricing_mode = 1 AND NOT u.unconfirmed AS "fixed",
+    d.kind = 1 OR (c.purchase_pricing_mode = 1 AND NOT u.unconfirmed) AS "fixed",
     l.revision_id AS rev, r.is_latest AS latest
   FROM legacy.purchase_lines l
   JOIN legacy.purchase_document_revisions r ON r.id = l.revision_id

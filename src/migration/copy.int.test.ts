@@ -367,3 +367,34 @@ test("enum の範囲外は例外で止める", async () => {
     });
   });
 });
+
+test("fixed_at: 清算重量のある重量清算の明細と収穫は切替の時刻（1 つの値）、清算重量なしは NULL（設計 販売 3 §4.7）", async () => {
+  await withRollback(async (db) => {
+    await prepare(db);
+    await copyAll(db);
+    const rows = await q<{ id: string; fixed: boolean }>(
+      db,
+      `SELECT id, fixed_at IS NOT NULL AS fixed FROM purchase_lines ORDER BY id`,
+    );
+    expect(rows.map((r) => ({ ...r }))).toEqual([
+      { id: I.purchaseLine1, fixed: true },
+      { id: I.purchaseLineUnconfirmed, fixed: false },
+      { id: I.harvestLine, fixed: true },
+    ]);
+    const distinct = await one<{ n: number }>(db, `SELECT count(DISTINCT fixed_at)::int AS n FROM purchase_lines`);
+    expect(distinct.n).toBe(1);
+  });
+});
+
+test("fixed_at: 標準の区分の明細は NULL", async () => {
+  await withRollback(async (db) => {
+    await prepare(db);
+    await q(db, `UPDATE legacy.purchase_lines SET spec_id = '${I.specStandard}' WHERE id = '${I.purchaseLine1}'`);
+    await copyAll(db);
+    const r = await one<{ fixed_at: string | null }>(
+      db,
+      `SELECT fixed_at FROM purchase_lines WHERE id = '${I.purchaseLine1}'`,
+    );
+    expect(r.fixed_at).toBeNull();
+  });
+});

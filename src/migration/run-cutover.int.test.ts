@@ -168,3 +168,18 @@ $$`);
     await client.end();
   }
 });
+
+test("照合: 在庫・付帯の在庫が旧と違っても失敗にせず、報告に差の行が出る（設計 販売 3 §4.7）", async () => {
+  await withRollback(async (db) => {
+    await truncatePublic(db);
+    await insertLegacySample(db);
+    await runCutover(db, TODAY);
+    await db.execute(sql.raw(`UPDATE purchase_lines SET quantity = quantity + 1 WHERE id = '${I.purchaseLine1}'`));
+    await db.execute(
+      sql.raw(`UPDATE purchase_line_auxiliaries SET quantity = quantity + 1 WHERE id = '${I.purchaseLine1Aux}'`),
+    );
+    const diffs = await postcheck(db, await loadLegacyStore(db, TODAY));
+    const whats = new Set(diffs.map((d) => d.what));
+    expect(whats).toEqual(new Set(["在庫", "付帯の在庫"]));
+  });
+});

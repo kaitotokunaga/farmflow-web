@@ -125,17 +125,26 @@ const documentTotals = (doc: string, lines: string) => `
 
 const scope = (expr: string) => enumCase(expr, E.numberScope, "number_scope", "number_sequences.scope");
 
-/** 在庫の旧との差（新は確定で在庫を 0 にするなど数え方が変わるので、一致は求めず報告だけにする。最初の 20 件） */
+/** 在庫・付帯の在庫の旧との差（新は確定で在庫を 0 にするなど数え方が変わるので、一致は求めず報告だけにする。それぞれ最初の 20 件。what で見分ける） */
 async function inventoryDiffs(tx: Db): Promise<Row[]> {
-  const q = (
-    legacy: string,
-    current: string,
-  ) => `(SELECT 'legacy' AS side, * FROM ((${legacy}) EXCEPT ALL (${current})) a)
-     UNION ALL (SELECT 'new' AS side, * FROM ((${current}) EXCEPT ALL (${legacy})) b)`;
-  return rows(
-    tx,
-    `${q("SELECT spec_id, partner_id, quantity FROM legacy.inventory_balances", "SELECT spec_id, partner_id, quantity FROM inventory_balances")} LIMIT 20`,
-  );
+  const pair = (what: string, cols: string, table: string) => {
+    const legacy = `SELECT ${cols} FROM legacy.${table}`;
+    const current = `SELECT ${cols} FROM ${table}`;
+    return rows(
+      tx,
+      `SELECT '${what}' AS what, * FROM (
+         (SELECT 'legacy' AS side, * FROM ((${legacy}) EXCEPT ALL (${current})) a)
+         UNION ALL (SELECT 'new' AS side, * FROM ((${current}) EXCEPT ALL (${legacy})) b)) d LIMIT 20`,
+    );
+  };
+  return [
+    ...(await pair("在庫", "spec_id, partner_id, quantity", "inventory_balances")),
+    ...(await pair(
+      "付帯の在庫",
+      "spec_id, partner_id, auxiliary_quantity_type_id, quantity",
+      "inventory_balance_auxiliaries",
+    )),
+  ];
 }
 
 export async function postcheck(tx: Db, store: AppDataStore): Promise<Row[]> {
