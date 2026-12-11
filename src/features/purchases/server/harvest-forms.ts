@@ -7,7 +7,7 @@ import type { RoundingMethod } from "@/core/money-rounding";
 import { getDb, type Db } from "@/platform/db/client";
 import { auxiliaryQuantityTypes, itemCategories, items, partners, specs, units } from "@/platform/db/schema";
 
-import { itemSpecLabel } from "../rules/purchase-list";
+import { itemSpecLabel } from "@/core/list-query";
 import { readDocument, type PurchaseFormDocument } from "./purchase-forms";
 import { visibleSpec } from "./visible-spec";
 

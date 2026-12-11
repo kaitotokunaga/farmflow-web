@@ -12,7 +12,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { formatDateSlash } from "@/core/date-only";
 import type { DateOnly } from "@/core/primitives";
 import { defaultHarvestFilter, toHarvestQuery, type HarvestListFilter as Filter } from "../rules/harvest-list";
-import { periodPreset } from "../rules/purchase-list";
+import { periodPreset } from "@/core/list-query";
 
 export type SpecOption = { id: string; label: string };
 type Category = { id: string; name: string };

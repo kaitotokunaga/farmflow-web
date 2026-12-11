@@ -1,18 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { Decimal } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
-import {
-  defaultListFilter,
-  isFiltered,
-  itemSpecLabel,
-  lineCaption,
-  parseListFilter,
-  partnerDetail,
-  periodPreset,
-  summaryText,
-  toListQuery,
-  unitPriceLabel,
-} from "./purchase-list";
+import { defaultListFilter, isFiltered, lineCaption, parseListFilter, toListQuery } from "./purchase-list";
 
 const d = Decimal.parse;
 const TODAY = "2026-12-07" as DateOnly;
@@ -48,30 +37,6 @@ describe("lineCaption", () => {
       "総重量 40kg／清算重量 38kg（パレット 12枚）",
     );
     expect(lineCaption({ ...weight, quantity: null })).toBe("総重量 40kg／清算重量 未確定");
-  });
-});
-
-describe("表示の文", () => {
-  it("品目・仕入先・単価", () => {
-    expect(itemSpecLabel("紅はるか", "2L")).toBe("紅はるか：2L");
-    expect(itemSpecLabel("紅はるか", null)).toBe("紅はるか");
-    expect(partnerDetail({ phone: "090", postalCode: null, address: "東京" })).toBe("090 / 東京");
-    expect(partnerDetail({ phone: null, postalCode: null, address: null })).toBe("");
-    expect(partnerDetail({ phone: "  ", postalCode: "060", address: "" })).toBe("060");
-    expect(unitPriceLabel(d("0"))).toBe("単価未入力");
-    expect(unitPriceLabel(d("120.50"))).toBe("120.5 円");
-  });
-  it("summaryText", () => {
-    expect(summaryText({ count: 2, taxExcluded: 1234, taxIncluded: 0, unconfirmedCount: 0 })).toBe(
-      "2 件 / 外税 1,234 円",
-    );
-    expect(summaryText({ count: 1, taxExcluded: 0, taxIncluded: 5678, unconfirmedCount: 0 })).toBe(
-      "1 件 / 内税 5,678 円",
-    );
-    expect(summaryText({ count: 3, taxExcluded: 1000, taxIncluded: 2000, unconfirmedCount: 1 })).toBe(
-      "3 件 / 外税 1,000 円／内税 2,000 円（うち未確定 1 件）",
-    );
-    expect(summaryText({ count: 0, taxExcluded: 0, taxIncluded: 0, unconfirmedCount: 0 })).toBe("0 件 / 外税 0 円");
   });
 });
 
@@ -123,9 +88,7 @@ describe("条件", () => {
     } as const;
     expect(parseListFilter(Object.fromEntries(new URLSearchParams(toListQuery(f, TODAY))), TODAY)).toEqual(f);
   });
-  it("periodPreset・isFiltered", () => {
-    expect(periodPreset(TODAY, 2)).toEqual({ from: "2026-10-01", to: "2026-10-31" });
-    expect(periodPreset("2026-03-15" as DateOnly, 1)).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+  it("isFiltered", () => {
     expect(isFiltered({ ...defaultListFilter(TODAY), view: "documents", page: 3 }, TODAY)).toBe(false);
     expect(isFiltered({ ...defaultListFilter(TODAY), q: "x" }, TODAY)).toBe(true);
   });

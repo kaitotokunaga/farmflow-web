@@ -9,11 +9,10 @@ import { itemCategories, items, purchaseDocuments, purchaseLines, specs, units }
 
 import { harvestLineTitle, type HarvestListFilter, type SpecQuantityTotal } from "../rules/harvest-list";
 import { documentTotals, totalLines } from "@/core/document-amounts";
-import type { ListSummary } from "../rules/purchase-list";
+import { escapeLike, type ListSummary } from "@/core/list-query";
 import {
   amountSums,
   describeLine,
-  escapeLike,
   lineExists,
   lineFields,
   offset,

@@ -8,7 +8,7 @@ import { formatDateSlash } from "@/core/date-only";
 import type { DateOnly } from "@/core/primitives";
 import { cn } from "@/lib/utils";
 import { specQuantityText, toHarvestQuery, type HarvestListFilter as Filter } from "../rules/harvest-list";
-import { summaryText } from "../rules/purchase-list";
+import { summaryText } from "@/core/list-query";
 import type { listHarvests } from "../server/harvest-list";
 import { HarvestListFilter, type SpecOption } from "./harvest-list-filter";
 import { EditLink, TwoLines } from "./purchase-list";

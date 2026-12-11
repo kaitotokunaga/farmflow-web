@@ -35,14 +35,8 @@ import {
 
 import { documentTotals, formatLineAmount, totalLines } from "@/core/document-amounts";
 import { weightStatus, type WeightStatus } from "../rules/purchase-amounts";
-import {
-  itemSpecLabel,
-  lineCaption,
-  partnerDetail,
-  unitPriceLabel,
-  type ListSummary,
-  type PurchaseListFilter,
-} from "../rules/purchase-list";
+import { escapeLike, itemSpecLabel, partnerDetail, unitPriceLabel, type ListSummary } from "@/core/list-query";
+import { lineCaption, type PurchaseListFilter } from "../rules/purchase-list";
 
 import { decOrNull } from "./decimal";
 
@@ -93,8 +87,6 @@ export function lineExists(db: Db, ...conds: SQL[]) {
       .where(and(eq(purchaseLines.documentId, purchaseDocuments.id), ...conds)),
   );
 }
-
-export const escapeLike = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 
 /** 取引の範囲と、取引ごと・明細ごとで共通の条件（purchase_documents と partners を参照する） */
 function documentScope(db: Db, categoryId: string, f: PurchaseListFilter): SQL[] {

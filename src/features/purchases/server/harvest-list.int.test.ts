@@ -5,7 +5,7 @@ import { harvestForm, harvestLine, seedHarvestCategory, seedSpec, USER } from "@
 import { withRollback } from "@/testing/with-rollback";
 
 import { defaultHarvestFilter, specQuantityText, type HarvestListFilter } from "../rules/harvest-list";
-import { summaryText } from "../rules/purchase-list";
+import { summaryText } from "@/core/list-query";
 import { deleteHarvest } from "./delete-purchase";
 import { listHarvests } from "./harvest-list";
 import { saveHarvest } from "./save-harvest";

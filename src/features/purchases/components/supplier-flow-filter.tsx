@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { DateOnly } from "@/core/primitives";
-import { periodPreset } from "../rules/purchase-list";
+import { periodPreset } from "@/core/list-query";
 import { toFlowQuery, type SupplierFlowFilter as Filter } from "../rules/supplier-flow";
 import type { listFlowChoices } from "../server/supplier-flow";
 

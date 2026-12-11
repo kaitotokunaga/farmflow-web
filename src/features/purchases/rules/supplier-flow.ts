@@ -6,7 +6,7 @@ import type { DateOnly } from "@/core/primitives";
 
 import { formatLineAmount, totalLines } from "@/core/document-amounts";
 import { DecimalText, DECIMAL_MESSAGE, Version } from "@/core/decimal-text";
-import { parsePeriod, pick, type Query } from "./purchase-list";
+import { parsePeriod, pick, type Query } from "@/core/list-query";
 
 /** 1 画面の行の上限（仕入・販売それぞれ） */
 export const FLOW_ROW_LIMIT = 500;

@@ -22,7 +22,7 @@ import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors
 
 import { SaveHarvestInput } from "../rules/harvest-input";
 import { AMOUNT_TOO_LARGE_MESSAGE, documentTotals, lineAmount, totalLines } from "@/core/document-amounts";
-import { itemSpecLabel } from "../rules/purchase-list";
+import { itemSpecLabel } from "@/core/list-query";
 import type { HarvestFormData } from "../server/harvest-forms";
 
 type TaxMode = "exclusive" | "inclusive";

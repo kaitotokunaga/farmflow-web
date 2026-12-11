@@ -12,11 +12,11 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { formatDateSlash } from "@/core/date-only";
 import type { DateOnly } from "@/core/primitives";
+import { periodPreset } from "@/core/list-query";
 import { WEIGHT_STATUS_LABEL, type WeightStatus } from "../rules/purchase-amounts";
 import {
   defaultListFilter,
   isFiltered,
-  periodPreset,
   toListQuery,
   type PurchaseListFilter as Filter,
   type SettledFilter,
