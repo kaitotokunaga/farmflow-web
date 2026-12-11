@@ -8,6 +8,7 @@ import { USER } from "@/testing/purchase-fixtures";
 import { salesForm, salesLine, seedPurchaseLine, setupSales } from "@/testing/sales-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
+import { defaultSalesListFilter } from "../rules/sales-list";
 import { SalesSnapshot } from "../rules/version-snapshot";
 import { deleteSales } from "./delete-sales";
 import { saveSales } from "./save-sales";
@@ -136,7 +137,8 @@ describe("listSalesDocuments", () => {
       await setShippingStatus(USER, { id: second.id, version: 1, status: "shipped" }, db);
       await invoice(db, r.id, s.customerId);
 
-      const { rows, hasNext } = await listSalesDocuments({ month: "2090-01", page: 1 }, db);
+      const { rows, hasNext, summary } = await listSalesDocuments(defaultSalesListFilter("2090-01-15"), db);
+      expect(summary).toMatchObject({ count: 2, taxExcluded: 51000, taxIncluded: 2000 });
       expect(hasNext).toBe(false);
       expect(rows.map((x) => [x.documentNumber, x.salesDate, x.totalLines, x.shippingStatus, x.invoiced])).toEqual([
         [second.documentNumber, "2090-01-25", ["外税 1,000 円", "内税 2,000 円"], "shipped", false],
