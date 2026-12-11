@@ -1,4 +1,4 @@
-// 責務: 販売の入力と仕入の紐づけ（仕入 2 つ → 販売で 300／200kg を紐づけ → 開き直しても残り、候補の残りが減る → 紐づけないで保存して後から紐づける → 出荷 → 仕入の詳細のリンクから販売の明細へ → 紐づいた仕入の明細は消せない）
+// 責務: 販売の入力と仕入の紐づけ（仕入 2 つ → 販売で 300／200kg を紐づけ → 開き直しても残り、候補の残りが減る → 紐づけないで保存して後から紐づける → 出荷 → 仕入の詳細のリンクから販売の明細へ → 紐づいた仕入の明細は消せない → 確定で候補から消え、紐づけは読むだけ）
 import { expect, test, type Page } from "@playwright/test";
 
 import { logIn, requireE2eUser } from "./log-in";
@@ -319,4 +319,83 @@ test("販売一覧: キーワードで絞る → 取引ごとに切り替えて�
   await page.getByRole("button", { name: "条件を適用" }).click();
   await expect(page.getByRole("row").filter({ hasText: other })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: target })).toHaveCount(0);
+});
+
+/** 新しい販売で［＋ 仕入を選ぶ］を開き、その仕入が候補に出るか（確定した明細は出ない） */
+async function expectCandidate(page: Page, s: Awaited<ReturnType<typeof seed>>, number: string, shown: boolean) {
+  await page.goto("/sales/new");
+  await fillSalesLine(page, 1, { category: s.category, spec: s.spec, quantity: "10" });
+  await line(page, 1).getByRole("button", { name: "仕入を選ぶ" }).click();
+  await page.getByPlaceholder("仕入先・仕入番号で絞り込む").fill(s.supplierA);
+  if (shown) await expect(page.getByRole("option").filter({ hasText: number })).toBeVisible({ timeout: 30_000 });
+  else await expect(page.getByText("選べる仕入はありません")).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+}
+
+test("確定: 仕入先ごとの流れに紐づいた kg と差 → 清算重量を入れても候補に出る → ［確定］で候補から消え、販売の紐づけは読むだけ → 取り消すと戻る", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await logIn(page);
+  const s = await seed(page);
+  const a = await createPurchase(page, { category: s.category, spec: s.spec, partner: s.supplierA, grosses: ["500"] });
+  const allocation = line(page, 1).getByRole("group", { name: "仕入の紐づけ" });
+  const purchases = page.getByRole("region", { name: "仕入", exact: true });
+  const row = purchases.locator("tbody tr").filter({ hasText: a.number });
+
+  await page.goto("/sales/new");
+  await page.getByLabel("得意先").selectOption({ label: s.customer });
+  await fillSalesLine(page, 1, { category: s.category, spec: s.spec, quantity: "300" });
+  await pickPurchase(page, 1, s.supplierA, a.number, "500");
+  await expect(allocation.getByLabel(`${a.number} の紐づける重量`)).toHaveValue("300");
+  await saveSales(page);
+  const salesUrl = page.url();
+
+  let flowUrl = "";
+  await test.step("仕入先ごとの流れの行に、紐づいた 300kg と差 200 → 清算重量 480 を入れても候補に出る", async () => {
+    await page.goto("/purchases/flow");
+    await page.getByLabel("仕入先").selectOption({ label: s.supplierA });
+    await page.getByLabel("品目").selectOption({ label: s.item });
+    await page.getByRole("button", { name: "表示", exact: true }).click();
+    await expect(page).toHaveURL(/partner=[0-9a-f-]{36}&item=[0-9a-f-]{36}/);
+    flowUrl = page.url();
+    await expect(row.getByRole("button", { name: /^300kg/ })).toBeVisible();
+    // 仕入日・仕入番号・規格・総重量・紐づいた kg・差 の 6 つ目
+    await expect(row.locator("td").nth(5)).toHaveText("200");
+    // 清算重量が無いと確定できない
+    await expect(row.getByRole("button", { name: "確定", exact: true })).toHaveCount(0);
+
+    await row.getByRole("button", { name: "入力" }).click();
+    await row.getByLabel("清算重量").fill("480");
+    await row.getByRole("button", { name: "保存" }).click();
+    await expect(row.getByRole("button", { name: "入力" })).toBeVisible({ timeout: 30_000 });
+    await expect(row).toContainText("480");
+    await expectCandidate(page, s, a.number, true);
+  });
+
+  await test.step("［確定］→ 確定済み（入力は出ない）→ 販売の候補に出ない", async () => {
+    await page.goto(flowUrl);
+    await row.getByRole("button", { name: "確定", exact: true }).click();
+    await expect(row).toContainText("確定済み", { timeout: 30_000 });
+    await expect(row.getByRole("button", { name: "入力" })).toHaveCount(0);
+    await page.screenshot({ path: `${SHOT_DIR}/supplier-flow-fix.png`, fullPage: true });
+    await expectCandidate(page, s, a.number, false);
+  });
+
+  await test.step("販売の詳細: 確定した明細への紐づけ行は読むだけで「確定済み」", async () => {
+    await page.goto(salesUrl);
+    const allocRow = allocation.locator("tr").filter({ hasText: a.number });
+    await expect(allocRow).toContainText("確定済み");
+    await expect(allocRow).toContainText("300");
+    await expect(allocation.getByLabel(`${a.number} の紐づける重量`)).toHaveCount(0);
+    await expect(allocation.getByRole("button", { name: `${a.number} を外す` })).toHaveCount(0);
+  });
+
+  await test.step("［確定を取り消す］→ ［確定］に戻り、販売の候補にも戻る", async () => {
+    await page.goto(flowUrl);
+    await row.getByRole("button", { name: "確定を取り消す" }).click();
+    await expect(row.getByRole("button", { name: "確定", exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(row).not.toContainText("確定済み");
+    await expectCandidate(page, s, a.number, true);
+  });
 });

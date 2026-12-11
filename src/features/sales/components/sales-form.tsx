@@ -32,9 +32,9 @@ import {
   salesLineIssues,
   SHORTAGE_CONFIRM_REQUIRED_MESSAGE,
 } from "../rules/sales-input";
-import { formatStockBadge, lineStockForecasts } from "../rules/stock-forecast";
+import { formatStockBadge, lineStockForecasts, stockUses, type StockUse } from "../rules/stock-forecast";
 import type { AllocationCandidate } from "../server/allocation-candidates";
-import type { SalesFormData, SalesFormLine } from "../server/sales-forms";
+import type { SalesFormCategory, SalesFormData, SalesFormLine } from "../server/sales-forms";
 import { AllocationEditor } from "./allocation-editor";
 import { SalesLineCard, type LineState } from "./sales-line-card";
 import { ShippingBadge } from "./shipping-badge";
@@ -230,26 +230,28 @@ export function SalesForm({
         );
 
   /** 在庫見込み（WinUI 版と同じ明細ごと。サーバーの在庫不足の判定と同じ数え方）。紐づけは仕入先ごとに見て、どれかが不足なら赤 */
-  type Use = { specId: string; partnerId: string | null; partnerName: string; quantity: Decimal };
+  // 紐づけない重量清算の明細・確定した明細への紐づけは在庫を減らさないので出さない（stockUses。設計 2026-12-11 §4.2）
+  type Allocated = { partnerId: string; partnerName: string; quantity: Decimal; fixed: boolean };
   const usesOf = (
-    c: { tracksInventory: boolean; splitInventoryBySupplier: boolean },
+    c: SalesFormCategory,
     specId: string,
     quantity: Decimal,
     sourcePartnerId: string | null,
-    allocs: { partnerId: string; partnerName: string; quantity: Decimal }[] | null,
-  ): Use[] | null => {
-    if (!c.tracksInventory) return null;
-    const by = (p: string | null) => (c.splitInventoryBySupplier ? p : null);
-    if (allocs) return allocs.length === 0 ? null : allocs.map((a) => ({ ...a, specId, partnerId: by(a.partnerId) }));
-    if (c.splitInventoryBySupplier && sourcePartnerId === null) return null;
-    return [{ specId, partnerId: by(sourcePartnerId), partnerName: "", quantity }];
+    allocs: Allocated[],
+  ): (StockUse & { partnerName: string })[] => {
+    // 仕入先で分ける区分で仕入先を選んでいなければ、見る在庫が決まらない
+    if (c.splitInventoryBySupplier && allocs.length === 0 && sourcePartnerId === null) return [];
+    return stockUses(c, specId, quantity, sourcePartnerId, allocs).map((u) => ({
+      ...u,
+      partnerName: allocs.find((a) => a.partnerId === u.partnerId)?.partnerName ?? "",
+    }));
   };
-  const savedUses = (id: string | null): Use[] => {
+  const savedUses = (id: string | null): StockUse[] => {
     const s = id === null ? undefined : doc?.lines.find((x) => x.id === id);
     const c = s && categories.get(s.categoryId);
     if (!s || !c) return [];
     const allocs = s.allocations.map((a) => ({ ...a, quantity: Decimal.parse(a.quantity) }));
-    return usesOf(c, s.specId, Decimal.parse(s.quantity), s.sourcePartnerId, allocs.length > 0 ? allocs : null) ?? [];
+    return usesOf(c, s.specId, Decimal.parse(s.quantity), s.sourcePartnerId, allocs);
   };
   const stockOf = (l: LineState): { ok: boolean; text: string } | null => {
     const c = categoryOf(l);
@@ -263,9 +265,9 @@ export function SalesForm({
       l.sourcePartnerId || null,
       allocating(l)
         ? l.allocations.map((a) => ({ ...a, quantity: tryParseDecimalInput(a.quantity) ?? Decimal.ZERO }))
-        : null,
+        : [],
     );
-    if (!uses) return null;
+    if (uses.length === 0) return null;
     // 同じキー（同じ仕入先の 2 つの仕入など）は足してから見る（サーバーの在庫不足の判定と同じ）
     const forecasts = lineStockForecasts(uses, savedUses(l.id), (specId, partnerId) =>
       Decimal.parse(data.stock.find((b) => b.specId === specId && b.partnerId === partnerId)?.quantity ?? "0"),

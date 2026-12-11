@@ -48,6 +48,8 @@ export type PurchaseFormLine = Pick<
   auxiliaries: { typeId: string; name: string; unitName: string; quantity: string }[];
   /** 紐づいている販売（取り消していないもの）。仕入の側では外せないので、リンクで販売へ行く */
   linkedSales: LinkedSale[];
+  /** 確定済み（総重量・清算重量・規格・仕入先は読むだけ） */
+  fixed: boolean;
 };
 type DocumentRow = typeof purchaseDocuments.$inferSelect;
 export type PurchaseFormDocument = Pick<
@@ -160,6 +162,7 @@ export async function readDocument(
       memo: l.memo,
       internalMemo: l.internalMemo,
       linkedSales: linked.get(l.id) ?? [],
+      fixed: l.fixedAt !== null,
       auxiliaries: auxiliaries
         .filter((a) => a.lineId === l.id)
         .map((a) => ({

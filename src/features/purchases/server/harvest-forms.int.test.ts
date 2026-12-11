@@ -84,6 +84,7 @@ describe("getHarvestForm", () => {
         id: on.categoryId,
         name: expect.any(String),
         allowsAuxiliaryQuantity: true,
+        pricingMode: "standard",
       });
       const specIds = f.specs.map((x) => x.id);
       expect(specIds).toContain(on.specId);

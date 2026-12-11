@@ -8,7 +8,7 @@ import { EditPresence } from "@/features/masters";
 import { getHarvestForm, HarvestForm, parseHarvestFilter, toHarvestQuery } from "@/features/purchases";
 import { requireUser } from "@/platform/auth/require-user";
 
-import { deleteHarvestAction, saveHarvestAction } from "../actions";
+import { deleteHarvestAction, fixLineAction, saveHarvestAction, unfixLineAction } from "../actions";
 
 export default async function HarvestDetailPage({ params, searchParams }: PageProps<"/harvests/[id]">) {
   await requireUser();
@@ -28,6 +28,8 @@ export default async function HarvestDetailPage({ params, searchParams }: PagePr
         today={today}
         save={saveHarvestAction}
         remove={deleteHarvestAction}
+        fix={fixLineAction}
+        unfix={unfixLineAction}
         listQuery={listQuery}
       />
       {/* 収穫は仕入と同じ表なので、作業中の確認も仕入の種類で持つ */}

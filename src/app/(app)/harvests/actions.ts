@@ -2,7 +2,15 @@
 "use server";
 
 import { refreshOnOk } from "@/app/(app)/refresh-on-ok";
-import { DeletePurchaseInput, deleteHarvest, SaveHarvestInput, saveHarvest } from "@/features/purchases";
+import {
+  DeletePurchaseInput,
+  deleteHarvest,
+  FixLineInput,
+  fixPurchaseLine,
+  SaveHarvestInput,
+  saveHarvest,
+  unfixPurchaseLine,
+} from "@/features/purchases";
 import { handleAction, type ActionResult } from "@/platform/action-result";
 import { requireUser } from "@/platform/auth/require-user";
 
@@ -14,4 +22,14 @@ export async function saveHarvestAction(input: unknown): Promise<ActionResult<{ 
 export async function deleteHarvestAction(input: unknown): Promise<ActionResult<void>> {
   const { userId } = await requireUser();
   return refreshOnOk(await handleAction(DeletePurchaseInput, input, (i) => deleteHarvest(userId, i)));
+}
+
+export async function fixLineAction(input: unknown): Promise<ActionResult<{ id: string; version: number }>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(await handleAction(FixLineInput, input, (i) => fixPurchaseLine(userId, i)));
+}
+
+export async function unfixLineAction(input: unknown): Promise<ActionResult<{ id: string; version: number }>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(await handleAction(FixLineInput, input, (i) => unfixPurchaseLine(userId, i)));
 }

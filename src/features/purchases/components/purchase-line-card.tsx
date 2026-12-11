@@ -1,8 +1,9 @@
 "use client";
 
-// 責務: 仕入の明細 1 件のカード。区分の金額計算方式で欄が変わる（SPEC-003 §3.1）。消した明細はグレーにして復元できる
+// 責務: 仕入の明細 1 件のカード。区分の金額計算方式で欄が変わる（SPEC-003 §3.1）。消した明細はグレーにして復元できる。確定した明細は総重量・清算重量・品目を読むだけ（設計 2026-12-11 §4.1）
 import { Field } from "@/components/form/field";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -52,6 +53,7 @@ export function PurchaseLineCard({
   errors,
   readOnly,
   linkedSales,
+  fixed,
   onChange,
   onSpecChange,
   onToggleDeleted,
@@ -66,11 +68,14 @@ export function PurchaseLineCard({
   errors: (field: string) => string[] | undefined;
   readOnly: boolean;
   linkedSales: LinkedSale[];
+  /** 保存済みで確定した明細 */
+  fixed: boolean;
   onChange: (patch: Partial<LineState>) => void;
   onSpecChange: (specId: string) => void;
   onToggleDeleted: () => void;
 }) {
   const disabled = readOnly || line.deleted;
+  const locked = disabled || fixed;
   const unit = specs.find((s) => s.id === line.specId)?.unitName;
   const withUnit = (label: string) => (unit ? `${label}(${unit})` : label);
   const id = (field: string) => `${line.key}-${field}`;
@@ -78,14 +83,14 @@ export function PurchaseLineCard({
 
   const change = (key: TextKey, value: string) => onChange({ [key]: value });
 
-  const text = (key: TextKey, caption: string, numeric = true) => (
+  const text = (key: TextKey, caption: string, numeric = true, off = disabled) => (
     <Field id={id(key)} label={caption} errors={errors(key)}>
       <Input
         id={id(key)}
         value={line[key]}
         inputMode={numeric ? "decimal" : undefined}
         className={numeric ? "text-right tabular-nums" : undefined}
-        disabled={disabled}
+        disabled={off}
         aria-invalid={!!errors(key)}
         onChange={(e) => change(key, e.target.value)}
       />
@@ -94,11 +99,11 @@ export function PurchaseLineCard({
 
   const quantities =
     category.pricingMode === "standard" ? (
-      text("quantity", withUnit("数量"))
+      text("quantity", withUnit("数量"), true, locked)
     ) : (
       <>
-        {text("grossQuantity", withUnit("総重量"))}
-        {text("quantity", withUnit("清算重量"))}
+        {text("grossQuantity", withUnit("総重量"), true, locked)}
+        {text("quantity", withUnit("清算重量"), true, locked)}
       </>
     );
 
@@ -109,8 +114,11 @@ export function PurchaseLineCard({
       className={cn("flex flex-col gap-4 rounded-xl border bg-card p-4", line.deleted && "bg-muted opacity-60")}
     >
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-semibold">{label}</h3>
-        {!readOnly && (
+        <h3 className="flex items-center gap-2 text-sm font-semibold">
+          {label}
+          {fixed && <Badge variant="outline">確定済み</Badge>}
+        </h3>
+        {!readOnly && !fixed && (
           <Button type="button" variant="outline" size="sm" onClick={onToggleDeleted}>
             {line.deleted ? "復元" : "削除"}
           </Button>
@@ -124,7 +132,7 @@ export function PurchaseLineCard({
           <NativeSelect
             id={id("specId")}
             value={line.specId}
-            disabled={disabled}
+            disabled={locked}
             aria-invalid={!!errors("specId")}
             onChange={(e) => onSpecChange(e.target.value)}
           >

@@ -1,5 +1,5 @@
 "use client";
-// 責務: 仕入先ごとの流れ（左に仕入・右に販売と合計。仕入の行でその場に清算重量・単価を入れて確定、総重量の一部を振り分け）。設計 2026-12-09-supplier-flow §4・2026-12-10-purchase-line-split §4.5
+// 責務: 仕入先ごとの流れ（左に仕入・右に販売と合計。仕入の行でその場に清算重量・単価を入れる、総重量の一部を振り分け、明細の確定と取り消し）。設計 2026-12-09-supplier-flow §4・2026-12-10-purchase-line-split §4.5・2026-12-11-purchase-fix-and-inbound-removal §4.1
 import Link from "next/link";
 import { Fragment, useState, useTransition } from "react";
 
@@ -13,10 +13,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { formatDateSlash } from "@/core/date-only";
 import { Decimal } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
+import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 import {
   flowAmountText,
+  flowDifferenceText,
   flowPurchaseTotalText,
   flowUnitPriceText,
   type SupplierFlowFilter as Filter,
@@ -41,10 +43,13 @@ type Split = (input: {
   quantity: string;
   unitPrice: string;
 }) => Promise<ActionResult<{ id: string; version: number }>>;
+type Fix = (input: { documentId: string; version: number; lineId: string }) => Promise<ActionResult<unknown>>;
 type SplitValues = { grossQuantity: string; quantity: string; unitPrice: string };
 type Editing = { lineId: string; mode: "settle" | "split" } | null;
 
 const num = "text-right tabular-nums";
+// 操作の列は右に固定して、横にはみ出しても押せるようにする（行の hover の色も合わせる）
+const edge = "sticky right-0 bg-background group-hover/row:bg-muted";
 const total = "rounded-lg bg-amount px-3 py-1.5 text-sm text-amount-foreground tabular-nums";
 
 export function SupplierFlowView({
@@ -54,6 +59,8 @@ export function SupplierFlowView({
   flow,
   settle,
   split,
+  fix,
+  unfix,
 }: {
   today: DateOnly;
   filter: Filter;
@@ -62,6 +69,8 @@ export function SupplierFlowView({
   flow: SupplierFlow | null;
   settle: Settle;
   split: Split;
+  fix: Fix;
+  unfix: Fix;
 }) {
   const categoryId = choices.items.find((i) => i.id === filter.itemId)?.categoryId;
   return (
@@ -80,7 +89,7 @@ export function SupplierFlowView({
             </p>
           )}
           <div className="grid min-w-0 gap-4 2xl:grid-cols-[3fr_2fr]">
-            <Purchases flow={flow} categoryId={categoryId} settle={settle} split={split} />
+            <Purchases flow={flow} categoryId={categoryId} settle={settle} split={split} fix={fix} unfix={unfix} />
             <Sales flow={flow} />
           </div>
         </>
@@ -94,11 +103,15 @@ function Purchases({
   categoryId,
   settle,
   split,
+  fix,
+  unfix,
 }: {
   flow: SupplierFlow;
   categoryId: string;
   settle: Settle;
   split: Split;
+  fix: Fix;
+  unfix: Fix;
 }) {
   const [editing, setEditing] = useState<Editing>(null);
   const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
@@ -132,17 +145,18 @@ function Purchases({
               <TableHead>仕入番号</TableHead>
               <TableHead>規格</TableHead>
               <TableHead className={num}>総重量</TableHead>
+              <TableHead>紐づいた kg</TableHead>
+              <TableHead className={num}>差</TableHead>
               <TableHead className={num}>清算重量</TableHead>
               <TableHead className={num}>単価</TableHead>
               <TableHead className={num}>金額</TableHead>
-              <TableHead>紐づいた販売</TableHead>
-              <TableHead />
+              <TableHead className={edge}>操作</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {flow.purchases.length === 0 && (
               <TableRow>
-                <TableCell colSpan={9} className="text-center text-muted-foreground">
+                <TableCell colSpan={10} className="text-center text-muted-foreground">
                   条件に合う仕入はありません
                 </TableCell>
               </TableRow>
@@ -160,17 +174,30 @@ function Purchases({
                 />
               ) : (
                 <Fragment key={r.lineId}>
-                  <TableRow>
+                  <TableRow className="group/row">
                     <RowHead row={r} categoryId={categoryId} />
                     <TableCell className={num}>{r.quantity ?? "未確定"}</TableCell>
                     <TableCell className={num}>{flowUnitPriceText(r.unitPrice)}</TableCell>
                     <TableCell className={num}>{flowAmountText(r.lineAmount, r.unitPriceTaxMode)}</TableCell>
-                    <TableCell>
-                      <LinkedSalesCell sales={r.linkedSales} />
-                    </TableCell>
-                    <TableCell>
+                    <TableCell className={edge}>
                       {r.paid ? (
-                        <Badge variant="secondary">支払済み</Badge>
+                        <div className="flex gap-1">
+                          {r.fixed && <Badge variant="outline">確定済み</Badge>}
+                          <Badge variant="secondary">支払済み</Badge>
+                        </div>
+                      ) : r.fixed ? (
+                        // 縦に積んで列を狭くする（1280px で金額を隠さない）
+                        <div className="flex flex-col items-start gap-1">
+                          <Badge variant="outline">確定済み</Badge>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={pending}
+                            onClick={() => run(() => unfix(key(r)))}
+                          >
+                            確定を取り消す
+                          </Button>
+                        </div>
                       ) : (
                         <div className="flex gap-1">
                           <Button
@@ -189,6 +216,11 @@ function Purchases({
                               onClick={() => edit({ lineId: r.lineId, mode: "split" })}
                             >
                               振り分け
+                            </Button>
+                          )}
+                          {r.quantity !== null && (
+                            <Button size="sm" disabled={pending} onClick={() => run(() => fix(key(r)))}>
+                              確定
                             </Button>
                           )}
                         </div>
@@ -217,9 +249,10 @@ function Purchases({
   );
 }
 
-/** 振り分けは支払前の行だけ（設計 2026-12-10-purchase-line-split §4.1） */
+/** 振り分けは支払前・確定前の行だけ（設計 2026-12-10-purchase-line-split §4.1・2026-12-11 §4.1） */
 const canSplit = (r: FlowPurchaseRow) =>
   !r.paid &&
+  !r.fixed &&
   isSplittable({
     weightSettlement: true, // この画面は重量清算の区分だけ
     settled: r.quantity !== null,
@@ -305,6 +338,7 @@ function SplitRow({
         onChange={set("grossQuantity")}
         errors={errors.fields.grossQuantity}
       />
+      <TableCell colSpan={2} />
       <NumField
         label="振り分けの清算重量"
         value={v.quantity}
@@ -318,23 +352,19 @@ function SplitRow({
         errors={errors.fields.unitPrice}
       />
       <TableCell />
-      <TableCell />
       <SaveCancel pending={pending} onSave={() => onSave(v)} onCancel={onCancel} />
     </TableRow>
   );
 }
 
-/** 件数と kg の合計。押すとリンクの一覧（紐づけは仕入の側では外せない） */
-function LinkedSalesCell({ sales }: { sales: FlowPurchaseRow["linkedSales"] }) {
-  if (sales.length === 0) return null;
-  const kg = sales.reduce((sum, s) => sum.add(Decimal.parse(s.quantity)), Decimal.ZERO).toKey();
+/** 紐づいた kg の合計。押すとリンクの一覧（紐づけは仕入の側では外せない） */
+function LinkedSalesCell({ row: r }: { row: FlowPurchaseRow }) {
+  if (r.linkedSales.length === 0) return null;
   return (
     <Popover>
-      <PopoverTrigger render={<Button size="sm" variant="outline" />}>
-        {sales.length} 件・{kg}kg
-      </PopoverTrigger>
+      <PopoverTrigger render={<Button size="sm" variant="outline" />}>{r.allocatedQuantity}kg</PopoverTrigger>
       <PopoverContent className="w-auto">
-        <LinkedSalesLinks sales={sales} />
+        <LinkedSalesLinks sales={r.linkedSales} />
       </PopoverContent>
     </Popover>
   );
@@ -351,6 +381,12 @@ function RowHead({ row: r, categoryId }: { row: FlowPurchaseRow; categoryId: str
       </TableCell>
       <TableCell className="min-w-24 whitespace-normal">{r.specLabel}</TableCell>
       <TableCell className={num}>{r.grossQuantity ?? ""}</TableCell>
+      <TableCell>
+        <LinkedSalesCell row={r} />
+      </TableCell>
+      <TableCell className={cn(num, "text-muted-foreground")}>
+        {flowDifferenceText(r.grossQuantity, r.allocatedQuantity)}
+      </TableCell>
     </>
   );
 }
@@ -377,7 +413,6 @@ function EditRow({
       <RowHead row={row} categoryId={categoryId} />
       <NumField label="清算重量" value={quantity} onChange={setQuantity} errors={errors.fields.quantity} />
       <NumField label="単価" value={unitPrice} onChange={setUnitPrice} errors={errors.fields.unitPrice} />
-      <TableCell />
       <TableCell />
       <SaveCancel pending={pending} onSave={() => onSave(quantity, unitPrice)} onCancel={onCancel} />
     </TableRow>

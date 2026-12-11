@@ -3,7 +3,7 @@ import { todayJst } from "@/core/date-only";
 import { listFlowChoices, parseFlowFilter, readSupplierFlow, SupplierFlowView } from "@/features/purchases";
 import { requireUser } from "@/platform/auth/require-user";
 
-import { settlePurchaseLineAction, splitPurchaseLineAction } from "./actions";
+import { fixLineAction, settlePurchaseLineAction, splitPurchaseLineAction, unfixLineAction } from "./actions";
 
 export default async function SupplierFlowPage({ searchParams }: PageProps<"/purchases/flow">) {
   await requireUser();
@@ -23,6 +23,8 @@ export default async function SupplierFlowPage({ searchParams }: PageProps<"/pur
       flow={flow}
       settle={settlePurchaseLineAction}
       split={splitPurchaseLineAction}
+      fix={fixLineAction}
+      unfix={unfixLineAction}
     />
   );
 }

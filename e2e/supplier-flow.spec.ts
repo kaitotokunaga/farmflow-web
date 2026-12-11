@@ -174,6 +174,8 @@ test("仕入先ごとの流れ: 一覧の未確定から開く → 左に仕入�
     await expect(first.getByRole("button", { name: "入力" })).toBeVisible({ timeout: 30_000 });
     await expect(first).not.toContainText("未確定");
     await expect(first).toContainText("480");
+    // 清算重量が入ると［確定］が出る（確定と取り消しは sales.spec で見る）
+    await expect(first.getByRole("button", { name: "確定", exact: true })).toBeVisible();
     await expect(purchases.getByRole("status", { name: "仕入の合計" })).toContainText("未確定 0 件");
 
     await page.goto(detailUrl);

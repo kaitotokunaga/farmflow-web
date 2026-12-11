@@ -3,7 +3,14 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import type { Db } from "@/platform/db/client";
-import { items, purchaseDocuments, purchaseLines, settlementUnits, specs } from "@/platform/db/schema";
+import {
+  items,
+  purchaseDocuments,
+  purchaseLines,
+  salesLineAllocations,
+  settlementUnits,
+  specs,
+} from "@/platform/db/schema";
 import {
   insertSale,
   lineForm,
@@ -153,6 +160,42 @@ describe("readSupplierFlow", () => {
       expect(flow.sales[1].specLabel).toMatch(/：M$/);
       expect(flow.salesTotal).toBe("42.5");
       expect(flow.truncated).toBe(false);
+    }));
+
+  it("行に確定済みと、取り消していない販売の紐づけの kg の合計を出す", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const p = await savePurchase(
+        USER,
+        purchaseForm({
+          categoryId: s.categoryId,
+          partnerId: s.a,
+          purchaseDate: "2091-03-05",
+          lines: [weightLine(s.specL, "500", "480", "200")],
+        }),
+        db,
+      );
+      const [line] = await db
+        .select({ id: purchaseLines.id })
+        .from(purchaseLines)
+        .where(eq(purchaseLines.documentId, p.id));
+      const allocate = async (documentNumber: string, quantity: string, voided = false) => {
+        const [salesLineId] = await insertSale(
+          db,
+          { documentNumber, salesDate: "2091-03-06", customerId: s.customer, voided },
+          [{ specId: s.specL, sourcePartnerId: null, quantity }],
+        );
+        await db.insert(salesLineAllocations).values({ salesLineId, purchaseLineId: line.id, quantity, sortOrder: 1 });
+      };
+      await allocate("S-T-0921", "300");
+      await allocate("S-T-0922", "12.5");
+      await allocate("S-T-0923", "7", true); // 取消は数えない
+      const read = () =>
+        readSupplierFlow({ partnerId: s.a, itemId: s.itemId, from: "2091-03-01", to: "2091-03-31" }, db);
+
+      expect((await read()).purchases[0]).toMatchObject({ fixed: false, allocatedQuantity: "312.5" });
+      await db.update(purchaseLines).set({ fixedAt: new Date() }).where(eq(purchaseLines.id, line.id));
+      expect((await read()).purchases[0]).toMatchObject({ fixed: true, allocatedQuantity: "312.5" });
     }));
 
   it("金額の合計は外税・内税を分けて足す", () =>

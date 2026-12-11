@@ -1,11 +1,12 @@
 "use client";
 
-// 責務: 販売明細の「仕入の紐づけ」の区画（重量清算の区分だけ。設計 §5.3）。紐づける／紐づけないの切替、仕入の選択（絞り込める一覧）、仕入ごとの重量
+// 責務: 販売明細の「仕入の紐づけ」の区画（重量清算の区分だけ。設計 §5.3）。紐づける／紐づけないの切替、仕入の選択（絞り込める一覧）、仕入ごとの重量。確定した仕入の明細への紐づけは読むだけ（設計 2026-12-11 §4.3）
 import Link from "next/link";
 import { useState } from "react";
 import { CheckIcon, PlusIcon, XIcon } from "lucide-react";
 
 import { Field } from "@/components/form/field";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Input } from "@/components/ui/input";
@@ -21,8 +22,8 @@ import type { ActionResult } from "@/platform/action-result";
 import { allocationTotal, initialAllocationQuantity, purchaseRemaining } from "../rules/allocation";
 import type { AllocationCandidate } from "../server/allocation-candidates";
 
-/** 画面で持つ紐づけ 1 行。重量は入力のままの文字列 */
-export type AllocationRow = AllocationCandidate & { quantity: string };
+/** 画面で持つ紐づけ 1 行。重量は入力のままの文字列。fixed は紐づけ先の仕入の明細が確定済み（kg も外すのもできない） */
+export type AllocationRow = AllocationCandidate & { quantity: string; fixed: boolean };
 
 const dec = (s: string | null) => (s === null ? null : Decimal.parse(s));
 const qty = (s: string) => tryParseDecimalInput(s) ?? Decimal.ZERO;
@@ -89,7 +90,7 @@ export function AllocationEditor({
 
   function pick(c: AllocationCandidate) {
     const q = initialAllocationQuantity(remainingOf(c), lineQuantity ?? Decimal.ZERO, total);
-    onChange({ allocations: [...allocations, { ...c, quantity: q?.toKey() ?? "" }] });
+    onChange({ allocations: [...allocations, { ...c, quantity: q?.toKey() ?? "", fixed: false }] });
     setOpen(false);
     // 足した行が描かれてから、その行の重量の欄へ
     requestAnimationFrame(() => {
@@ -123,7 +124,8 @@ export function AllocationEditor({
           variant="outline"
           size="sm"
           multiple={false}
-          disabled={disabled}
+          // 確定した紐づけは［紐づけない］で外せない
+          disabled={disabled || allocations.some((a) => a.fixed)}
           value={[allocate ? "allocate" : "none"]}
           onValueChange={(v) => v[0] && onChange({ allocate: v[0] === "allocate" })}
         >
@@ -188,16 +190,23 @@ export function AllocationEditor({
                           {remaining.toKey()}
                         </td>
                         <td className="py-1 pl-3">
-                          <Input
-                            id={kgId(a.purchaseLineId)}
-                            aria-label={`${a.documentNumber} の紐づける重量`}
-                            value={a.quantity}
-                            inputMode="decimal"
-                            className="w-28 text-right tabular-nums"
-                            disabled={disabled}
-                            aria-invalid={rowErrors.length > 0}
-                            onChange={(e) => patchRow(a.purchaseLineId, { quantity: e.target.value })}
-                          />
+                          {a.fixed ? (
+                            <span className="inline-flex h-8 items-center gap-2 tabular-nums">
+                              {a.quantity}
+                              <Badge variant="outline">確定済み</Badge>
+                            </span>
+                          ) : (
+                            <Input
+                              id={kgId(a.purchaseLineId)}
+                              aria-label={`${a.documentNumber} の紐づける重量`}
+                              value={a.quantity}
+                              inputMode="decimal"
+                              className="w-28 text-right tabular-nums"
+                              disabled={disabled}
+                              aria-invalid={rowErrors.length > 0}
+                              onChange={(e) => patchRow(a.purchaseLineId, { quantity: e.target.value })}
+                            />
+                          )}
                           {rowErrors.map((m) => (
                             <p key={m} className="mt-1 text-sm text-destructive">
                               {m}
@@ -205,7 +214,7 @@ export function AllocationEditor({
                           ))}
                         </td>
                         <td className="py-1">
-                          {!disabled && (
+                          {!disabled && !a.fixed && (
                             <Button
                               type="button"
                               variant="ghost"

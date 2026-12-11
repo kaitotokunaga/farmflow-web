@@ -348,7 +348,8 @@ export function PurchaseForm({
             <NativeSelect
               id="purchase-partner"
               value={header.partnerId}
-              disabled={readOnly}
+              // 確定した明細があれば仕入先は変えられない（サーバーも拒む）
+              disabled={readOnly || (doc?.lines.some((l) => l.fixed) ?? false)}
               aria-invalid={!!errors.fields.partnerId}
               onChange={(e) => selectPartner(e.target.value)}
             >
@@ -412,6 +413,7 @@ export function PurchaseForm({
             errors={(field) => errors.fields[`${l.key}.${field}`]}
             readOnly={readOnly}
             linkedSales={doc?.lines.find((x) => x.id === l.id)?.linkedSales ?? []}
+            fixed={doc?.lines.find((x) => x.id === l.id)?.fixed ?? false}
             onChange={(patch) => patchLine(l.key, patch)}
             onSpecChange={(specId) => selectSpec(l, specId)}
             onToggleDeleted={() => patchLine(l.key, { deleted: !l.deleted })}

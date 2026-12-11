@@ -4,6 +4,7 @@ import { z } from "zod";
 import { Id } from "@/core/id";
 import type { DateOnly } from "@/core/primitives";
 
+import { Decimal } from "@/core/decimal";
 import { formatLineAmount, totalLines } from "@/core/document-amounts";
 import { DecimalText, DECIMAL_MESSAGE, Version } from "@/core/decimal-text";
 import { parsePeriod, pick, type Query } from "@/core/list-query";
@@ -46,6 +47,10 @@ export const flowUnitPriceText = (unitPrice: string): string => (unitPrice === "
 /** 行の金額の表示。未確定（null）は空（清算重量の列が「未確定」を出す） */
 export const flowAmountText = (amount: number | null, mode: "exclusive" | "inclusive"): string =>
   amount === null ? "" : formatLineAmount(amount, mode);
+
+/** 差（総重量 − 紐づいた kg）。総重量・紐づいた kg・清算重量は同じでなくてよいので、負でも警告しない（設計 2026-12-11 §4.1） */
+export const flowDifferenceText = (grossQuantity: string | null, allocatedQuantity: string): string =>
+  grossQuantity === null ? "" : Decimal.parse(grossQuantity).sub(Decimal.parse(allocatedQuantity)).toKey();
 
 type FlowTotals = {
   gross: string;

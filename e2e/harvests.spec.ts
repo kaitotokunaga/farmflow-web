@@ -1,4 +1,4 @@
-// 責務: 収穫の主な流れ（サイドバーから新規 → 明細 2 つ（外税・内税）→ 保存で H- の番号 → 開き直す → 一覧の合計と品目：規格ごとの数量 → 区分で絞る → 詳細から戻っても条件が残る → 仕入一覧に出ない → 取引を削除）
+// 責務: 収穫の主な流れ（サイドバーから新規 → 明細 2 つ（外税・内税）→ 保存で H- の番号 → 開き直す → 一覧の合計と品目：規格ごとの数量 → 区分で絞る → 詳細から戻っても条件が残る → 仕入一覧に出ない → 取引を削除、重量清算の明細の確定と取り消し）
 import { expect, test, type Page } from "@playwright/test";
 
 import { logIn, requireE2eUser } from "./log-in";
@@ -9,8 +9,8 @@ const unique = (p: string) => `${p}-${Date.now()}-${Math.floor(Math.random() * 1
 const DETAIL_URL = /\/harvests\/[0-9a-f-]{36}(\?.*)?$/;
 const SHOT_DIR = process.env.HARVEST_SHOT_DIR ?? "test-results";
 
-/** 収穫を行う区分と品目を作る。どちらも E2E で始まる名前（後片付けが消す） */
-async function seed(page: Page) {
+/** 収穫を行う区分と品目を作る（weight なら重量清算の区分）。どちらも E2E で始まる名前（後片付けが消す） */
+async function seed(page: Page, weight = false) {
   const category = unique("E2E収穫区分");
   const item = unique("E2E収穫品目");
 
@@ -22,6 +22,7 @@ async function seed(page: Page) {
   await cDialog.getByRole("button", { name: "保存" }).click();
   await expect(page).toHaveURL(/\/settings\/item-categories\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   await page.getByRole("checkbox", { name: "自組織で収穫・生産を行う" }).check();
+  if (weight) await page.getByLabel("金額計算方式").selectOption({ label: "重量清算" });
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText("区分を保存しました。").first()).toBeVisible();
 
@@ -155,4 +156,42 @@ test("新規 → 保存で H- の番号 → 開き直す → 一覧の合計と�
   await expect(page).toHaveURL(/\/harvests\?/, { timeout: 30_000 });
   await expect(page.getByText("条件に合う収穫はありません")).toBeVisible();
   await expect(page.getByRole("link", { name: `${documentNumber} の詳細` })).toHaveCount(0);
+});
+
+test("重量清算の収穫: 保存 → 直している間は［確定］できない → 明細の［確定］で「確定済み」（数量は読むだけ・消せない）→ ［確定を取り消す］で戻る", async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await logIn(page);
+  const { category, item } = await seed(page, true);
+
+  await page.goto("/harvests/new");
+  // 保存するまで確定は出ない
+  await fillLine(page, 1, category, `${item}：規格1`, "120", "0");
+  await expect(line(page, 1).getByRole("button", { name: "確定", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
+  await expect(page).toHaveURL(DETAIL_URL, { timeout: 30_000 });
+
+  const card = line(page, 1);
+  // 画面が保存済みと違う間は確定できない（保存済みの値で確定し、読み直しで入力が消えるため）
+  await card.getByLabel(/^数量/).fill("130");
+  await expect(card.getByRole("button", { name: "確定", exact: true })).toBeDisabled();
+  await expect(card).toContainText("保存してから確定してください。");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
+  await expect(card.getByRole("button", { name: "確定", exact: true })).toBeEnabled({ timeout: 30_000 });
+  await expect(card).not.toContainText("保存してから確定してください。");
+  await expect(card.getByLabel(/^数量/)).toHaveValue("130");
+  await card.getByRole("button", { name: "確定", exact: true }).click();
+  await expect(card).toContainText("確定済み", { timeout: 30_000 });
+  await expect(card.getByLabel(/^数量/)).toBeDisabled();
+  await expect(card.getByLabel("品目", { exact: true })).toBeDisabled();
+  await expect(card.getByRole("button", { name: "削除" })).toHaveCount(0);
+  // 単価は直せる
+  await expect(card.getByLabel(/^原価単価/)).toBeEnabled();
+
+  await card.getByRole("button", { name: "確定を取り消す" }).click();
+  await expect(card.getByRole("button", { name: "確定", exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(card.getByLabel(/^数量/)).toBeEnabled();
 });

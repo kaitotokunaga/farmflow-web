@@ -36,8 +36,12 @@ export type FlowPurchaseRow = {
   unitPriceTaxMode: "exclusive" | "inclusive";
   /** 支払に入っている（直せない） */
   paid: boolean;
-  /** 紐づいている販売（取り消していないもの）。件数と kg の合計は画面が出す */
+  /** 確定済み（在庫と紐づけの候補から消えている） */
+  fixed: boolean;
+  /** 紐づいている販売（取り消していないもの） */
   linkedSales: LinkedSale[];
+  /** 紐づいた販売の kg の合計 */
+  allocatedQuantity: string;
 };
 export type FlowSaleRow = {
   lineId: string;
@@ -139,6 +143,7 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
         lineAmount: purchaseLines.lineAmount,
         unitPriceTaxMode: purchaseLines.unitPriceTaxMode,
         settlementUnitId: purchaseDocuments.settlementUnitId,
+        fixedAt: purchaseLines.fixedAt,
       })
       .from(purchaseLines)
       .innerJoin(purchaseDocuments, eq(purchaseDocuments.id, purchaseLines.documentId))
@@ -193,21 +198,26 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
     shown.map((r) => r.lineId),
   );
   return {
-    purchases: shown.map((r) => ({
-      documentId: r.documentId,
-      version: r.version,
-      lineId: r.lineId,
-      purchaseDate: r.purchaseDate,
-      number: r.number,
-      specLabel: specTitle(r),
-      grossQuantity: keyOrNull(r.grossQuantity),
-      quantity: keyOrNull(r.quantity),
-      unitPrice: key(r.unitPrice),
-      lineAmount: r.lineAmount,
-      unitPriceTaxMode: r.unitPriceTaxMode,
-      paid: r.settlementUnitId !== null,
-      linkedSales: linked.get(r.lineId) ?? [],
-    })),
+    purchases: shown.map((r) => {
+      const linkedSales = linked.get(r.lineId) ?? [];
+      return {
+        documentId: r.documentId,
+        version: r.version,
+        lineId: r.lineId,
+        purchaseDate: r.purchaseDate,
+        number: r.number,
+        specLabel: specTitle(r),
+        grossQuantity: keyOrNull(r.grossQuantity),
+        quantity: keyOrNull(r.quantity),
+        unitPrice: key(r.unitPrice),
+        lineAmount: r.lineAmount,
+        unitPriceTaxMode: r.unitPriceTaxMode,
+        paid: r.settlementUnitId !== null,
+        fixed: r.fixedAt !== null,
+        linkedSales,
+        allocatedQuantity: linkedSales.reduce((sum, s) => sum.add(Decimal.parse(s.quantity)), Decimal.ZERO).toKey(),
+      };
+    }),
     purchaseTotals: {
       gross: key(pt.gross),
       settled: key(pt.settled),

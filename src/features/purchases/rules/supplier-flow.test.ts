@@ -5,6 +5,7 @@ import type { DateOnly } from "@/core/primitives";
 
 import {
   flowAmountText,
+  flowDifferenceText,
   flowPurchaseTotalText,
   flowUnitPriceText,
   parseFlowFilter,
@@ -62,5 +63,12 @@ describe("表示の整形", () => {
     );
     expect(flowPurchaseTotalText({ ...t, taxExcluded: 0, taxIncluded: 2000 })).toContain("金額 内税 2,000 円・");
     expect(flowPurchaseTotalText({ ...t, taxExcluded: 0, taxIncluded: 0 })).toContain("金額 外税 0 円・");
+  });
+
+  it("差は 総重量 − 紐づいた kg。越えると負（警告しない）、総重量が無ければ空", () => {
+    expect(flowDifferenceText("500", "300")).toBe("200");
+    expect(flowDifferenceText("10.5", "0")).toBe("10.5");
+    expect(flowDifferenceText("100", "120.5")).toBe("-20.5");
+    expect(flowDifferenceText(null, "300")).toBe("");
   });
 });

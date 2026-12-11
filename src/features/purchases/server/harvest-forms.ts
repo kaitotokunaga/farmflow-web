@@ -18,7 +18,12 @@ export const harvestCategoryCond = and(
   eq(itemCategories.allowsSettlementAdjustment, false),
 )!;
 
-export type HarvestFormCategory = { id: string; name: string; allowsAuxiliaryQuantity: boolean };
+export type HarvestFormCategory = {
+  id: string;
+  name: string;
+  allowsAuxiliaryQuantity: boolean;
+  pricingMode: "standard" | "weight_settlement";
+};
 export type HarvestFormData = {
   /** 対象の区分と、今の明細の区分（止めたものも） */
   categories: HarvestFormCategory[];
@@ -65,6 +70,7 @@ export async function getHarvestForm(id: string | null, db: Db = getDb()): Promi
       id: itemCategories.id,
       name: itemCategories.name,
       allowsAuxiliaryQuantity: itemCategories.allowsAuxiliaryQuantity,
+      pricingMode: itemCategories.pricingMode,
     })
     .from(itemCategories)
     .where(
