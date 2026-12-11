@@ -32,7 +32,7 @@ import {
   salesLineIssues,
   SHORTAGE_CONFIRM_REQUIRED_MESSAGE,
 } from "../rules/sales-input";
-import { formatStockBadge, stockForecast } from "../rules/stock-forecast";
+import { formatStockBadge, lineStockForecasts } from "../rules/stock-forecast";
 import type { AllocationCandidate } from "../server/allocation-candidates";
 import type { SalesFormData, SalesFormLine } from "../server/sales-forms";
 import { AllocationEditor } from "./allocation-editor";
@@ -248,8 +248,9 @@ export function SalesForm({
   };
   const stockOf = (l: LineState): { ok: boolean; text: string } | null => {
     const c = categoryOf(l);
-    const quantity = tryParseDecimalInput(l.quantity);
-    if (!c || l.specId === "" || quantity === null) return null;
+    // 数量が空でも品目を選んだら 0 として出す（WinUI 版と同じ）
+    const quantity = tryParseDecimalInput(l.quantity) ?? Decimal.ZERO;
+    if (!c || l.specId === "") return null;
     const uses = usesOf(
       c,
       l.specId,
@@ -260,17 +261,13 @@ export function SalesForm({
         : null,
     );
     if (!uses) return null;
-    const own = savedUses(l.id);
-    const forecasts = uses.map((u) => {
-      const balance = data.stock.find((b) => b.specId === u.specId && b.partnerId === u.partnerId);
-      const ownQuantity = own
-        .filter((o) => o.specId === u.specId && o.partnerId === u.partnerId)
-        .reduce((sum, o) => sum.add(o.quantity), Decimal.ZERO);
-      return { use: u, f: stockForecast(Decimal.parse(balance?.quantity ?? "0").add(ownQuantity), u.quantity) };
-    });
-    const shown = forecasts.find((x) => !x.f.ok) ?? forecasts[0];
-    const text = formatStockBadge(shown.f, unitOf(l));
-    return { ok: shown.f.ok, text: forecasts.length > 1 ? `${shown.use.partnerName}: ${text}` : text };
+    // 同じキー（同じ仕入先の 2 つの仕入など）は足してから見る（サーバーの在庫不足の判定と同じ）
+    const forecasts = lineStockForecasts(uses, savedUses(l.id), (specId, partnerId) =>
+      Decimal.parse(data.stock.find((b) => b.specId === specId && b.partnerId === partnerId)?.quantity ?? "0"),
+    );
+    const shown = forecasts.find((x) => !x.forecast.ok) ?? forecasts[0];
+    const text = formatStockBadge(shown.forecast, unitOf(l));
+    return { ok: shown.forecast.ok, text: forecasts.length > 1 ? `${shown.use.partnerName}: ${text}` : text };
   };
 
   const patchLine = (key: string, patch: Partial<LineState>) =>
@@ -294,8 +291,8 @@ export function SalesForm({
     patchLine(l.key, {
       specId,
       // 販売日を後で変えても引き直さない（仕入と同じ）
+      // 外税／内税はそのまま（WinUI 版は単価と税率だけを入れ直す）
       unitPrice: specId === "" ? l.unitPrice : String(resolveUnitPrice(data.prices, specId, date, "sales")),
-      unitPriceTaxMode: "exclusive",
       taxCategoryId: defaultTax(l.categoryId) || l.taxCategoryId,
       // 規格が変わると紐づけの候補が変わる
       allocations: [],

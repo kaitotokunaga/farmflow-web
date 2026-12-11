@@ -395,6 +395,51 @@ describe("saveSales", () => {
       await expect(edit("600", 2)).rejects.toThrow(SHORTAGE_CONFIRM_REQUIRED_MESSAGE);
     }));
 
+  it("在庫不足は明細の中では在庫のキーごとに足して見る: 同じ仕入先の 2 つの仕入へ 300 + 200（在庫 400）は確認が要る。仕入先が別なら別々に見る", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const p1 = await seedPurchaseLine(db, s, { gross: "200" });
+      const p2 = await seedPurchaseLine(db, s, { partnerId: p1.partnerId, gross: "200" });
+      expect(await stock(db, s.specId, p1.partnerId)).toBe(400);
+      const form = (allocations: { purchaseLineId: string; quantity: string }[], shortageConfirmed: boolean) =>
+        salesForm({ customerId: s.customerId, shortageConfirmed, lines: [s.line(allocations)] });
+      const same = [
+        { purchaseLineId: p1.purchaseLineId, quantity: "300" },
+        { purchaseLineId: p2.purchaseLineId, quantity: "200" },
+      ];
+      // 紐づけ 1 つずつなら 300・200 とも 400 に足りるが、同じキーなので 500 で見て 100 不足
+      await expect(saveSales(USER, form(same, false), db)).rejects.toThrow(SHORTAGE_CONFIRM_REQUIRED_MESSAGE);
+      expect(await db.select().from(salesDocuments)).toEqual([]);
+      expect((await saveSales(USER, form(same, true), db)).version).toBe(1);
+      expect(await stock(db, s.specId, p1.partnerId)).toBe(-100);
+      // 田中（1000）と佐藤（400）へ 300 + 200 は、仕入先ごとに足りるので確認は要らない
+      const apart = [
+        { purchaseLineId: s.tanaka.purchaseLineId, quantity: "300" },
+        { purchaseLineId: s.sato.purchaseLineId, quantity: "200" },
+      ];
+      expect((await saveSales(USER, form(apart, false), db)).version).toBe(1);
+    }));
+
+  it("仕入の残りを超えて紐づけても保存できる（残りは負になるだけ。在庫が足りていれば確認も要らない）", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      // 佐藤の仕入の明細は総重量 400。別の仕入（同じ仕入先）で在庫は足りるようにしておく
+      await seedPurchaseLine(db, s, { partnerId: s.sato.partnerId, gross: "1000" });
+      const r = await saveSales(
+        USER,
+        salesForm({
+          customerId: s.customerId,
+          shortageConfirmed: false,
+          lines: [s.line([{ purchaseLineId: s.sato.purchaseLineId, quantity: "500" }])],
+        }),
+        db,
+      );
+      expect(r.version).toBe(1);
+      expect(await elsewhere(db, s.specId, s.sato.purchaseLineId)).toBe("500");
+      const [line] = await linesOf(db, r.id);
+      expect((await allocsOf(db, line.id)).map((a) => Number(a.quantity))).toEqual([500]);
+    }));
+
   it("取り消すと版が上がり voided_at が入り、残りと在庫から外れる（Review Focus 3）。二度目と編集は拒む", () =>
     withRollback(async (db) => {
       const s = await setup(db);

@@ -44,7 +44,7 @@ import {
   type SaveSalesInput,
   SHORTAGE_CONFIRM_REQUIRED_MESSAGE,
 } from "../rules/sales-input";
-import { stockForecast } from "../rules/stock-forecast";
+import { lineStockForecasts } from "../rules/stock-forecast";
 import { SalesSnapshot } from "../rules/version-snapshot";
 
 export { RENUMBER_REQUIRED_MESSAGE, SHORTAGE_CONFIRM_REQUIRED_MESSAGE };
@@ -323,10 +323,9 @@ export async function saveSales(
     if (messages.length > 0)
       throw new BusinessError("invalid_input", messages[0] ?? INVALID_INPUT_MESSAGE, fieldErrors);
 
-    // 在庫不足（WinUI 版と同じ明細ごと）: 現在庫 = 在庫ビューの残り + 編集なら同じ明細の保存済みの量、見込み = 現在庫 - 明細の量。
-    // 1 つでも不足なら、確認が無い限り拒む（画面の明細ごとのバッジと同じ stockForecast）
+    // 在庫不足（WinUI 版と同じ明細ごと）: 明細の引き当てを在庫のキーごとに足し、現在庫 = 在庫ビューの残り + 編集なら同じ明細の保存済みの量。
+    // 1 つでも不足なら、確認が無い限り拒む（画面の明細ごとのバッジと同じ lineStockForecasts）
     if (!input.shortageConfirmed) {
-      const keyOf = (specId: string, partnerId: string | null) => `${specId}:${partnerId ?? ""}`;
       type Use = { specId: string; partnerId: string | null; quantity: Decimal };
       const usesOf = (
         category: { tracksInventory: boolean; splitInventoryBySupplier: boolean },
@@ -407,17 +406,14 @@ export async function saveSales(
         specIds.length === 0
           ? []
           : await tx.select().from(inventoryBalances).where(inArray(inventoryBalances.specId, specIds));
+      const balanceOf = (specId: string, partnerId: string | null) => {
+        const row = balances.find((b) => b.specId === specId && b.partnerId === partnerId);
+        return row ? dec(row.quantity) : Decimal.ZERO;
+      };
       for (const [i, uses] of wanted.entries()) {
         const own = lines[i].line.id === null ? [] : (saved.get(lines[i].line.id as string) ?? []);
-        for (const u of uses) {
-          const row = balances.find((b) => b.specId === u.specId && b.partnerId === u.partnerId);
-          const ownQuantity = own
-            .filter((o) => keyOf(o.specId, o.partnerId) === keyOf(u.specId, u.partnerId))
-            .reduce((sum, o) => sum.add(o.quantity), Decimal.ZERO);
-          const current = (row ? dec(row.quantity) : Decimal.ZERO).add(ownQuantity);
-          if (!stockForecast(current, u.quantity).ok)
-            throw new BusinessError("rule_violation", SHORTAGE_CONFIRM_REQUIRED_MESSAGE);
-        }
+        if (lineStockForecasts(uses, own, balanceOf).some((x) => !x.forecast.ok))
+          throw new BusinessError("rule_violation", SHORTAGE_CONFIRM_REQUIRED_MESSAGE);
       }
     }
 

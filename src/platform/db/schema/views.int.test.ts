@@ -384,8 +384,9 @@ async function allocatedFixture(db: Db) {
   await purchase(db, { partner: PA }, [{ spec: S_SPLIT, partner: PA, qty: "1000", id: P1 }]);
   await purchase(db, { partner: PB }, [{ spec: S_SPLIT, partner: PB, qty: "400", id: P2 }]);
   const doc = await sales(db, { customer: PB }, [{ spec: S_SPLIT, partner: PB, qty: "500", id: SL }]);
-  await link(db, SL, P1, 300, 1);
+  // 並び順の逆に入れる（付帯の「先頭の紐づけ」が入れた順でなく sort_order で決まるのを確かめる）
   await link(db, SL, P2, 200, 2);
+  await link(db, SL, P1, 300, 1);
   return { SL, doc };
 }
 
