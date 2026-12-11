@@ -14,6 +14,8 @@ import { Decimal } from "@/core/decimal";
 import { allocatedLineMessage } from "../rules/purchase-input";
 
 export type LinkedSale = {
+  /** 紐づけ（sales_line_allocations）の id。振り分けで新しい明細へ移すときに選ぶ */
+  allocationId: string;
   salesDocumentId: string;
   salesLineId: string;
   documentNumber: string;
@@ -29,6 +31,7 @@ export async function readLinkedSales(db: Db, purchaseLineIds: readonly string[]
   const rows = await db
     .select({
       purchaseLineId: salesLineAllocations.purchaseLineId,
+      allocationId: salesLineAllocations.id,
       salesDocumentId: salesDocuments.id,
       salesLineId: salesLines.id,
       documentNumber: salesDocuments.documentNumber,

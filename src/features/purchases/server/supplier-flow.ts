@@ -1,7 +1,7 @@
 // 責務: 仕入先ごとの流れの読み出し（選択肢・仕入の明細・販売の明細・合計）。設計 2026-12-09-supplier-flow §4.2–§4.4
 import "server-only";
 
-import { and, asc, eq, gte, isNull, lte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 
 import { Decimal } from "@/core/decimal";
 import { getDb, type Db } from "@/platform/db/client";
@@ -10,6 +10,7 @@ import {
   items,
   partners,
   purchaseDocuments,
+  purchaseLineAuxiliaries,
   purchaseLines,
   salesDocuments,
   salesLines,
@@ -42,6 +43,8 @@ export type FlowPurchaseRow = {
   linkedSales: LinkedSale[];
   /** 紐づいた販売の kg の合計 */
   allocatedQuantity: string;
+  /** 付帯数量（振り分けで区分ごとに分ける。数量は末尾の 0 を落とした文字列） */
+  auxiliaries: { typeId: string; name: string; unitName: string; quantity: string }[];
 };
 export type FlowSaleRow = {
   lineId: string;
@@ -193,10 +196,13 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
   ]);
 
   const shown = purchaseRows.slice(0, FLOW_ROW_LIMIT);
-  const linked = await readLinkedSales(
-    db,
-    shown.map((r) => r.lineId),
-  );
+  const shownIds = shown.map((r) => r.lineId);
+  const [linked, auxiliaries] = await Promise.all([
+    readLinkedSales(db, shownIds),
+    shownIds.length === 0
+      ? []
+      : db.select().from(purchaseLineAuxiliaries).where(inArray(purchaseLineAuxiliaries.lineId, shownIds)),
+  ]);
   return {
     purchases: shown.map((r) => {
       const linkedSales = linked.get(r.lineId) ?? [];
@@ -216,6 +222,14 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
         fixed: r.fixedAt !== null,
         linkedSales,
         allocatedQuantity: linkedSales.reduce((sum, s) => sum.add(Decimal.parse(s.quantity)), Decimal.ZERO).toKey(),
+        auxiliaries: auxiliaries
+          .filter((a) => a.lineId === r.lineId)
+          .map((a) => ({
+            typeId: a.auxiliaryQuantityTypeId,
+            name: a.name,
+            unitName: a.unitName,
+            quantity: key(a.quantity),
+          })),
       };
     }),
     purchaseTotals: {

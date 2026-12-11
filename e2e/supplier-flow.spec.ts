@@ -1,4 +1,4 @@
-// 責務: 仕入先ごとの流れ（仕入一覧の未確定の行から開く → 左に仕入・右に販売と合計 → 総重量の一部を振り分け → その行で清算重量・単価を入れて確定 → 詳細と一致）
+// 責務: 仕入先ごとの流れ（仕入一覧の未確定の行から開く → 左に仕入・右に販売と合計 → 総重量・付帯数量の一部と紐づけを振り分け → その行で清算重量・単価を入れて確定 → 詳細と一致）
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
 
@@ -26,6 +26,11 @@ async function seed(page: Page) {
   await page.getByLabel("金額計算方式").selectOption({ label: "重量清算" });
   await page.getByRole("checkbox", { name: "在庫管理を利用する" }).check();
   await page.getByRole("checkbox", { name: "在庫を仕入先で分ける" }).check();
+  // 付帯数量（「新しい付帯」・kg）を 1 つ
+  await page.getByRole("checkbox", { name: "付帯数量を利用する" }).check();
+  const aux = page.getByRole("region", { name: "付帯数量区分" });
+  await aux.getByRole("button", { name: "追加" }).click();
+  await aux.getByLabel("単位").selectOption({ label: "kg" });
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText("区分を保存しました。").first()).toBeVisible();
 
@@ -50,8 +55,8 @@ async function seed(page: Page) {
   return { category, item, partner, customer };
 }
 
-/** 販売の画面はまだ無いので、販売は SQL で入れる（後片付けが E2E の得意先・品目の販売を消す） */
-async function insertSale(o: { item: string; partner: string; customer: string; date: string }) {
+/** 販売は SQL で入れ、仕入の明細に 30kg 紐づける（後片付けが E2E の得意先・品目の販売を消す） */
+async function insertSale(o: { item: string; partner: string; customer: string; date: string; purchase: string }) {
   const url = process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE!;
   // 後片付けと同じく、手元の旧データ（postgres）でない DB にだけ書く
   const { hostname, pathname } = new URL(url);
@@ -61,11 +66,14 @@ async function insertSale(o: { item: string; partner: string; customer: string; 
   try {
     await sql`with d as (
         insert into sales_documents (document_number, sales_date, customer_id, rounding_method)
-        values (${unique("E2E-S")}, ${o.date}, (select id from partners where name = ${o.customer}), 'floor') returning id)
-      insert into sales_lines (document_id, line_no, spec_id, source_partner_id, quantity, unit_price, unit_price_tax_mode, tax_category_id, line_amount)
+        values (${unique("E2E-S")}, ${o.date}, (select id from partners where name = ${o.customer}), 'floor') returning id),
+      l as (insert into sales_lines (document_id, line_no, spec_id, source_partner_id, quantity, unit_price, unit_price_tax_mode, tax_category_id, line_amount)
       select d.id, 1, s.id, (select id from partners where name = ${o.partner}), 30, 120, 'exclusive', c.default_tax_category_id, 3600
       from d, specs s join items i on i.id = s.item_id join item_categories c on c.id = i.category_id
-      where i.name = ${o.item} limit 1`;
+      where i.name = ${o.item} limit 1 returning id)
+      insert into sales_line_allocations (sales_line_id, purchase_line_id, quantity, sort_order)
+      select l.id, pl.id, 30, 0 from l, purchase_lines pl join purchase_documents pd on pd.id = pl.document_id
+      where pd.document_number = ${o.purchase}`;
   } finally {
     await sql.end();
   }
@@ -92,6 +100,7 @@ test("仕入先ごとの流れ: 一覧の未確定から開く → 左に仕入�
     .getByLabel(/^総重量/)
     .fill("50");
   await line(page, 1).getByLabel("単価(円)").fill("10");
+  await line(page, 1).getByLabel("新しい付帯(kg)").fill("10");
   const [y, m] = (await page.getByLabel("仕入日").inputValue()).split("-").map(Number);
   const prevFrom = new Date(Date.UTC(y, m - 2, 1)).toISOString().slice(0, 10);
   const prevTo = new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10);
@@ -102,7 +111,7 @@ test("仕入先ごとの流れ: 一覧の未確定から開く → 左に仕入�
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   const detailUrl = page.url();
   const documentNumber = await page.getByLabel("仕入番号").inputValue();
-  await insertSale({ item, partner, customer, date: purchaseDate });
+  await insertSale({ item, partner, customer, date: purchaseDate, purchase: documentNumber });
 
   const purchases = page.getByRole("region", { name: "仕入", exact: true });
   const sales = page.getByRole("region", { name: "販売", exact: true });
@@ -144,15 +153,22 @@ test("仕入先ごとの流れ: 一覧の未確定から開く → 左に仕入�
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
-  await test.step("未確定の行で［振り分け］→ 総重量 20・清算重量 19・単価 10 → 元の行は 30 で未確定、その下に 20 の確定した行。合計の総重量は 50 のまま", async () => {
+  await test.step("未確定の行で［振り分け］→ 総重量 20・清算重量 19・単価 10・付帯 4・紐づけを新しい明細へ → 元の行は 30 で未確定、その下に 20 の清算重量の入った行。合計の総重量は 50 のまま", async () => {
     await row.getByRole("button", { name: "振り分け" }).click();
     const form = purchases.locator("tbody tr").filter({ has: page.getByLabel("振り分ける総重量") });
     // 全部は振り分けられない
     await form.getByLabel("振り分ける総重量").fill("50");
     await form.getByLabel("振り分けの清算重量").fill("19");
     await form.getByLabel("振り分けの単価").fill("10");
+    // 付帯は元（10）より多くは分けられない
+    await purchases.getByLabel("振り分ける新しい付帯(kg)").fill("11");
+    const allocation = purchases.getByLabel(/^販売 .* 30kg の紐づけ$/);
+    await expect(allocation.locator("option:checked")).toHaveText("元に残す");
+    await allocation.selectOption({ label: "新しい明細へ移す" });
     await form.getByRole("button", { name: "保存" }).click();
     await expect(form).toContainText("元の総重量より小さい値を入れてください。");
+    await expect(purchases).toContainText("元の付帯数量より小さい値を入れてください。");
+    await purchases.getByLabel("振り分ける新しい付帯(kg)").fill("4");
     await page.screenshot({ path: `${SHOT_DIR}/supplier-flow-split.png`, fullPage: true });
     await form.getByLabel("振り分ける総重量").fill("20");
     await form.getByRole("button", { name: "保存" }).click();
@@ -161,6 +177,9 @@ test("仕入先ごとの流れ: 一覧の未確定から開く → 左に仕入�
     await expect(row.first()).toContainText("未確定");
     await expect(row.nth(1)).toContainText("20");
     await expect(row.nth(1)).toContainText("190");
+    // 紐づけは新しい明細へ移った
+    await expect(row.first().getByRole("button", { name: "30kg" })).toHaveCount(0);
+    await expect(row.nth(1).getByRole("button", { name: "30kg" })).toBeVisible();
     await expect(purchases.getByRole("status", { name: "仕入の合計" })).toContainText("総重量 50");
     await expect(purchases.getByRole("status", { name: "仕入の合計" })).toContainText("未確定 1 件");
   });
@@ -183,6 +202,8 @@ test("仕入先ごとの流れ: 一覧の未確定から開く → 左に仕入�
     await expect(line(page, 1).getByLabel("単価(円)")).toHaveValue("12");
     await expect(line(page, 2).getByLabel(/^総重量/)).toHaveValue("20");
     await expect(line(page, 2).getByLabel(/^清算重量/)).toHaveValue("19");
+    await expect(line(page, 1).getByLabel("新しい付帯(kg)")).toHaveValue("6");
+    await expect(line(page, 2).getByLabel("新しい付帯(kg)")).toHaveValue("4");
     await expect(page.getByRole("region", { name: "合計" })).toContainText("外税 670 円");
   });
 });

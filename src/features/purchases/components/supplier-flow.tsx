@@ -8,6 +8,7 @@ import { FormMessage } from "@/components/form/field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateSlash } from "@/core/date-only";
@@ -35,16 +36,17 @@ type Settle = (input: {
   quantity: string;
   unitPrice: string;
 }) => Promise<ActionResult<{ id: string; version: number }>>;
-type Split = (input: {
-  documentId: string;
-  version: number;
-  lineId: string;
+type SplitValues = {
   grossQuantity: string;
   quantity: string;
   unitPrice: string;
-}) => Promise<ActionResult<{ id: string; version: number }>>;
+  auxiliaries: { auxiliaryQuantityTypeId: string; quantity: string }[];
+  moveAllocationIds: string[];
+};
+type Split = (
+  input: { documentId: string; version: number; lineId: string } & SplitValues,
+) => Promise<ActionResult<{ id: string; version: number }>>;
 type Fix = (input: { documentId: string; version: number; lineId: string }) => Promise<ActionResult<unknown>>;
-type SplitValues = { grossQuantity: string; quantity: string; unitPrice: string };
 type Editing = { lineId: string; mode: "settle" | "split" } | null;
 
 const num = "text-right tabular-nums";
@@ -307,7 +309,10 @@ function SaveCancel({ pending, onSave, onCancel }: { pending: boolean; onSave: (
   );
 }
 
-/** 元の行の下に開く。振り分けた分が確定した明細として元の明細の後ろに足される */
+/**
+ * 元の行の下に開く。振り分けた分が清算重量の入った明細として元の明細の後ろに足される。
+ * 付帯数量は区分ごとに分ける数（既定 0）、紐づけは丸ごと元に残すか新しい明細へ移す（既定は元に残す。設計 2026-12-11 §4.5）
+ */
 function SplitRow({
   row,
   errors,
@@ -325,35 +330,103 @@ function SplitRow({
     grossQuantity: "",
     quantity: "",
     unitPrice: row.unitPrice,
+    auxiliaries: row.auxiliaries.map((a) => ({ auxiliaryQuantityTypeId: a.typeId, quantity: "0" })),
+    moveAllocationIds: [],
   });
-  const set = (k: keyof SplitValues) => (value: string) => setV((o) => ({ ...o, [k]: value }));
+  const set = (k: "grossQuantity" | "quantity" | "unitPrice") => (value: string) => setV((o) => ({ ...o, [k]: value }));
+  const setAux = (typeId: string) => (quantity: string) =>
+    setV((o) => ({
+      ...o,
+      auxiliaries: o.auxiliaries.map((a) => (a.auxiliaryQuantityTypeId === typeId ? { ...a, quantity } : a)),
+    }));
+  const setMove = (allocationId: string, move: boolean) =>
+    setV((o) => ({
+      ...o,
+      moveAllocationIds: move
+        ? [...o.moveAllocationIds, allocationId]
+        : o.moveAllocationIds.filter((id) => id !== allocationId),
+    }));
+  const extra = row.auxiliaries.length > 0 || row.linkedSales.length > 0;
   return (
-    <TableRow className="bg-muted/40 hover:bg-muted/40">
-      <TableCell colSpan={3} className="align-top text-sm text-muted-foreground">
-        振り分け（残りは未確定のまま）
-      </TableCell>
-      <NumField
-        label="振り分ける総重量"
-        value={v.grossQuantity}
-        onChange={set("grossQuantity")}
-        errors={errors.fields.grossQuantity}
-      />
-      <TableCell colSpan={2} />
-      <NumField
-        label="振り分けの清算重量"
-        value={v.quantity}
-        onChange={set("quantity")}
-        errors={errors.fields.quantity}
-      />
-      <NumField
-        label="振り分けの単価"
-        value={v.unitPrice}
-        onChange={set("unitPrice")}
-        errors={errors.fields.unitPrice}
-      />
-      <TableCell />
-      <SaveCancel pending={pending} onSave={() => onSave(v)} onCancel={onCancel} />
-    </TableRow>
+    <>
+      <TableRow className="bg-muted/40 hover:bg-muted/40">
+        <TableCell colSpan={3} className="align-top text-sm text-muted-foreground">
+          振り分け（残りは未確定のまま）
+        </TableCell>
+        <NumField
+          label="振り分ける総重量"
+          value={v.grossQuantity}
+          onChange={set("grossQuantity")}
+          errors={errors.fields.grossQuantity}
+        />
+        <TableCell colSpan={2} />
+        <NumField
+          label="振り分けの清算重量"
+          value={v.quantity}
+          onChange={set("quantity")}
+          errors={errors.fields.quantity}
+        />
+        <NumField
+          label="振り分けの単価"
+          value={v.unitPrice}
+          onChange={set("unitPrice")}
+          errors={errors.fields.unitPrice}
+        />
+        <TableCell />
+        <SaveCancel pending={pending} onSave={() => onSave(v)} onCancel={onCancel} />
+      </TableRow>
+      {extra && (
+        <TableRow className="bg-muted/40 hover:bg-muted/40">
+          <TableCell colSpan={10} className="align-top whitespace-normal">
+            <div className="flex flex-wrap items-start gap-4">
+              {row.auxiliaries.map((a) => {
+                const label = `振り分ける${a.name}(${a.unitName})`;
+                const fieldErrors = errors.fields[`auxiliaries.${a.typeId}`] ?? errors.fields.auxiliaries;
+                return (
+                  <label key={a.typeId} className="flex flex-col gap-1 text-sm">
+                    <span>
+                      {label}（元 {a.quantity}）
+                    </span>
+                    <Input
+                      aria-label={label}
+                      inputMode="decimal"
+                      className="w-24 text-right tabular-nums"
+                      value={v.auxiliaries.find((x) => x.auxiliaryQuantityTypeId === a.typeId)?.quantity ?? ""}
+                      aria-invalid={fieldErrors ? true : undefined}
+                      onChange={(e) => setAux(a.typeId)(e.target.value)}
+                    />
+                    {fieldErrors?.map((m) => (
+                      <span key={m} className="max-w-48 text-xs text-destructive">
+                        {m}
+                      </span>
+                    ))}
+                  </label>
+                );
+              })}
+              {row.linkedSales.map((s) => {
+                const label = `販売 ${s.documentNumber} ${s.customerName} ${s.quantity}kg の紐づけ`;
+                return (
+                  <label key={s.allocationId} className="flex flex-col gap-1 text-sm">
+                    <span>
+                      販売 {s.documentNumber} {s.customerName} {s.quantity}kg
+                    </span>
+                    <NativeSelect
+                      aria-label={label}
+                      className="w-44"
+                      value={v.moveAllocationIds.includes(s.allocationId) ? "move" : "keep"}
+                      onChange={(e) => setMove(s.allocationId, e.target.value === "move")}
+                    >
+                      <option value="keep">元に残す</option>
+                      <option value="move">新しい明細へ移す</option>
+                    </NativeSelect>
+                  </label>
+                );
+              })}
+            </div>
+          </TableCell>
+        </TableRow>
+      )}
+    </>
   );
 }
 

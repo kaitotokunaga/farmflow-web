@@ -1,8 +1,13 @@
-// 責務: sales 機能の公開面（入力の検証と、読み出し・保存・削除・出荷の切替・紐づけ先の候補）。画面の部品は rules/ を直接 import する
+// 責務: sales 機能の公開面（入力の検証と、読み出し・保存・削除・出荷の切替・紐づけ先の候補・版の中身）。画面の部品は rules/ を直接 import する
 export { DeleteSalesInput, SaveSalesInput, SetShippingInput } from "./rules/sales-input";
 export { getSalesForm, listSalesCategories, type SalesFormData } from "./server/sales-forms";
 export { listAllocationCandidates, type AllocationCandidate } from "./server/allocation-candidates";
-export { RENUMBER_REQUIRED_MESSAGE, SHORTAGE_CONFIRM_REQUIRED_MESSAGE, saveSales } from "./server/save-sales";
+export {
+  readSalesSnapshot,
+  RENUMBER_REQUIRED_MESSAGE,
+  SHORTAGE_CONFIRM_REQUIRED_MESSAGE,
+  saveSales,
+} from "./server/save-sales";
 export { deleteSales } from "./server/delete-sales";
 export { setShippingStatus } from "./server/set-shipping";
 export {
