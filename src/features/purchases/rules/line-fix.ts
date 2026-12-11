@@ -48,3 +48,9 @@ export function fixedLinesRefusal(
   }
   return null;
 }
+
+/** 仕入・収穫の削除（取消）で、確定した明細があれば番号の若いものの文言（無ければ null） */
+export function voidFixedRefusal(lines: readonly { lineNo: number; fixed: boolean }[]): string | null {
+  const first = lines.filter((l) => l.fixed).sort((a, b) => a.lineNo - b.lineNo)[0];
+  return first ? fixedLineMessage(first.lineNo, "仕入を削除できません") : null;
+}

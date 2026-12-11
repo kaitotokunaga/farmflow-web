@@ -86,6 +86,8 @@ export function SalesLineCard({
   onToggleDeleted: () => void;
 }) {
   const disabled = readOnly || line.deleted;
+  // 確定した仕入の明細への紐づけがある明細は、区分・品目と明細の削除を変えられない（設計 2026-12-11 §4.3）
+  const fixedLink = line.allocations.some((a) => a.fixed);
   const unit = specs.find((s) => s.id === line.specId)?.unitName;
   const weight = category?.pricingMode === "weight_settlement";
   const withUnit = (label: string) => (unit ? `${label}(${unit})` : label);
@@ -133,7 +135,7 @@ export function SalesLineCard({
             {stock.text}
           </Badge>
         )}
-        {!readOnly && (
+        {!readOnly && !fixedLink && (
           <Button type="button" variant="outline" size="sm" onClick={onToggleDeleted}>
             {line.deleted ? "復元" : "削除"}
           </Button>
@@ -163,7 +165,7 @@ export function SalesLineCard({
           <NativeSelect
             id={id("categoryId")}
             value={line.categoryId}
-            disabled={disabled}
+            disabled={disabled || fixedLink}
             aria-invalid={!!errors("categoryId")}
             onChange={(e) => onCategoryChange(e.target.value)}
           >
@@ -179,7 +181,7 @@ export function SalesLineCard({
           <NativeSelect
             id={id("specId")}
             value={line.specId}
-            disabled={disabled}
+            disabled={disabled || fixedLink}
             aria-invalid={!!errors("specId")}
             onChange={(e) => onSpecChange(e.target.value)}
           >

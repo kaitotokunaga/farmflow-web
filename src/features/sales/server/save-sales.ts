@@ -361,21 +361,24 @@ export async function saveSales(
         allocations,
       };
     });
-    const messages = Object.values(fieldErrors).flat();
-    if (messages.length > 0)
-      throw new BusinessError("invalid_input", messages[0] ?? INVALID_INPUT_MESSAGE, fieldErrors);
-
-    // 確定した明細への保存済みの紐づけは、同じ販売明細・同じ kg のまま残す（設計 2026-12-11 §4.3）
+    // 確定した明細への保存済みの紐づけは、同じ販売明細・同じ品目・同じ kg のまま残す（設計 2026-12-11 §4.3）。
+    // 区分・品目を変えた・明細を消した・別の明細へ移したときも、明細の誤りより先にこの文言で拒む
     const changedFixed = changedFixedAllocation(
       savedAllocs.flatMap((a) => {
         const t = targets.get(a.purchaseLineId);
         return t?.fixed ? [{ ...a, quantity: dec(a.quantity), documentNumber: t.documentNumber }] : [];
       }),
       lines.flatMap((l) =>
-        l.allocations.map((a) => ({ salesLineId: l.line.id, purchaseLineId: a.purchaseLineId, quantity: a.quantity })),
+        l.allocations
+          .filter((a) => targets.get(a.purchaseLineId)?.specId === l.line.specId)
+          .map((a) => ({ salesLineId: l.line.id, purchaseLineId: a.purchaseLineId, quantity: a.quantity })),
       ),
     );
     if (changedFixed) throw new BusinessError("rule_violation", fixedAllocationMessage(changedFixed));
+
+    const messages = Object.values(fieldErrors).flat();
+    if (messages.length > 0)
+      throw new BusinessError("invalid_input", messages[0] ?? INVALID_INPUT_MESSAGE, fieldErrors);
 
     // 在庫不足（WinUI 版と同じ明細ごと）: 明細の引き当てを在庫のキーごとに足し、現在庫 = 在庫ビューの残り + 編集なら同じ明細の保存済みの量。
     // 引き当ては在庫ビューと同じ数え方（stockUses）。1 つでも不足なら、確認が無い限り拒む（画面の明細ごとのバッジと同じ lineStockForecasts）

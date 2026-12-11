@@ -1,7 +1,7 @@
 // 責務: 仕入明細の振り分け（元の明細から総重量・付帯数量の一部を切り出して後ろに足し、選んだ販売の紐づけを付け替える）を 1 トランザクションで通す。設計 2026-12-10-purchase-line-split §4.3・2026-12-11-purchase-fix-and-inbound-removal §4.5・§4.6
 import "server-only";
 
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
 
 import { readSalesSnapshot } from "@/features/sales";
 import { getDb, type Db } from "@/platform/db/client";
@@ -14,7 +14,7 @@ import {
 } from "@/platform/db/schema";
 import { BusinessError, conflict, INVALID_INPUT_MESSAGE } from "@/platform/errors";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
-import { appendVersion } from "@/platform/tx/version";
+import { appendVersion, bumpVersion } from "@/platform/tx/version";
 
 import { fixedLineMessage } from "../rules/line-fix";
 import { isSplittable, splitAuxiliaries, splitLine, type SplitLineInput } from "../rules/line-split";
@@ -34,14 +34,12 @@ async function lockMovedSales(tx: Db, allocationIds: readonly string[]) {
       .where(inArray(salesLineAllocations.id, [...allocationIds]))
   ).map((r) => r.id);
   if (docIds.length === 0) return [];
-  return (
-    await tx
-      .select({ id: salesDocuments.id })
-      .from(salesDocuments)
-      .where(inArray(salesDocuments.id, docIds))
-      .orderBy(asc(salesDocuments.id))
-      .for("update")
-  ).map((r) => r.id);
+  return await tx
+    .select({ id: salesDocuments.id, version: salesDocuments.version })
+    .from(salesDocuments)
+    .where(inArray(salesDocuments.id, docIds))
+    .orderBy(asc(salesDocuments.id))
+    .for("update");
 }
 
 export async function splitPurchaseLine(
@@ -87,7 +85,8 @@ export async function splitPurchaseLine(
             isNull(salesDocuments.voidedAt),
           ),
         );
-      if (moving.length !== moveIds.length || moving.some((m) => !lockedSales.includes(m.documentId))) throw conflict();
+      if (moving.length !== moveIds.length || moving.some((m) => !lockedSales.some((s) => s.id === m.documentId)))
+        throw conflict();
     }
 
     // isSplittable が総重量が null でないことを確かめた
@@ -123,12 +122,8 @@ export async function splitPurchaseLine(
         .set({ purchaseLineId: added.id })
         .where(inArray(salesLineAllocations.id, moveIds));
       // 紐づけを移した販売に変更の版を足す（請求に入っていても金額は変わらないので通す）
-      for (const id of lockedSales) {
-        const [{ version }] = await tx
-          .update(salesDocuments)
-          .set({ version: sql`${salesDocuments.version} + 1` })
-          .where(eq(salesDocuments.id, id))
-          .returning({ version: salesDocuments.version });
+      for (const { id, version: locked } of lockedSales) {
+        const version = await bumpVersion(tx, salesDocuments, id, locked);
         await appendVersion(tx, "sales", id, version, "updated", await readSalesSnapshot(tx, id));
       }
     }

@@ -14,7 +14,7 @@ import {
 } from "@/platform/db/schema";
 import { BusinessError, CONFLICT_MESSAGE, NOT_FOUND_MESSAGE } from "@/platform/errors";
 import { FixLineInput, fixPurchaseLine, SettleLineInput, settlePurchaseLine } from "@/features/purchases";
-import { seedCategory, USER } from "@/testing/purchase-fixtures";
+import { seedCategory, seedSpec, USER } from "@/testing/purchase-fixtures";
 import { salesForm, salesLine, seedPurchaseLine, setupSales } from "@/testing/sales-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
@@ -578,6 +578,53 @@ describe("確定した仕入の明細への紐づけ（設計 2026-12-11 §4.3�
         [s.tanaka.purchaseLineId, 300],
         [s.sato.purchaseLineId, 200],
       ]);
+    }));
+
+  it("確定した明細へ紐づく販売明細の品目を変える・紐づけを別の明細へ移す・明細を消すと、明細の誤りより先に確定の文言で拒む", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const { id } = await saveSales(
+        USER,
+        salesForm({
+          customerId: s.customerId,
+          lines: [
+            s.line([{ purchaseLineId: s.tanaka.purchaseLineId, quantity: "300" }], "300"),
+            s.line([{ purchaseLineId: s.sato.purchaseLineId, quantity: "200" }], "200"),
+          ],
+        }),
+        db,
+      );
+      const [a, b] = await linesOf(db, id);
+      await fix(db, s.tanaka);
+      const message = fixedAllocationMessage(s.tanaka.documentNumber);
+      const edit = (lines: ReturnType<typeof salesLine>[]) =>
+        saveSales(USER, salesForm({ customerId: s.customerId, id, version: 1, lines }), db);
+      const lineB = { ...s.line([{ purchaseLineId: s.sato.purchaseLineId, quantity: "200" }], "200"), id: b.id };
+
+      const otherSpec = await seedSpec(db, s.categoryId, s.unitId);
+      const changedSpec = {
+        ...s.line([{ purchaseLineId: s.tanaka.purchaseLineId, quantity: "300" }], "300"),
+        id: a.id,
+        specId: otherSpec,
+      };
+      expect((await rejects(edit([changedSpec, lineB]))).message).toBe(message);
+
+      const moved = [
+        { ...s.line([], "300"), id: a.id },
+        {
+          ...s.line(
+            [
+              { purchaseLineId: s.sato.purchaseLineId, quantity: "200" },
+              { purchaseLineId: s.tanaka.purchaseLineId, quantity: "300" },
+            ],
+            "500",
+          ),
+          id: b.id,
+        },
+      ];
+      expect((await rejects(edit(moved))).message).toBe(message);
+
+      expect((await rejects(edit([lineB]))).message).toBe(message);
     }));
 
   it("紐づけない重量清算の明細だけの販売は、在庫が足りなくても不足の確認を求めない（在庫も減らさない）", () =>

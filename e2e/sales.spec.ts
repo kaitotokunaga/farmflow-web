@@ -389,6 +389,10 @@ test("確定: 仕入先ごとの流れに紐づいた kg と差 → 清算重量
     await expect(allocRow).toContainText("300");
     await expect(allocation.getByLabel(`${a.number} の紐づける重量`)).toHaveCount(0);
     await expect(allocation.getByRole("button", { name: `${a.number} を外す` })).toHaveCount(0);
+    // 区分・品目と明細の削除も変えられない
+    await expect(line(page, 1).getByLabel("区分", { exact: true })).toBeDisabled();
+    await expect(line(page, 1).getByLabel("品目", { exact: true })).toBeDisabled();
+    await expect(line(page, 1).getByRole("button", { name: "削除", exact: true })).toHaveCount(0);
   });
 
   await test.step("［確定を取り消す］→ ［確定］に戻り、販売の候補にも戻る", async () => {

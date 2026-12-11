@@ -9,6 +9,7 @@ import {
   fixedLineMessage,
   fixedLinesRefusal,
   fixRefusal,
+  voidFixedRefusal,
 } from "./line-fix";
 
 describe("fixRefusal", () => {
@@ -58,5 +59,18 @@ describe("fixedLinesRefusal", () => {
     expect(fixedLinesRefusal(stored, [{ ...v, id: "b", quantity: "1" }])).toBe(
       fixedLineMessage(2, "清算重量を変えられません"),
     );
+  });
+});
+
+describe("voidFixedRefusal", () => {
+  it("確定した明細があれば番号の若いものの文言、無ければ null", () => {
+    expect(
+      voidFixedRefusal([
+        { lineNo: 3, fixed: true },
+        { lineNo: 1, fixed: false },
+        { lineNo: 2, fixed: true },
+      ]),
+    ).toBe(fixedLineMessage(2, "仕入を削除できません"));
+    expect(voidFixedRefusal([{ lineNo: 1, fixed: false }])).toBeNull();
   });
 });
