@@ -24,3 +24,4 @@
 | [016](016-purchase-unit-price-from-table.md) | 仕入の単価は単価表の値を仮に入れて人が直す（下書きの後日の仕上げも引き直さない。売れた分ずつ明細を分ける） | 採用（2026-12） |
 | [017](017-draft-and-supplier-flow-provisional.md) | 伝票 4・5 の仮決定を本決定にする（停止した値の下書き・作った人の表示・仕入先ごとの流れ） | 採用（2026-12） |
 | [018](018-ci-integration-and-small-conventions.md) | CI で結合テストを回す・テストに責務コメントは要らない・eslint-config-prettier と末尾の符号は見送り | 採用（2026-12） |
+| [019](019-sales-1-shortage-color-and-void-race.md) | 販売の在庫不足は明細ごと・紐づけの「合っている」は白黒のまま・取消と紐づけの競合は販売 3 で | 採用（2026-12） |
