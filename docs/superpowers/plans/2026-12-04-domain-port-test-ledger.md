@@ -28,7 +28,7 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | DocumentTotalsDisplay | 10 | 10 | 0 | 1 | 2026-12-06 `purchase-amounts.test.ts` の `totalLines`・`formatLineAmount` へ移した（`format`・`isMixed` などは使わないので移さない。未確定の表示を足した）。legacy は残す。2026-12-07 `Format_*` 4 つ（`／` でつなぐ形）の期待値を `purchase-list.test.ts` の `summaryText` へ移した |
 | HarvestDocumentUseCase | 3 | 0 | 3 | 0 | 2026-12-07 server 段階で `save-harvest.int.test.ts` へ 3 つとも移した: `Save_harvest_keeps_cost_unit_price_and_separate_number`（5×100=500 の原価金額と、H- と P- の連番が別 → 「保存すると H- の番号…」「編集で収穫日の月を変えると…P- の連番は進まない」）、`Harvest_increases_inventory_by_inbound`（入庫数量だけ在庫が増える → 「保存すると…在庫が増える」）、`Save_harvest_keeps_optional_delivery_date`（納品日 → 「納品日は任意で…」。年はテストの範囲の 2092 に読み替え） 。`Harvest_increases_inventory_by_inbound` の入庫数量の期待値は廃止（F-035・販売 3）。収穫は総重量で在庫に入る |
 | InventoryBalance | 6 | 0 | 6 | 0 | server の結合テスト・MATVIEW（`aggregates.inventoryBalances` で受ける。ADR 003） 。在庫の数え方は設計 販売 3 §4.2 に変わった（入庫重量の期待値は廃止（F-035・販売 3）。`src/platform/db/schema/views.int.test.ts`） |
-| InventoryChangeLog | 2 | 2 | 0 | 2 | Web 版のみ 2 は棚卸ログの要約と、集計なしの在庫カード |
+| InventoryChangeLog | 2 | 2 | 0 | 2 | Web 版のみ 2 は棚卸ログの要約と、集計なしの在庫カード 2026-12-12 `Sales_change_log_includes_customer`・`Purchase_change_log_has_no_customer` の期待値（販売の行だけ得意先を持ち、仕入の行は null）を `src/platform/db/schema/views.int.test.ts` の「inventory_movements: 販売の行だけ customer_id を持ち、仕入の行は null」へ移し、legacy から消した。Web 版のみ 2 は在庫 1 の Task 2 まで残す |
 | ItemCategoryRules | 2 | 2 | 0 | 0 | 2026-12-05 `src/features/masters/rules/item-category-rules.test.ts` へ移した（旗の依存の正規化。入力は依存を満たす形）。legacy は削除 |
 | MasterCatalogUseCase | 2 | 0 | 2 | 0 |  |
 | MoneyRoundingHistory | 3 | 3 | 0 | 0 | 2026-12-06 `src/core/money-rounding.test.ts` へ移した（`resolveRoundingMethod` の日付時点・規則なしの既定・0 と整数。未来の日付の規則と別の対象の規則の確認を足した）。legacy のテストは削除 |

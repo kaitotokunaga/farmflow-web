@@ -66,7 +66,7 @@
 | `adjustment_id`・`reason`・`quantity_before`・`quantity_after` | 調整の行だけ（摘要の `棚卸（前→後）` と理由の名前に使う）。ほかは NULL |
 
 - 対象: 在庫 ON の区分の、取り消していない仕入・収穫・販売の明細（紐づけのある販売は紐づけごとに 1 行）と、調整すべて。数えない動き（`excluded`）も行として出す（ログに「確定済み」「紐づけなし」で出すため。依頼者の決定: 案 A）
-- `inventory_balances` は `select spec_id, partner_id, sum(quantity) from inventory_movements group by spec_id, partner_id` にする（列と意味は今と同じ。使っている server と結合テストはそのまま通る）
+- `inventory_balances` は `inventory_movements` を `spec_id, partner_id` で合計する（列と意味は今と同じ。使っている server と結合テストはそのまま通る）。数えない販売（`excluded` のある `sales` の行）は合計から外す。外さないと、それだけを持つキーに 0 の残の行が新しく出るため（実装で補った。付帯の名前と単位も数える行から取る）
 - 付帯も同じ形で `inventory_movement_auxiliaries` を作り、`inventory_balance_auxiliaries` をその合計（0 の行は出さない）にする。付帯の動きは **明細ごとに 1 行**（紐づけごとに割らない）。キーは今のビューと同じ（販売は販売明細の規格と、最初の紐づけの仕入先。無ければ `source_partner_id`）。列: `kind`・`line_id`（調整は `adjustment_id`）・`spec_id`・`partner_id`・付帯数量区分・名前・単位・数える量・`excluded`。これで残の付帯の値は今と変わらない（builder の確認に対する判断）
 - 変化ログでは、付帯は `line_id`（調整は `adjustment_id`）で動きの行に付ける。紐づけが複数ある販売明細は、最初の紐づけの行にだけ付ける
 - 作り直しの前後で、今の結合テスト（`views.int.test.ts` など）の期待値が変わらないこと。加えて「動きの合計＝残」を確かめるテストを足す

@@ -9,55 +9,11 @@ import {
 import { createInventoryAdjustment } from "../entities/inventory-and-settlements";
 import { createStockThreshold } from "../entities/stock-threshold";
 import { createInventoryBalance } from "../models/read-models";
-import { purchase, sale, standardLine, TestCatalog } from "../testing/test-catalog";
+import { purchase, standardLine, TestCatalog } from "../testing/test-catalog";
 
 const D = (n: number) => Decimal.fromInt(n);
 
 describe("InventoryChangeLogTests", () => {
-  it("Sales_change_log_includes_customer", () => {
-    const store = TestCatalog.create();
-    store.upsertSales(
-      sale(
-        store.newId,
-        "2026-08-01",
-        TestCatalog.CustomerId,
-        "S-202608-001",
-        TestCatalog.PotatoSpecId,
-        D(10),
-        100,
-        1000,
-      ),
-    );
-
-    const logs = store
-      .getInventoryChangeLogs(TestCatalog.PotatoItemId)
-      .filter((x) => x.kind === InventoryChangeKind.Sales);
-    expect(logs).toHaveLength(1);
-    expect(logs[0].customerId).toBe(TestCatalog.CustomerId);
-    expect(logs[0].customerName).toBe("得意先B");
-    expect(logs[0].partnerId).toBe(TestCatalog.SupplierId);
-  });
-
-  it("Purchase_change_log_has_no_customer", () => {
-    const store = TestCatalog.create();
-    store.upsertPurchase(
-      purchase(
-        store.newId,
-        "2026-08-01",
-        TestCatalog.SupplierId,
-        "P-202608-001",
-        standardLine(store.newId, TestCatalog.PotatoSpecId, TestCatalog.SupplierId, D(10), 100, 1000),
-      ),
-    );
-
-    const logs = store
-      .getInventoryChangeLogs(TestCatalog.PotatoItemId)
-      .filter((x) => x.kind === InventoryChangeKind.Purchase);
-    expect(logs).toHaveLength(1);
-    expect(logs[0].customerId).toBeNull();
-    expect(logs[0].customerName).toBeNull();
-  });
-
   // ---- Web 版のみ ----
 
   it("stocktake_log_summary_and_order", () => {

@@ -71,6 +71,13 @@
       "when": 1796982804773,
       "tag": "0009_sleepy_tomorrow_man",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797004659379,
+      "tag": "0010_tense_blizzard",
+      "breakpoints": true
     }
   ]
 }

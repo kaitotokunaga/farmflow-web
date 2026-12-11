@@ -1,64 +1,164 @@
-// 責務: 集計ビュー 6 つ（設計 §5）。式は旧 MV（src/migration/legacy-schema.sql）を新の表に読み替えたもので、変えない
+// 責務: 集計ビュー 8 つ（設計 §5・在庫の動きは 2026-12-12 §5.1）。式は旧 MV（src/migration/legacy-schema.sql）を新の表に読み替えたもので、変えない
 // security_invoker: 呼び出した人の権限と RLS で表を読む（anon・authenticated は表の権限が無いので、ビューからも読めない）
 import { sql } from "drizzle-orm";
-import { boolean, date, integer, numeric, pgView, text, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, integer, numeric, pgView, text, timestamp, uuid } from "drizzle-orm/pg-core";
 
-import { settlementSide } from "./enums";
+import { adjustmentReason, settlementSide } from "./enums";
 
 const qty = (name: string) => numeric(name, { precision: 18, scale: 4 });
 
 /**
- * 在庫: 規格×仕入先ごとの Σ入庫 − Σ販売 ＋ Σ調整（紐づけた販売は仕入の明細の規格×仕入先から引く）。仕入先で分けない区分は仕入先 NULL（収穫も同じ）。
- * 数え方（設計 2026-12-11 §4.2）: 重量清算の仕入明細は確定（fixed_at）するまで総重量・確定したら 0、標準は数量。
- * 確定した明細への紐づけは引かない。紐づけない販売は重量清算の区分では引かない
+ * 在庫の動き 1 行ずつ（設計 2026-12-12 §5.1）。仕入・収穫・紐づけない販売は明細 1 行、紐づけた販売は紐づけ 1 つにつき 1 行、調整は 1 行。
+ * 数え方（ADR 020・設計 2026-12-11 §4.2）: 重量清算の仕入明細は確定（fixed_at）するまで総重量・確定したら 0、標準は数量。
+ * 確定した明細への紐づけは引かない。紐づけない販売は重量清算の区分では引かない。数えない動きも quantity 0 と excluded を付けて出す。
+ * キー（spec_id・partner_id）は在庫と同じ: 紐づけた販売は仕入の明細の規格×仕入先。仕入先で分けない区分は仕入先 NULL
+ */
+export const inventoryMovements = pgView("inventory_movements", {
+  kind: text("kind", { enum: ["purchase", "harvest", "sales", "stocktake"] }).notNull(),
+  specId: uuid("spec_id").notNull(),
+  partnerId: uuid("partner_id"),
+  /** 仕入先の列に出す名前の元（分けない区分でも持つ） */
+  sourcePartnerId: uuid("source_partner_id"),
+  customerId: uuid("customer_id"),
+  bizDate: date("biz_date").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  documentId: uuid("document_id"),
+  documentNumber: text("document_number"),
+  lineId: uuid("line_id"),
+  quantity: qty("quantity").notNull(),
+  excluded: text("excluded", { enum: ["fixed", "unallocated"] }),
+  /** 重量清算の仕入で清算重量が空 */
+  settledPending: boolean("settled_pending").notNull(),
+  memo: text("memo"),
+  adjustmentId: uuid("adjustment_id"),
+  reason: adjustmentReason("reason"),
+  quantityBefore: qty("quantity_before"),
+  quantityAfter: qty("quantity_after"),
+}).with({ securityInvoker: true }).as(sql`
+SELECT pd.kind::text AS kind, pl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN pl.partner_id END AS partner_id,
+  pl.partner_id AS source_partner_id, NULL::uuid AS customer_id, pd.purchase_date AS biz_date, pd.created_at,
+  pd.id AS document_id, pd.document_number, pl.id AS line_id,
+  CASE WHEN ic.pricing_mode = 'weight_settlement' THEN CASE WHEN pl.fixed_at IS NULL THEN COALESCE(pl.gross_quantity, 0) ELSE 0 END ELSE COALESCE(pl.quantity, 0) END AS quantity,
+  CASE WHEN ic.pricing_mode = 'weight_settlement' AND pl.fixed_at IS NOT NULL THEN 'fixed' END AS excluded,
+  ic.pricing_mode = 'weight_settlement' AND pl.quantity IS NULL AS settled_pending,
+  pl.memo, NULL::uuid AS adjustment_id, NULL::adjustment_reason AS reason,
+  NULL::numeric(18, 4) AS quantity_before, NULL::numeric(18, 4) AS quantity_after
+FROM purchase_lines pl
+JOIN purchase_documents pd ON pd.id = pl.document_id
+JOIN specs s ON s.id = pl.spec_id
+JOIN items i ON i.id = s.item_id
+JOIN item_categories ic ON ic.id = i.category_id
+WHERE pd.voided_at IS NULL AND ic.tracks_inventory
+UNION ALL
+SELECT 'sales', sl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN sl.source_partner_id END,
+  sl.source_partner_id, sd.customer_id, sd.sales_date, sd.created_at, sd.id, sd.document_number, sl.id,
+  CASE WHEN ic.pricing_mode = 'weight_settlement' THEN 0 ELSE -sl.quantity END,
+  CASE WHEN ic.pricing_mode = 'weight_settlement' THEN 'unallocated' END,
+  false, sl.memo, NULL, NULL, NULL, NULL
+FROM sales_lines sl
+JOIN sales_documents sd ON sd.id = sl.document_id
+JOIN specs s ON s.id = sl.spec_id
+JOIN items i ON i.id = s.item_id
+JOIN item_categories ic ON ic.id = i.category_id
+WHERE sd.voided_at IS NULL AND ic.tracks_inventory
+  AND NOT EXISTS (SELECT 1 FROM sales_line_allocations x WHERE x.sales_line_id = sl.id)
+UNION ALL
+-- 紐づけのある販売明細は、紐づけた仕入の明細の規格×仕入先から引く
+SELECT 'sales', pl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN pl.partner_id END,
+  pl.partner_id, sd.customer_id, sd.sales_date, sd.created_at, sd.id, sd.document_number, sl.id,
+  CASE WHEN pl.fixed_at IS NULL THEN -al.quantity ELSE 0 END,
+  CASE WHEN pl.fixed_at IS NOT NULL THEN 'fixed' END,
+  false, sl.memo, NULL, NULL, NULL, NULL
+FROM sales_line_allocations al
+JOIN sales_lines sl ON sl.id = al.sales_line_id
+JOIN sales_documents sd ON sd.id = sl.document_id
+JOIN purchase_lines pl ON pl.id = al.purchase_line_id
+JOIN specs s ON s.id = pl.spec_id
+JOIN items i ON i.id = s.item_id
+JOIN item_categories ic ON ic.id = i.category_id
+WHERE sd.voided_at IS NULL AND ic.tracks_inventory
+UNION ALL
+SELECT 'stocktake', ia.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN ia.partner_id END,
+  ia.partner_id, NULL, (ia.occurred_at AT TIME ZONE 'Asia/Tokyo')::date, ia.created_at, NULL, NULL, NULL,
+  ia.quantity_delta, NULL, false, ia.memo, ia.id, ia.reason, ia.quantity_before, ia.quantity_after
+FROM inventory_adjustments ia
+JOIN specs s ON s.id = ia.spec_id
+JOIN items i ON i.id = s.item_id
+JOIN item_categories ic ON ic.id = i.category_id
+WHERE ic.tracks_inventory`);
+
+/**
+ * 在庫: 規格×仕入先ごとの動きの合計。
+ * 数えない販売の行（excluded）は、作り直す前の式が行ごと外していたので、合計にも入れない（0 の残の行が新しく出ないように）
  */
 export const inventoryBalances = pgView("inventory_balances", {
   specId: uuid("spec_id").notNull(),
   partnerId: uuid("partner_id"),
   quantity: qty("quantity").notNull(),
 }).with({ securityInvoker: true }).as(sql`
-WITH contrib AS (
-  SELECT pl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN pl.partner_id END AS partner_id, CASE WHEN ic.pricing_mode = 'weight_settlement' THEN CASE WHEN pl.fixed_at IS NULL THEN COALESCE(pl.gross_quantity, 0) ELSE 0 END ELSE COALESCE(pl.quantity, 0) END AS quantity
-  FROM purchase_lines pl
-  JOIN purchase_documents pd ON pd.id = pl.document_id
-  JOIN specs s ON s.id = pl.spec_id
-  JOIN items i ON i.id = s.item_id
-  JOIN item_categories ic ON ic.id = i.category_id
-  WHERE pd.voided_at IS NULL AND ic.tracks_inventory
-  UNION ALL
-  SELECT sl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN sl.source_partner_id END, -sl.quantity
-  FROM sales_lines sl
-  JOIN sales_documents sd ON sd.id = sl.document_id
-  JOIN specs s ON s.id = sl.spec_id
-  JOIN items i ON i.id = s.item_id
-  JOIN item_categories ic ON ic.id = i.category_id
-  WHERE sd.voided_at IS NULL AND ic.tracks_inventory
-    AND ic.pricing_mode <> 'weight_settlement'
-    AND NOT EXISTS (SELECT 1 FROM sales_line_allocations x WHERE x.sales_line_id = sl.id)
-  UNION ALL
-  -- 紐づけのある販売明細は、紐づけた仕入の明細の規格×仕入先から引く
-  SELECT pl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN pl.partner_id END, -al.quantity
-  FROM sales_line_allocations al
-  JOIN sales_lines sl ON sl.id = al.sales_line_id
-  JOIN sales_documents sd ON sd.id = sl.document_id
-  JOIN purchase_lines pl ON pl.id = al.purchase_line_id
-  JOIN specs s ON s.id = pl.spec_id
-  JOIN items i ON i.id = s.item_id
-  JOIN item_categories ic ON ic.id = i.category_id
-  WHERE sd.voided_at IS NULL AND ic.tracks_inventory AND pl.fixed_at IS NULL
-  UNION ALL
-  SELECT ia.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN ia.partner_id END, ia.quantity_delta
-  FROM inventory_adjustments ia
-  JOIN specs s ON s.id = ia.spec_id
-  JOIN items i ON i.id = s.item_id
-  JOIN item_categories ic ON ic.id = i.category_id
-  WHERE ic.tracks_inventory
-)
 SELECT spec_id, partner_id, sum(quantity) AS quantity
-FROM contrib
+FROM inventory_movements
+WHERE excluded IS NULL OR kind <> 'sales'
 GROUP BY spec_id, partner_id`);
 
-/** 付帯数量の残: 在庫と同じキー×付帯数量区分。0 の行は出さない。名称と単位は max（旧と同じ） */
+/**
+ * 付帯数量の動き: 明細（調整）ごとに 1 行（紐づけごとに割らない）。キーは在庫と同じ（販売は販売明細の規格と、sort_order が一番小さい紐づけの仕入の明細の仕入先。無ければ source_partner_id）。
+ * 仕入の付帯は確定で 0。販売の付帯は最初の紐づけの明細が確定していないときだけ引く。紐づけが無ければ、重量清算の区分は引かない
+ */
+export const inventoryMovementAuxiliaries = pgView("inventory_movement_auxiliaries", {
+  kind: text("kind", { enum: ["purchase", "harvest", "sales", "stocktake"] }).notNull(),
+  lineId: uuid("line_id"),
+  adjustmentId: uuid("adjustment_id"),
+  specId: uuid("spec_id").notNull(),
+  partnerId: uuid("partner_id"),
+  auxiliaryQuantityTypeId: uuid("auxiliary_quantity_type_id").notNull(),
+  name: text("name").notNull(),
+  unitName: text("unit_name").notNull(),
+  quantity: qty("quantity").notNull(),
+  excluded: text("excluded", { enum: ["fixed", "unallocated"] }),
+}).with({ securityInvoker: true }).as(sql`
+SELECT pd.kind::text AS kind, pl.id AS line_id, NULL::uuid AS adjustment_id, pl.spec_id,
+  CASE WHEN ic.split_inventory_by_supplier THEN pl.partner_id END AS partner_id,
+  a.auxiliary_quantity_type_id, a.name, a.unit_name,
+  CASE WHEN pl.fixed_at IS NULL THEN a.quantity ELSE 0 END AS quantity,
+  CASE WHEN pl.fixed_at IS NOT NULL THEN 'fixed' END AS excluded
+FROM purchase_line_auxiliaries a
+JOIN purchase_lines pl ON pl.id = a.line_id
+JOIN purchase_documents pd ON pd.id = pl.document_id
+JOIN specs s ON s.id = pl.spec_id
+JOIN items i ON i.id = s.item_id
+JOIN item_categories ic ON ic.id = i.category_id
+WHERE pd.voided_at IS NULL AND ic.tracks_inventory AND a.quantity <> 0
+UNION ALL
+SELECT 'sales', sl.id, NULL, sl.spec_id,
+  CASE WHEN ic.split_inventory_by_supplier THEN COALESCE(f.partner_id, sl.source_partner_id) END,
+  a.auxiliary_quantity_type_id, a.name, a.unit_name,
+  CASE WHEN f.line_id IS NULL AND ic.pricing_mode = 'weight_settlement' THEN 0 WHEN f.fixed_at IS NOT NULL THEN 0 ELSE -a.quantity END,
+  CASE WHEN f.line_id IS NULL AND ic.pricing_mode = 'weight_settlement' THEN 'unallocated' WHEN f.fixed_at IS NOT NULL THEN 'fixed' END
+FROM sales_line_auxiliaries a
+JOIN sales_lines sl ON sl.id = a.line_id
+JOIN sales_documents sd ON sd.id = sl.document_id
+JOIN specs s ON s.id = sl.spec_id
+JOIN items i ON i.id = s.item_id
+JOIN item_categories ic ON ic.id = i.category_id
+-- 最初の紐づけ（sort_order が一番小さい）の仕入の明細
+LEFT JOIN LATERAL (
+  SELECT pl2.id AS line_id, pl2.partner_id, pl2.fixed_at
+  FROM sales_line_allocations al JOIN purchase_lines pl2 ON pl2.id = al.purchase_line_id
+  WHERE al.sales_line_id = sl.id ORDER BY al.sort_order LIMIT 1
+) f ON true
+WHERE sd.voided_at IS NULL AND ic.tracks_inventory AND a.quantity <> 0
+UNION ALL
+SELECT 'stocktake', NULL, ia.id, ia.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN ia.partner_id END,
+  a.auxiliary_quantity_type_id, a.name, a.unit_name, a.delta, NULL
+FROM inventory_adjustment_auxiliaries a
+JOIN inventory_adjustments ia ON ia.id = a.adjustment_id
+JOIN specs s ON s.id = ia.spec_id
+JOIN items i ON i.id = s.item_id
+JOIN item_categories ic ON ic.id = i.category_id
+WHERE ic.tracks_inventory AND a.delta <> 0`);
+
+/** 付帯数量の残: 在庫と同じキー×付帯数量区分の動きの合計。0 の行は出さない。名称と単位は数える行の max（作り直す前と同じ） */
 export const inventoryBalanceAuxiliaries = pgView("inventory_balance_auxiliaries", {
   specId: uuid("spec_id").notNull(),
   partnerId: uuid("partner_id"),
@@ -67,47 +167,10 @@ export const inventoryBalanceAuxiliaries = pgView("inventory_balance_auxiliaries
   unitName: text("unit_name").notNull(),
   quantity: qty("quantity").notNull(),
 }).with({ securityInvoker: true }).as(sql`
-WITH contrib AS (
-  SELECT pl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN pl.partner_id END AS partner_id,
-    a.auxiliary_quantity_type_id, a.name, a.unit_name, a.quantity
-  FROM purchase_line_auxiliaries a
-  JOIN purchase_lines pl ON pl.id = a.line_id
-  JOIN purchase_documents pd ON pd.id = pl.document_id
-  JOIN specs s ON s.id = pl.spec_id
-  JOIN items i ON i.id = s.item_id
-  JOIN item_categories ic ON ic.id = i.category_id
-  WHERE pd.voided_at IS NULL AND ic.tracks_inventory AND a.quantity <> 0 AND pl.fixed_at IS NULL
-  UNION ALL
-  SELECT sl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN COALESCE(
-      -- 紐づけのある明細は、sort_order が一番小さい紐づけの仕入の明細の仕入先
-      (SELECT pl2.partner_id FROM sales_line_allocations al JOIN purchase_lines pl2 ON pl2.id = al.purchase_line_id
-       WHERE al.sales_line_id = sl.id ORDER BY al.sort_order LIMIT 1),
-      sl.source_partner_id) END,
-    a.auxiliary_quantity_type_id, a.name, a.unit_name, -a.quantity
-  FROM sales_line_auxiliaries a
-  JOIN sales_lines sl ON sl.id = a.line_id
-  JOIN sales_documents sd ON sd.id = sl.document_id
-  JOIN specs s ON s.id = sl.spec_id
-  JOIN items i ON i.id = s.item_id
-  JOIN item_categories ic ON ic.id = i.category_id
-  WHERE sd.voided_at IS NULL AND ic.tracks_inventory AND a.quantity <> 0
-    -- 最初の紐づけの明細が確定していないときだけ引く。紐づけが無ければ、重量清算の区分は引かない
-    AND COALESCE(
-      (SELECT pl2.fixed_at IS NULL FROM sales_line_allocations al JOIN purchase_lines pl2 ON pl2.id = al.purchase_line_id
-       WHERE al.sales_line_id = sl.id ORDER BY al.sort_order LIMIT 1),
-      ic.pricing_mode <> 'weight_settlement')
-  UNION ALL
-  SELECT ia.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN ia.partner_id END,
-    a.auxiliary_quantity_type_id, a.name, a.unit_name, a.delta
-  FROM inventory_adjustment_auxiliaries a
-  JOIN inventory_adjustments ia ON ia.id = a.adjustment_id
-  JOIN specs s ON s.id = ia.spec_id
-  JOIN items i ON i.id = s.item_id
-  JOIN item_categories ic ON ic.id = i.category_id
-  WHERE ic.tracks_inventory AND a.delta <> 0
-)
-SELECT spec_id, partner_id, auxiliary_quantity_type_id, max(name) AS name, max(unit_name) AS unit_name, sum(quantity) AS quantity
-FROM contrib
+SELECT spec_id, partner_id, auxiliary_quantity_type_id,
+  max(name) FILTER (WHERE excluded IS NULL) AS name, max(unit_name) FILTER (WHERE excluded IS NULL) AS unit_name,
+  sum(quantity) AS quantity
+FROM inventory_movement_auxiliaries
 GROUP BY spec_id, partner_id, auxiliary_quantity_type_id
 HAVING sum(quantity) <> 0`);
 

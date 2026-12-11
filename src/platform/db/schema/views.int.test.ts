@@ -10,6 +10,8 @@ import {
   documentDailyTotals,
   inventoryBalanceAuxiliaries,
   inventoryBalances,
+  inventoryMovementAuxiliaries,
+  inventoryMovements,
   offsetAmounts,
   partnerActivitySummaries,
 } from "./views";
@@ -129,12 +131,19 @@ async function sales(db: Db, o: { customer: string; date?: string; unit?: string
   return id;
 }
 
-async function adjust(db: Db, spec: string, partner: string | null, delta: number) {
+async function adjust(
+  db: Db,
+  spec: string,
+  partner: string | null,
+  delta: number,
+  o: { before?: number; reason?: string; occurredAt?: string } = {},
+) {
   const id = nextId();
+  const before = o.before ?? 0;
   await run(
     db,
     `insert into inventory_adjustments (id, spec_id, partner_id, reason, quantity_before, quantity_after, quantity_delta, occurred_at)
-     values ('${id}', '${spec}', ${v(partner)}, 'stocktake', 0, ${delta}, ${delta}, now())`,
+     values ('${id}', '${spec}', ${v(partner)}, '${o.reason ?? "stocktake"}', ${before}, ${before + delta}, ${delta}, ${o.occurredAt ? `'${o.occurredAt}'` : "now()"})`,
   );
   return id;
 }
@@ -506,6 +515,8 @@ test("ビューは呼び出した人の権限で読む（anon と authenticated 
       "document_daily_totals",
       "inventory_balance_auxiliaries",
       "inventory_balances",
+      "inventory_movement_auxiliaries",
+      "inventory_movements",
       "offset_amounts",
       "partner_activity_summaries",
     ]);
@@ -561,5 +572,200 @@ test("inventory_balance_auxiliaries: 紐づけた販売の付帯は、先頭の�
       .from(inventoryBalanceAuxiliaries)
       .where(eq(inventoryBalanceAuxiliaries.specId, S_SPLIT));
     expect(rows.map((r) => [r.partnerId, Number(r.quantity)])).toEqual([[PA, -5]]);
+  });
+});
+
+const movementsOf = (db: Db, specs: string[]) =>
+  db.select().from(inventoryMovements).where(inArray(inventoryMovements.specId, specs));
+
+test("inventory_movements: 合計は inventory_balances と一致する（標準・重量清算の未確定と確定・紐づけあり／なし・収穫・調整）", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const [W1, W2, SL1, SL2, P1] = [nextId(), nextId(), nextId(), nextId(), nextId()];
+    await purchase(db, { partner: PA }, [
+      { spec: S_WEIGHT, partner: PA, gross: "500", qty: null, id: W1 },
+      { spec: S_WEIGHT, partner: PA, gross: "200", qty: "190", id: W2, fixed: true },
+      { spec: S_SPLIT, partner: PA, qty: "10", id: P1 },
+      { spec: S_NOSPLIT, partner: PB, qty: "8" },
+    ]);
+    await purchase(db, { kind: "harvest", partner: SELF }, [{ spec: S_SPLIT, partner: SELF, qty: "3" }]);
+    await sales(db, { customer: PB }, [
+      { spec: S_WEIGHT, partner: PA, qty: "100", id: SL1 },
+      { spec: S_WEIGHT, partner: PA, qty: "50", id: SL2 },
+      { spec: S_WEIGHT, partner: PA, qty: "30" }, // 紐づけない重量清算
+      { spec: S_SPLIT, partner: PB, qty: "2" }, // 紐づけない標準
+    ]);
+    await link(db, SL1, W1, 100, 0);
+    await link(db, SL2, W2, 50, 0); // 確定した明細への紐づけ
+    await adjust(db, S_SPLIT, PA, -1);
+    await adjust(db, S_NOSPLIT, null, 2);
+
+    const specs = [S_SPLIT, S_NOSPLIT, S_WEIGHT];
+    const sums: Record<string, number> = {};
+    for (const m of await movementsOf(db, specs)) {
+      const k = `${m.specId}/${m.partnerId}`;
+      sums[k] = (sums[k] ?? 0) + Number(m.quantity);
+    }
+    const balances = await db.select().from(inventoryBalances).where(inArray(inventoryBalances.specId, specs));
+    expect(sums).toEqual(Object.fromEntries(balances.map((r) => [`${r.specId}/${r.partnerId}`, Number(r.quantity)])));
+    expect(sums).toEqual({
+      [`${S_WEIGHT}/null`]: 400,
+      [`${S_SPLIT}/${PA}`]: 9,
+      [`${S_SPLIT}/${PB}`]: -2,
+      [`${S_SPLIT}/${SELF}`]: 3,
+      [`${S_NOSPLIT}/null`]: 10,
+    });
+    const harvest = (await movementsOf(db, [S_SPLIT])).filter((m) => m.kind === "harvest");
+    expect(harvest.map((m) => [m.partnerId, Number(m.quantity)])).toEqual([[SELF, 3]]);
+  });
+});
+
+test("inventory_movements: 確定した明細とその紐づけは 0 で excluded='fixed'、紐づけない重量清算の販売は 0 で 'unallocated'", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const [W1, W2, SL1, SL2, SL3] = [nextId(), nextId(), nextId(), nextId(), nextId()];
+    await purchase(db, { partner: PA }, [
+      { spec: S_WEIGHT, partner: PA, gross: "500", qty: null, id: W1 },
+      { spec: S_WEIGHT, partner: PA, gross: "200", qty: "190", id: W2, fixed: true },
+    ]);
+    await sales(db, { customer: PB }, [
+      { spec: S_WEIGHT, partner: PA, qty: "100", id: SL1 },
+      { spec: S_WEIGHT, partner: PA, qty: "50", id: SL2 },
+      { spec: S_WEIGHT, partner: PA, qty: "30", id: SL3 },
+    ]);
+    await link(db, SL1, W1, 100, 0);
+    await link(db, SL2, W2, 50, 0);
+
+    const rows = (await movementsOf(db, [S_WEIGHT])).map((m) => ({
+      kind: m.kind,
+      lineId: m.lineId,
+      quantity: Number(m.quantity),
+      excluded: m.excluded,
+      settledPending: m.settledPending,
+      sourcePartnerId: m.sourcePartnerId,
+    }));
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        { kind: "purchase", lineId: W1, quantity: 500, excluded: null, settledPending: true, sourcePartnerId: PA },
+        { kind: "purchase", lineId: W2, quantity: 0, excluded: "fixed", settledPending: false, sourcePartnerId: PA },
+        { kind: "sales", lineId: SL1, quantity: -100, excluded: null, settledPending: false, sourcePartnerId: PA },
+        { kind: "sales", lineId: SL2, quantity: 0, excluded: "fixed", settledPending: false, sourcePartnerId: PA },
+        {
+          kind: "sales",
+          lineId: SL3,
+          quantity: 0,
+          excluded: "unallocated",
+          settledPending: false,
+          sourcePartnerId: PA,
+        },
+      ]),
+    );
+    expect(rows).toHaveLength(5);
+  });
+});
+
+test("inventory_movements: 販売の行だけ customer_id を持ち、仕入の行は null（legacy Sales_change_log_includes_customer・Purchase_change_log_has_no_customer）", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const pdoc = await purchase(db, { partner: PA }, [{ spec: S_SPLIT, partner: PA, qty: "10" }]);
+    const sdoc = await sales(db, { customer: PB }, [{ spec: S_SPLIT, partner: PA, qty: "10" }]);
+    const rows = await movementsOf(db, [S_SPLIT]);
+    const byKind = Object.fromEntries(rows.map((m) => [m.kind, m]));
+    expect(byKind.sales).toMatchObject({ customerId: PB, partnerId: PA, sourcePartnerId: PA, documentId: sdoc });
+    expect(byKind.sales?.documentNumber).toBe(`S-${sdoc}`);
+    expect(byKind.purchase).toMatchObject({ customerId: null, partnerId: PA, documentId: pdoc, bizDate: "2026-12-01" });
+  });
+});
+
+test("inventory_movements: 取消した伝票と在庫 OFF の区分の動きは出ない（Review Focus 3）", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const L = nextId();
+    await purchase(db, { partner: PA, voided: true }, [{ spec: S_SPLIT, partner: PA, qty: "10", id: L }]);
+    await purchase(db, { partner: PA }, [{ spec: S_OFF, partner: PA, qty: "10" }]);
+    const SL = nextId();
+    await sales(db, { customer: PB, voided: true }, [{ spec: S_SPLIT, partner: PA, qty: "1", id: SL }]);
+    await link(db, SL, L, 1, 0);
+    await sales(db, { customer: PB }, [{ spec: S_OFF, partner: PA, qty: "1" }]);
+    await adjust(db, S_OFF, null, 1);
+    expect(await movementsOf(db, [S_SPLIT, S_OFF])).toEqual([]);
+  });
+});
+
+test("inventory_movements: 調整は stocktake の行で、biz_date は occurred_at の JST の日付、前後と理由を持つ", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const id = await adjust(db, S_SPLIT, PA, -3, { before: 10, reason: "discard", occurredAt: "2090-01-31T16:00:00Z" });
+    const [m] = await movementsOf(db, [S_SPLIT]);
+    expect(m).toMatchObject({
+      kind: "stocktake",
+      adjustmentId: id,
+      partnerId: PA,
+      sourcePartnerId: PA,
+      bizDate: "2090-02-01",
+      reason: "discard",
+      documentId: null,
+      lineId: null,
+      customerId: null,
+      excluded: null,
+    });
+    expect([m?.quantity, m?.quantityBefore, m?.quantityAfter].map(Number)).toEqual([-3, 10, 7]);
+  });
+});
+
+test("inventory_movement_auxiliaries: 紐づけが 2 つの販売明細の付帯は 1 行（最初の紐づけの仕入先）。合計は inventory_balance_auxiliaries と一致", async () => {
+  await withRollback(async (db) => {
+    const { SL } = await allocatedFixture(db);
+    await run(
+      db,
+      `insert into sales_line_auxiliaries (line_id, auxiliary_quantity_type_id, name, unit_name, quantity) values ('${SL}', '${AUX}', 'コンテナ', '個', 5)`,
+    );
+    const rows = await db
+      .select()
+      .from(inventoryMovementAuxiliaries)
+      .where(eq(inventoryMovementAuxiliaries.specId, S_SPLIT));
+    expect(rows.map((r) => ({ ...r, quantity: Number(r.quantity) }))).toEqual([
+      {
+        kind: "sales",
+        lineId: SL,
+        adjustmentId: null,
+        specId: S_SPLIT,
+        partnerId: PA,
+        auxiliaryQuantityTypeId: AUX,
+        name: "コンテナ",
+        unitName: "個",
+        quantity: -5,
+        excluded: null,
+      },
+    ]);
+    const balances = await db
+      .select()
+      .from(inventoryBalanceAuxiliaries)
+      .where(eq(inventoryBalanceAuxiliaries.specId, S_SPLIT));
+    expect(balances.map((r) => [r.partnerId, Number(r.quantity)])).toEqual([[PA, -5]]);
+  });
+});
+
+test("inventory_balances: 仕入の無い仕入先への紐づけない重量清算の販売は、残の行を作らない（動きには 0・unallocated で出る）", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const [cat, spec, SL] = [nextId(), nextId(), nextId()];
+    await run(
+      db,
+      `insert into item_categories (id, name, default_tax_category_id, pricing_mode, tracks_inventory, split_inventory_by_supplier, allows_auxiliary_quantity)
+       values ('${cat}', 'c-${cat}', '${TAX}', 'weight_settlement', true, true, true)`,
+    );
+    await run(
+      db,
+      `insert into items (id, category_id, name, unit_id) values ('${spec}', '${cat}', 'i-${spec}', '${UNIT}')`,
+    );
+    await run(db, `insert into specs (id, item_id, name, is_base) values ('${spec}', '${spec}', '__BASE__', true)`);
+    await purchase(db, { partner: PA }, [{ spec, partner: PA, gross: "500", qty: null }]);
+    await sales(db, { customer: PA }, [{ spec, partner: PB, qty: "30", id: SL }]);
+
+    const balances = await db.select().from(inventoryBalances).where(eq(inventoryBalances.specId, spec));
+    expect(balances.map((r) => [r.partnerId, Number(r.quantity)])).toEqual([[PA, 500]]);
+    const sale = (await movementsOf(db, [spec])).filter((m) => m.lineId === SL);
+    expect(sale.map((m) => [m.partnerId, Number(m.quantity), m.excluded])).toEqual([[PB, 0, "unallocated"]]);
   });
 });
