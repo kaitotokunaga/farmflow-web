@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Decimal } from "@/core/decimal";
-import { adjustmentSummary, auxDeltaText, breakdownLabel, quantityLine } from "./inventory-text";
+import { adjustmentSummary, auxDeltaText, breakdownLabel, documentSummary, quantityLine } from "./inventory-text";
 
 const D = (n: number | string) => Decimal.parse(String(n));
 
@@ -8,6 +8,13 @@ describe("adjustmentSummary", () => {
   it("理由と前後の数量（小数 1 桁・3 桁区切り）", () => {
     expect(adjustmentSummary("discard", D(1234), D("1000.25"))).toBe("破棄（1,234.0→1,000.3）");
     expect(adjustmentSummary("weight_change", D(1), D(2))).toBe("重量変化（1.0→2.0）");
+  });
+});
+
+describe("documentSummary", () => {
+  it("伝票番号。清算重量が空なら（重量未確定）", () => {
+    expect(documentSummary("P-0001", false)).toBe("P-0001");
+    expect(documentSummary("P-0001", true)).toBe("P-0001（重量未確定）");
   });
 });
 

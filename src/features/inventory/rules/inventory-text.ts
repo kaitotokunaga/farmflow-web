@@ -49,6 +49,10 @@ export function adjustmentSummary(reason: AdjustmentReason, before: Decimal, aft
   return `${ADJUSTMENT_REASON_LABEL[reason]}（${formatN1(before)}→${formatN1(after)}）`;
 }
 
+/** 仕入・収穫・販売の摘要。重量清算で清算重量が空なら `{番号}（重量未確定）` */
+export const documentSummary = (documentNumber: string, settledPending: boolean): string =>
+  settledPending ? `${documentNumber}（重量未確定）` : documentNumber;
+
 export function breakdownLabel(
   mode: InventoryMode,
   p: { partnerName: string | null; split: boolean; specName: string | null },
