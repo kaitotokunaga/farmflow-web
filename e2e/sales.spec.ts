@@ -240,3 +240,68 @@ test("販売: 仕入 2 つに 300／200kg を紐づけて保存 → 後から紐
     await expect(page).toHaveURL(a.url);
   });
 });
+
+/** 紐づけないで（仕入先だけ選んで）販売を 1 つ作り、販売番号を返す */
+async function createSales(
+  page: Page,
+  o: { category: string; spec: string; customer: string; supplier: string; memo: string },
+) {
+  await page.goto("/sales/new");
+  await page.getByLabel("得意先").selectOption({ label: o.customer });
+  await page.locator("#sales-memo").fill(o.memo);
+  await fillSalesLine(page, 1, { category: o.category, spec: o.spec, quantity: "10" });
+  const allocation = line(page, 1).getByRole("group", { name: "仕入の紐づけ" });
+  await allocation.getByRole("button", { name: "紐づけない", exact: true }).click();
+  await allocation.getByLabel("仕入先").selectOption({ label: o.supplier });
+  await saveSales(page);
+  return page.getByLabel("販売番号").inputValue();
+}
+
+test("販売一覧: キーワードで絞る → 取引ごとに切り替えても条件が残る → 出荷のバッジで出荷済 → 未出荷で絞ると出ない", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await logIn(page);
+  const s = await seed(page);
+  const word = unique("E2E一覧語");
+  const target = await createSales(page, { ...s, supplier: s.supplierA, memo: word });
+  const other = await createSales(page, { ...s, supplier: s.supplierA, memo: unique("E2E一覧他") });
+
+  await page.goto("/sales");
+  await page.getByRole("button", { name: "絞り込み" }).click();
+  await page.getByLabel("キーワード").fill(word);
+  await page.getByRole("button", { name: "条件を適用" }).click();
+  await expect(page).toHaveURL(/q=/);
+  await expect(page.getByRole("status", { name: "合計" })).toHaveText(/^1 件 \/ 外税/);
+  await expect(page.getByRole("table").getByRole("row")).toHaveCount(2); // 見出し + 1 明細
+
+  await page.getByRole("link", { name: "取引ごと" }).click();
+  await expect(page).toHaveURL(/view=documents/);
+  await expect(page).toHaveURL(/q=/);
+  await expect(page.getByRole("row").filter({ hasText: target })).toBeVisible();
+  await page.getByRole("link", { name: "明細ごと" }).click();
+  await expect(page).not.toHaveURL(/view=/);
+
+  await page.getByRole("button", { name: "出荷: 未出荷" }).click();
+  await page.getByRole("button", { name: "出荷済" }).click();
+  await expect(page.getByRole("button", { name: "出荷: 出荷済" })).toBeVisible({ timeout: 30_000 });
+  await page.screenshot({ path: `${SHOT_DIR}/sales-list.png`, fullPage: true });
+
+  await page
+    .getByRole("table")
+    .getByRole("link", { name: /の詳細$/ })
+    .click();
+  await expect(page).toHaveURL(/\/sales\/[0-9a-f-]{36}\?line=1$/);
+  await expect(page.getByRole("region", { name: "合計" })).toContainText("出荷済");
+  await page.goBack();
+  await expect(page).toHaveURL(/q=/);
+  await expect(page.getByRole("button", { name: "出荷: 出荷済" })).toBeVisible();
+
+  // 未出荷で絞ると、出荷済にした販売は出ず、もう 1 つは出る
+  await page.goto(`/sales?view=documents&shipping=pending`);
+  await page.getByRole("button", { name: "絞り込み" }).click();
+  await page.getByLabel("得意先").selectOption({ label: s.customer });
+  await page.getByRole("button", { name: "条件を適用" }).click();
+  await expect(page.getByRole("row").filter({ hasText: other })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: target })).toHaveCount(0);
+});

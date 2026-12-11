@@ -37,7 +37,7 @@ import type { AllocationCandidate } from "../server/allocation-candidates";
 import type { SalesFormData, SalesFormLine } from "../server/sales-forms";
 import { AllocationEditor } from "./allocation-editor";
 import { SalesLineCard, type LineState } from "./sales-line-card";
-import { ShippingBadge } from "./sales-list";
+import { ShippingBadge } from "./shipping-badge";
 
 /** 送る前の入力（数量は文字列）。検証と変換はサーバーでもう一度する */
 type RawSaveInput = z.input<typeof SaveSalesInput>;

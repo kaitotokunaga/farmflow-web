@@ -1,11 +1,25 @@
-// 責務: 販売の一覧。URL の条件を検証して読み、表示は機能の部品に任せる（画面は販売一覧の Task 4 で作り直す）
+// 責務: 販売の一覧。URL の条件を検証して読み、表示は機能の部品に任せる
 import { todayJst } from "@/core/date-only";
-import { listSalesDocuments, parseSalesListFilter, SalesList } from "@/features/sales";
+import {
+  listSalesCustomers,
+  listSalesDocuments,
+  listSalesLines,
+  parseSalesListFilter,
+  SalesList,
+} from "@/features/sales";
 import { requireUser } from "@/platform/auth/require-user";
+
+import { setShippingAction } from "./actions";
 
 export default async function SalesPage({ searchParams }: PageProps<"/sales">) {
   await requireUser();
-  const filter = parseSalesListFilter(await searchParams, todayJst(new Date()));
-  const { rows, hasNext } = await listSalesDocuments(filter);
-  return <SalesList month={filter.from.slice(0, 7)} page={filter.page} rows={rows} hasNext={hasNext} />;
+  const today = todayJst(new Date());
+  const filter = parseSalesListFilter(await searchParams, today);
+  const [page, customers] = await Promise.all([
+    filter.view === "documents"
+      ? listSalesDocuments(filter).then((p) => ({ view: "documents" as const, ...p }))
+      : listSalesLines(filter).then((p) => ({ view: "lines" as const, ...p })),
+    listSalesCustomers(),
+  ]);
+  return <SalesList today={today} filter={filter} customers={customers} page={page} setShipping={setShippingAction} />;
 }

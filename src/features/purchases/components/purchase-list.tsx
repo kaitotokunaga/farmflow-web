@@ -19,6 +19,8 @@ type Page<V, R> = ListPage<R> & { view: V };
 export type PurchaseListPage = Page<"documents", PurchaseDocumentRow> | Page<"lines", PurchaseLineRow>;
 
 const head = "sticky top-0 z-10 bg-background";
+// 操作の列は右に固定して、横にはみ出しても開けるようにする（行の hover の色も合わせる）
+const edge = "sticky right-0 bg-background group-hover/row:bg-muted";
 // 名前・品目は折り返して、金額とバッジを画面に収める
 const wrap = "min-w-24 whitespace-normal";
 
@@ -82,13 +84,13 @@ function LineTable({ detail, rows }: { detail: (id: string) => string; rows: Pur
           <TableHead className={cn(head, "text-right")}>単価</TableHead>
           <TableHead className={cn(head, "text-right")}>金額</TableHead>
           <TableHead className={head}>状態</TableHead>
-          <TableHead className={cn(head, "w-12")} />
+          <TableHead className={cn(head, "right-0 z-20 w-12")} />
         </TableRow>
       </TableHeader>
       <TableBody>
         {rows.length === 0 && <Empty cols={8} />}
         {rows.map((r) => (
-          <TableRow key={r.id}>
+          <TableRow key={r.id} className="group/row">
             <TableCell className="tabular-nums">{formatDateSlash(r.purchaseDate)}</TableCell>
             <TableCell className={wrap}>{r.partnerName ?? ""}</TableCell>
             <TableCell className={wrap}>{r.itemLabel}</TableCell>
@@ -101,7 +103,7 @@ function LineTable({ detail, rows }: { detail: (id: string) => string; rows: Pur
                 <SettledBadge settled={r.settled} />
               </div>
             </TableCell>
-            <TableCell>
+            <TableCell className={edge}>
               <div className="flex">
                 <EditLink href={detail(r.documentId)} documentNumber={r.documentNumber} />
                 {/* 未確定を片付ける入口。仕入先ごとの流れをその仕入先・品目・仕入日の月で開く */}
@@ -141,13 +143,13 @@ function DocumentTable({ detail, rows }: { detail: (id: string) => string; rows:
           <TableHead className={cn(head, "text-right")}>合計</TableHead>
           <TableHead className={head}>重量</TableHead>
           <TableHead className={head}>算入</TableHead>
-          <TableHead className={cn(head, "w-12")} />
+          <TableHead className={cn(head, "right-0 z-20 w-12")} />
         </TableRow>
       </TableHeader>
       <TableBody>
         {rows.length === 0 && <Empty cols={9} />}
         {rows.map((r) => (
-          <TableRow key={r.id} className="align-top">
+          <TableRow key={r.id} className="group/row align-top">
             <TableCell className="tabular-nums">{r.documentNumber}</TableCell>
             <TableCell className="tabular-nums">{formatDateSlash(r.purchaseDate)}</TableCell>
             <TableCell className="tabular-nums">{r.deliveryDate ? formatDateSlash(r.deliveryDate) : ""}</TableCell>
@@ -172,7 +174,7 @@ function DocumentTable({ detail, rows }: { detail: (id: string) => string; rows:
             <TableCell>
               <SettledBadge settled={r.settled} />
             </TableCell>
-            <TableCell>
+            <TableCell className={edge}>
               <EditLink href={detail(r.id)} documentNumber={r.documentNumber} />
             </TableCell>
           </TableRow>
