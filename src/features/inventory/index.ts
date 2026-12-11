@@ -1,4 +1,5 @@
-// 責務: inventory 機能の公開面（在庫のカード・絞り込みの候補・変化ログの読み出しと、URL の条件）
+// 責務: inventory 機能の公開面（在庫画面、在庫のカード・絞り込みの候補・変化ログの読み出しと、URL の条件）
+export { InventoryPage } from "./components/inventory-page";
 export {
   getInventoryFilterOptions,
   listInventoryCards,

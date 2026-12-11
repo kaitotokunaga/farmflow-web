@@ -39,6 +39,12 @@ export function quantityLine(quantity: Decimal, unitName: string, aux: readonly 
   return `${fmtQty(quantity)}${unitName}${parts.length ? `（${parts.join("、")}）` : ""}`;
 }
 
+/** ログの増減。WinUI の `+0.#;-0.#;0` と単位（丸めて 0 になれば .NET と同じく符号なしの 0） */
+export function quantityDelta(q: Decimal, unitName: string): string {
+  const s = q.formatMaxFraction(1);
+  return `${s !== "0" && q.sign() > 0 ? "+" : ""}${s}${unitName}`;
+}
+
 /** `パレット +20枚／箱 -4個`。無ければ `—` */
 export function auxDeltaText(aux: readonly AuxAmount[]): string {
   if (aux.length === 0) return "—";

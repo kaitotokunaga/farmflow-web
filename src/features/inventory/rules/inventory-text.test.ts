@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { Decimal } from "@/core/decimal";
-import { adjustmentSummary, auxDeltaText, breakdownLabel, documentSummary, quantityLine } from "./inventory-text";
+import {
+  adjustmentSummary,
+  auxDeltaText,
+  breakdownLabel,
+  documentSummary,
+  quantityDelta,
+  quantityLine,
+} from "./inventory-text";
 
 const D = (n: number | string) => Decimal.parse(String(n));
 
@@ -52,5 +59,17 @@ describe("breakdownLabel", () => {
     expect(breakdownLabel("item", { partnerName: "仕入先A", split: true, specName: null })).toBe("仕入先A");
     expect(breakdownLabel("spec", { partnerName: "仕入先A", split: true, specName: "2L" })).toBe("仕入先A");
     expect(breakdownLabel("spec", { partnerName: null, split: true, specName: "2L" })).toBe("仕入先なし");
+  });
+});
+
+describe("quantityDelta", () => {
+  it("WinUI の +0.#;-0.#;0 と単位。丸めて 0 なら符号なしの 0", () => {
+    expect(quantityDelta(D(120), "kg")).toBe("+120kg");
+    expect(quantityDelta(D("-12.34"), "kg")).toBe("-12.3kg");
+    expect(quantityDelta(D("0.25"), "kg")).toBe("+0.3kg");
+    expect(quantityDelta(D("-0.25"), "kg")).toBe("-0.3kg");
+    expect(quantityDelta(D(0), "kg")).toBe("0kg");
+    expect(quantityDelta(D("0.04"), "kg")).toBe("0kg");
+    expect(quantityDelta(D("-0.04"), "kg")).toBe("0kg");
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseInventoryQuery, toInventoryQuery } from "./inventory-query";
+import { inventoryHref, parseInventoryQuery, toInventoryQuery } from "./inventory-query";
 
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
@@ -85,5 +85,13 @@ describe("toInventoryQuery", () => {
       Object.fromEntries(new URLSearchParams(toInventoryQuery(parsed.filter, parsed.log))),
     );
     expect(again).toEqual(parsed);
+  });
+});
+
+describe("inventoryHref", () => {
+  it("条件が無ければ素の /inventory", () => {
+    const { filter } = parseInventoryQuery({});
+    expect(inventoryHref(filter, null)).toBe("/inventory");
+    expect(inventoryHref({ ...filter, mode: "spec" }, null)).toBe("/inventory?mode=spec");
   });
 });

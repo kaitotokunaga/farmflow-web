@@ -34,6 +34,7 @@ export function buildNavItems(categories: readonly { id: string; name: string }[
       ],
     },
     { href: "/sales", label: "販売", icon: "sales" },
+    { href: "/inventory", label: "在庫", icon: "inventory" },
     SETTINGS,
   ];
 }

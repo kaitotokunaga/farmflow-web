@@ -28,7 +28,7 @@ export type InventoryLogQuery = {
 };
 
 export const LOG_PAGE = 100;
-const LOG_MAX = 1000;
+export const LOG_MAX = 1000;
 
 const modeSchema = z.enum(["item", "spec"]);
 const statusSchema = z.enum(["negative", "low", "over", "normal"]);
@@ -93,4 +93,10 @@ export function toInventoryQuery(filter: InventoryFilter, log: InventoryLogQuery
     if (log.limit !== LOG_PAGE) p.set("logLimit", String(log.limit));
   }
   return p.toString();
+}
+
+/** 在庫画面の URL（条件が無ければ素の /inventory） */
+export function inventoryHref(filter: InventoryFilter, log: InventoryLogQuery | null): string {
+  const q = toInventoryQuery(filter, log);
+  return q ? `/inventory?${q}` : "/inventory";
 }
