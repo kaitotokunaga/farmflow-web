@@ -67,6 +67,8 @@ async function createPurchase(page: Page, o: { category: string; spec: string; p
   await page.getByRole("link", { name: o.category, exact: true }).click();
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
   await page.getByRole("link", { name: "新規" }).click();
+  // 一覧の行のリンクも「仕入先」を名に含むので、新規の画面に移ってから選ぶ
+  await expect(page).toHaveURL(/\/new$/);
   await page.getByLabel("仕入先").selectOption({ label: o.partner });
   for (const [i, gross] of o.grosses.entries()) {
     if (i > 0) await page.getByRole("button", { name: "＋ 明細を追加" }).click();
@@ -89,17 +91,21 @@ async function createPurchase(page: Page, o: { category: string; spec: string; p
 /** 販売の明細の区分・品目・重量・単価 */
 async function fillSalesLine(page: Page, n: number, o: { category: string; spec: string; quantity: string }) {
   const card = line(page, n);
-  await card.getByLabel("区分").selectOption({ label: o.category });
+  await card.getByLabel("区分", { exact: true }).selectOption({ label: o.category });
   await card.getByLabel("品目").selectOption({ label: o.spec });
   await card.getByLabel(/^重量/).fill(o.quantity);
   await card.getByLabel("単価(円)").fill("100");
 }
 
-/** ［＋ 仕入を選ぶ］から仕入先名で絞り込み、その仕入番号の行を選ぶ */
-async function pickPurchase(page: Page, n: number, filter: string, number: string) {
+/** ［＋ 仕入を選ぶ］から仕入先名で絞り込み、その仕入番号で残りがその重量の行を選ぶ（候補は仕入の明細ごと） */
+async function pickPurchase(page: Page, n: number, filter: string, number: string, rest: string) {
   await line(page, n).getByRole("button", { name: "仕入を選ぶ" }).click();
   await page.getByPlaceholder("仕入先・仕入番号で絞り込む").fill(filter);
-  await page.getByRole("option").filter({ hasText: number }).click();
+  await page
+    .getByRole("option")
+    .filter({ hasText: number })
+    .filter({ hasText: `残 ${rest}kg` })
+    .click();
 }
 
 /** 保存の確認 → 在庫不足の確認が出たらそれも通す → 詳細の URL */
@@ -150,13 +156,13 @@ test("販売: 仕入 2 つに 300／200kg を紐づけて保存 → 後から紐
     await expect(allocation).toContainText("仕入を選ぶか、［紐づけない］にしてください。");
 
     // A を選ぶと、少ない方（残り 400）が入り、その欄にフォーカスが移る
-    await pickPurchase(page, 1, s.supplierA, a.number);
+    await pickPurchase(page, 1, s.supplierA, a.number, "400");
     const kgA = allocation.getByLabel(`${a.number} の紐づける重量`);
     await expect(kgA).toHaveValue("400");
     await expect(kgA).toBeFocused();
     await kgA.fill("300");
     // B を選ぶと、足りない分（200）が入る
-    await pickPurchase(page, 1, s.supplierB, b.number);
+    await pickPurchase(page, 1, s.supplierB, b.number, "300");
     const kgB = allocation.getByLabel(`${b.number} の紐づける重量`);
     await expect(kgB).toHaveValue("200");
     await expect(status).toHaveText(/紐づけ 500 \/ 500kg/);
@@ -188,7 +194,7 @@ test("販売: 仕入 2 つに 300／200kg を紐づけて保存 → 後から紐
     await fillSalesLine(page, 1, { category: s.category, spec: s.spec, quantity: "50" });
     await line(page, 1).getByRole("button", { name: "仕入を選ぶ" }).click();
     await page.getByPlaceholder("仕入先・仕入番号で絞り込む").fill(s.supplierA);
-    await expect(page.getByRole("option").filter({ hasText: a.number }).first()).toContainText("残 100kg");
+    await expect(page.getByRole("option").filter({ hasText: a.number }).filter({ hasText: "残 100kg" })).toBeVisible();
     await page.keyboard.press("Escape");
 
     await allocation.getByRole("button", { name: "紐づけない", exact: true }).click();
@@ -198,7 +204,7 @@ test("販売: 仕入 2 つに 300／200kg を紐づけて保存 → 後から紐
     await expect(allocation.getByLabel("仕入先")).toHaveValue(/[0-9a-f-]{36}/);
 
     await allocation.getByRole("button", { name: "紐づける", exact: true }).click();
-    await pickPurchase(page, 1, s.supplierA, a.number);
+    await pickPurchase(page, 1, s.supplierA, a.number, "100");
     await expect(allocation.getByLabel(`${a.number} の紐づける重量`)).toHaveValue("50");
     await saveSales(page);
     await page.reload();
@@ -227,7 +233,9 @@ test("販売: 仕入 2 つに 300／200kg を紐づけて保存 → 後から紐
     await line(page, 1).getByRole("button", { name: "削除" }).click();
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
-    await expect(page.getByRole("alert")).toContainText(`販売 ${salesNumber}`, { timeout: 30_000 });
+    await expect(page.getByRole("alert").filter({ hasText: "消せません" })).toContainText(`販売 ${salesNumber}`, {
+      timeout: 30_000,
+    });
     await expect(page.getByRole("link", { name: new RegExp(`販売 ${salesNumber}`) }).first()).toBeVisible();
     await expect(page).toHaveURL(a.url);
   });
