@@ -188,6 +188,7 @@ describe("getSalesForm", () => {
           partnerName: expect.any(String),
           grossQuantity: "1000",
           allocatedElsewhere: "0",
+          fixed: false,
         },
       ]);
       expect(await getSalesForm(crypto.randomUUID(), db)).toBeNull();

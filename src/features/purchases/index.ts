@@ -38,3 +38,5 @@ export { settlePurchaseLine } from "./server/settle-purchase-line";
 export { SupplierFlowView } from "./components/supplier-flow";
 export { SplitLineInput } from "./rules/line-split";
 export { splitPurchaseLine } from "./server/split-purchase-line";
+export { FixLineInput } from "./rules/line-fix";
+export { fixPurchaseLine, unfixPurchaseLine } from "./server/fix-purchase-line";

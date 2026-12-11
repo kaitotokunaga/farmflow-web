@@ -13,14 +13,21 @@ import {
   surchargeTypes,
 } from "@/platform/db/schema";
 import { BusinessError, CONFLICT_MESSAGE, NOT_FOUND_MESSAGE } from "@/platform/errors";
+import { FixLineInput, fixPurchaseLine, SettleLineInput, settlePurchaseLine } from "@/features/purchases";
 import { seedCategory, USER } from "@/testing/purchase-fixtures";
 import { salesForm, salesLine, seedPurchaseLine, setupSales } from "@/testing/sales-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
-import { ALLOCATION_SPEC_MISMATCH_MESSAGE, ALLOCATION_VOIDED_MESSAGE } from "../rules/sales-input";
+import {
+  ALLOCATION_FIXED_MESSAGE,
+  ALLOCATION_SPEC_MISMATCH_MESSAGE,
+  ALLOCATION_VOIDED_MESSAGE,
+  fixedAllocationMessage,
+} from "../rules/sales-input";
 import { SalesSnapshot } from "../rules/version-snapshot";
 import { listAllocationCandidates } from "./allocation-candidates";
 import { deleteSales } from "./delete-sales";
+import { getSalesForm } from "./sales-forms";
 import { RENUMBER_REQUIRED_MESSAGE, SHORTAGE_CONFIRM_REQUIRED_MESSAGE, saveSales } from "./save-sales";
 
 const doc = async (db: Db, id: string) => (await db.select().from(salesDocuments).where(eq(salesDocuments.id, id)))[0];
@@ -467,5 +474,160 @@ describe("saveSales", () => {
           db,
         ),
       ).rejects.toThrow("この販売は削除されています。");
+    }));
+});
+
+describe("確定した仕入の明細への紐づけ（設計 2026-12-11 §4.3）", () => {
+  /** 田中の仕入の明細に清算重量を入れて確定する */
+  const fix = async (db: Db, p: { purchaseDocumentId: string; purchaseLineId: string }) => {
+    await settlePurchaseLine(
+      USER,
+      SettleLineInput.parse({
+        documentId: p.purchaseDocumentId,
+        version: 1,
+        lineId: p.purchaseLineId,
+        quantity: "990",
+        unitPrice: "100",
+      }),
+      db,
+    );
+    await fixPurchaseLine(
+      USER,
+      FixLineInput.parse({ documentId: p.purchaseDocumentId, version: 2, lineId: p.purchaseLineId }),
+      db,
+    );
+  };
+
+  it("確定した明細を新しく選ぶと明細の誤りで拒む", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      await fix(db, s.tanaka);
+      const e = await rejects(
+        saveSales(
+          USER,
+          salesForm({
+            customerId: s.customerId,
+            lines: [s.line([{ purchaseLineId: s.tanaka.purchaseLineId, quantity: "500" }])],
+          }),
+          db,
+        ),
+      );
+      expect(e.fieldErrors).toEqual({ "lines.0.allocations.0.purchaseLineId": [ALLOCATION_FIXED_MESSAGE] });
+    }));
+
+  it("確定した明細への既存の紐づけは kg を変える・外す・販売の取消を拒み、単価だけの保存は通る（在庫不足の確認も要らない。Review Focus 3）", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const { id } = await saveSales(
+        USER,
+        salesForm({
+          customerId: s.customerId,
+          lines: [
+            s.line([
+              { purchaseLineId: s.tanaka.purchaseLineId, quantity: "300" },
+              { purchaseLineId: s.sato.purchaseLineId, quantity: "200" },
+            ]),
+          ],
+        }),
+        db,
+      );
+      const [l] = await linesOf(db, id);
+      await fix(db, s.tanaka);
+      expect((await getSalesForm(id, db))?.document?.lines[0].allocations.map((a) => a.fixed)).toEqual([true, false]);
+      const message = fixedAllocationMessage(s.tanaka.documentNumber);
+      const edit = (allocations: { purchaseLineId: string; quantity: string }[], quantity: string, unitPrice = "100") =>
+        saveSales(
+          USER,
+          salesForm({
+            customerId: s.customerId,
+            id,
+            version: 1,
+            shortageConfirmed: false,
+            lines: [{ ...s.line(allocations, quantity), id: l.id, unitPrice }],
+          }),
+          db,
+        );
+      expect(
+        (
+          await rejects(
+            edit(
+              [
+                { purchaseLineId: s.tanaka.purchaseLineId, quantity: "250" },
+                { purchaseLineId: s.sato.purchaseLineId, quantity: "250" },
+              ],
+              "500",
+            ),
+          )
+        ).message,
+      ).toBe(message);
+      expect((await rejects(edit([{ purchaseLineId: s.sato.purchaseLineId, quantity: "200" }], "200"))).message).toBe(
+        message,
+      );
+      expect((await rejects(deleteSales(USER, { id, version: 1 }, db))).message).toBe(message);
+
+      const r = await edit(
+        [
+          { purchaseLineId: s.tanaka.purchaseLineId, quantity: "300" },
+          { purchaseLineId: s.sato.purchaseLineId, quantity: "200" },
+        ],
+        "500",
+        "120",
+      );
+      expect(r.version).toBe(2);
+      expect((await allocsOf(db, l.id)).map((a) => [a.purchaseLineId, Number(a.quantity)])).toEqual([
+        [s.tanaka.purchaseLineId, 300],
+        [s.sato.purchaseLineId, 200],
+      ]);
+    }));
+
+  it("紐づけない重量清算の明細だけの販売は、在庫が足りなくても不足の確認を求めない（在庫も減らさない）", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const r = await saveSales(
+        USER,
+        salesForm({
+          customerId: s.customerId,
+          shortageConfirmed: false,
+          lines: [
+            salesLine({
+              categoryId: s.categoryId,
+              specId: s.specId,
+              quantity: "5000",
+              allocate: false,
+              sourcePartnerId: s.sato.partnerId,
+            }),
+          ],
+        }),
+        db,
+      );
+      expect(r.version).toBe(1);
+      expect(await stock(db, s.specId, s.sato.partnerId)).toBe(400);
+    }));
+
+  it("編集: 紐づけない重量清算の明細（在庫を引いていない）を紐づけに替えると、保存済みの量を足し戻さずに不足を見る", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const unallocated = salesLine({
+        categoryId: s.categoryId,
+        specId: s.specId,
+        quantity: "300",
+        allocate: false,
+        sourcePartnerId: s.sato.partnerId,
+      });
+      const { id } = await saveSales(USER, salesForm({ customerId: s.customerId, lines: [unallocated] }), db);
+      const [l] = await linesOf(db, id);
+      expect(await stock(db, s.specId, s.sato.partnerId)).toBe(400);
+      // 佐藤の在庫 400 に 500 を紐づける → 100 不足（保存済みの 300 を足し戻すと 700 で足りてしまう）
+      const form = (shortageConfirmed: boolean) =>
+        salesForm({
+          customerId: s.customerId,
+          id,
+          version: 1,
+          shortageConfirmed,
+          lines: [{ ...s.line([{ purchaseLineId: s.sato.purchaseLineId, quantity: "500" }]), id: l.id }],
+        });
+      await expect(saveSales(USER, form(false), db)).rejects.toThrow(SHORTAGE_CONFIRM_REQUIRED_MESSAGE);
+      expect((await saveSales(USER, form(true), db)).version).toBe(2);
+      expect(await stock(db, s.specId, s.sato.partnerId)).toBe(-100);
     }));
 });

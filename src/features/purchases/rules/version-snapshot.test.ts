@@ -17,6 +17,7 @@ const line = (n: number, auxiliaries: unknown[] = []) => ({
   lineAmount: null,
   memo: null,
   internalMemo: null,
+  fixedAt: null,
   auxiliaries,
 });
 const snapshot = () => ({

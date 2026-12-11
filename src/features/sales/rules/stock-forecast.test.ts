@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Decimal } from "@/core/decimal";
-import { formatStockBadge, lineStockForecasts, stockForecast } from "./stock-forecast";
+import { formatStockBadge, lineStockForecasts, stockForecast, stockUses } from "./stock-forecast";
 
 const d = Decimal.parse;
 
@@ -50,4 +50,25 @@ describe("lineStockForecasts（1 明細の在庫見込みを在庫のキーご�
     expect(r[0].forecast.current.toKey()).toBe("550");
     expect(r[0].forecast.ok).toBe(true);
   });
+});
+
+describe("stockUses（在庫ビューと同じく、在庫を減らす引き当て）", () => {
+  const weight = { tracksInventory: true, splitInventoryBySupplier: true, pricingMode: "weight_settlement" as const };
+  const standard = { ...weight, pricingMode: "standard" as const };
+  const keys = (us: { partnerId: string | null; quantity: Decimal }[]) =>
+    us.map((u) => [u.partnerId, u.quantity.toKey()]);
+  const alloc = (partnerId: string, q: string, fixed = false) => ({ partnerId, quantity: d(q), fixed });
+  it("紐づけは仕入の明細の仕入先から、確定していない明細の分だけ", () =>
+    expect(keys(stockUses(weight, "S", d("500"), "X", [alloc("A", "300"), alloc("B", "200", true)]))).toEqual([
+      ["A", "300"],
+    ]));
+  it("紐づけない重量清算の明細は引かない", () => expect(stockUses(weight, "S", d("500"), "X", [])).toEqual([]));
+  it("標準の区分は選んだ仕入先から明細の数量を引く。仕入先で分けない区分は null", () => {
+    expect(keys(stockUses(standard, "S", d("5"), "X", []))).toEqual([["X", "5"]]);
+    expect(keys(stockUses({ ...standard, splitInventoryBySupplier: false }, "S", d("5"), "X", []))).toEqual([
+      [null, "5"],
+    ]);
+  });
+  it("在庫を管理しない区分は引かない", () =>
+    expect(stockUses({ ...standard, tracksInventory: false }, "S", d("5"), "X", [])).toEqual([]));
 });

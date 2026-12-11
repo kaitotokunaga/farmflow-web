@@ -5,17 +5,25 @@ import { eq, sql } from "drizzle-orm";
 
 import { getDb, type Db } from "@/platform/db/client";
 import { purchaseDocuments } from "@/platform/db/schema";
+import { BusinessError } from "@/platform/errors";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { appendVersion } from "@/platform/tx/version";
 
+import { fixedLineMessage } from "../rules/line-fix";
 import type { DeletePurchaseInput } from "../rules/purchase-input";
-import { guardAllocatedDocument } from "./line-allocations";
+import { guardAllocatedDocument, lockDocumentLines } from "./line-allocations";
 import { lockEditablePurchase, readPurchaseSnapshot } from "./save-purchase";
 
 async function voidDocument(kind: "purchase" | "harvest", userId: string, input: DeletePurchaseInput, db: Db) {
   await runInTransaction(db, userId, async (tx) => {
     const { version } = await lockEditablePurchase(tx, input.id, input.version, kind);
-    await guardAllocatedDocument(tx, input.id);
+    const lines = await lockDocumentLines(tx, input.id);
+    const fixed = lines.filter((l) => l.fixedAt !== null).sort((a, b) => a.lineNo - b.lineNo)[0];
+    if (fixed) throw new BusinessError("rule_violation", fixedLineMessage(fixed.lineNo, "仕入を削除できません"));
+    await guardAllocatedDocument(
+      tx,
+      lines.map((l) => l.id),
+    );
     await tx
       .update(purchaseDocuments)
       .set({ voidedAt: sql`now()` })

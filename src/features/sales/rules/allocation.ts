@@ -18,3 +18,23 @@ export const allocationTotal = (allocs: readonly { quantity: Decimal }[]): Decim
 /** 仕入明細の残り（総重量から、ほかの販売への紐づけを引く）。総重量が無ければ 0 から数える */
 export const purchaseRemaining = (gross: Decimal | null, allocatedElsewhere: Decimal): Decimal =>
   (gross ?? Decimal.ZERO).sub(allocatedElsewhere);
+
+type AllocationKey = { salesLineId: string | null; purchaseLineId: string; quantity: Decimal };
+
+/**
+ * 確定した明細への保存済みの紐づけ（savedFixed）が、保存後（next）に同じ販売明細・同じ kg で残っていなければ、その仕入の番号。
+ * 変わっていなければ null（設計 2026-12-11 §4.3）
+ */
+export function changedFixedAllocation(
+  savedFixed: readonly (AllocationKey & { documentNumber: string })[],
+  next: readonly AllocationKey[],
+): string | null {
+  const kept = (s: AllocationKey) =>
+    next.some(
+      (n) =>
+        n.salesLineId === s.salesLineId &&
+        n.purchaseLineId === s.purchaseLineId &&
+        n.quantity.compare(s.quantity) === 0,
+    );
+  return savedFixed.find((s) => !kept(s))?.documentNumber ?? null;
+}

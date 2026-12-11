@@ -40,3 +40,28 @@ export function lineStockForecasts<U extends StockUse>(
     return { use, forecast: stockForecast(balance(use.specId, use.partnerId).add(own), quantity) };
   });
 }
+
+/**
+ * 1 明細が在庫を減らす引き当て（在庫ビュー inventory_balances と同じ数え方。設計 2026-12-11 §4.2）。
+ * 紐づけは仕入の明細の仕入先から、確定していない明細の分だけ。紐づけない重量清算の明細は引かない。標準の区分は選んだ仕入先から
+ */
+export function stockUses(
+  category: {
+    tracksInventory: boolean;
+    splitInventoryBySupplier: boolean;
+    pricingMode: "standard" | "weight_settlement";
+  },
+  specId: string,
+  quantity: Decimal,
+  sourcePartnerId: string | null,
+  allocations: readonly { partnerId: string; quantity: Decimal; fixed: boolean }[],
+): StockUse[] {
+  if (!category.tracksInventory) return [];
+  const by = (p: string | null) => (category.splitInventoryBySupplier ? p : null);
+  if (allocations.length > 0)
+    return allocations
+      .filter((a) => !a.fixed)
+      .map((a) => ({ specId, partnerId: by(a.partnerId), quantity: a.quantity }));
+  if (category.pricingMode === "weight_settlement") return [];
+  return [{ specId, partnerId: by(sourcePartnerId), quantity }];
+}

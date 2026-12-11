@@ -1,12 +1,14 @@
 // 責務: 仕入の明細に紐づいた販売（取り消していないもの）の読み出しと、紐づけのある明細を直させない守り。設計 2026-12-10-sales-entry-allocation §5.7
+// ロックの順（設計 2026-12-11 §4.6）: 仕入側は販売の伝票をロックせず、仕入の明細を ID の昇順で for update してから紐づけを読む
 // sales の機能は import せず、表を直接読む（循環を作らない）
 import "server-only";
 
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, type SQL } from "drizzle-orm";
 
 import type { Db } from "@/platform/db/client";
 import { partners, purchaseLines, salesDocuments, salesLineAllocations, salesLines } from "@/platform/db/schema";
 import { BusinessError } from "@/platform/errors";
+import { foreignKeyViolationConstraint } from "@/platform/tx/pg-errors";
 
 import { Decimal } from "@/core/decimal";
 import { allocatedLineMessage } from "../rules/purchase-input";
@@ -76,12 +78,33 @@ export async function guardAllocatedLines(
   }
 }
 
-/** 仕入の取消を拒む（紐づけを先に外してもらう） */
-export async function guardAllocatedDocument(tx: Db, documentId: string) {
-  const ids = (
-    await tx.select({ id: purchaseLines.id }).from(purchaseLines).where(eq(purchaseLines.documentId, documentId))
-  ).map((l) => l.id);
-  const numbers = numbersOf(await readLinkedSales(tx, ids), ids);
+/** 伝票の明細を ID の昇順で行ロックして読む（取消・確定の前。販売の保存が同じ明細を for share で待つ） */
+export const lockDocumentLines = (tx: Db, documentId: string) =>
+  tx
+    .select({ id: purchaseLines.id, lineNo: purchaseLines.lineNo, fixedAt: purchaseLines.fixedAt })
+    .from(purchaseLines)
+    .where(eq(purchaseLines.documentId, documentId))
+    .orderBy(asc(purchaseLines.id))
+    .for("update");
+
+/** 仕入の取消を拒む（紐づけを先に外してもらう）。lineIds は lockDocumentLines でロックした明細 */
+export async function guardAllocatedDocument(tx: Db, lineIds: readonly string[]) {
+  const numbers = numbersOf(await readLinkedSales(tx, lineIds), lineIds);
   if (numbers.length > 0)
     throw new BusinessError("rule_violation", allocatedLineMessage("仕入を削除できません", numbers));
+}
+
+/** 明細を消す。紐づけが（ロックの外から）入っていて外部キーで落ちたら、紐づけの文言で拒む（F-038） */
+export async function deleteLinesGuarded(tx: Db, where: SQL | undefined) {
+  try {
+    // 落ちてもトランザクションを続けて紐づけを読めるよう、セーブポイントの中で消す
+    await tx.transaction((sp) => sp.delete(purchaseLines).where(where));
+  } catch (e) {
+    if (foreignKeyViolationConstraint(e) !== "sales_line_allocations_purchase_line_id_fkey") throw e;
+    const ids = (await tx.select({ id: purchaseLines.id }).from(purchaseLines).where(where)).map((l) => l.id);
+    throw new BusinessError(
+      "rule_violation",
+      allocatedLineMessage("消せません", numbersOf(await readLinkedSales(tx, ids), ids)),
+    );
+  }
 }

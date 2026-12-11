@@ -1,4 +1,4 @@
-// 責務: 販売の紐づけ先の候補（同じ規格・取り消していない仕入の明細）と、ほかの販売が紐づけた kg の合計。設計 §5.3
+// 責務: 販売の紐づけ先の候補（同じ規格・取り消していない・確定していない仕入の明細）と、ほかの販売が紐づけた kg の合計。設計 §5.3
 import "server-only";
 
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
@@ -42,7 +42,7 @@ export const allocatedElsewhereSql = (excludeSalesDocumentId: string | null) =>
 
 export const keyOrNull = (s: string | null) => (s === null ? null : Decimal.parse(s).toKey());
 
-/** 古い順（仕入日 → 番号 → 明細の並び）。収穫も含む。確定の除外は販売 3 */
+/** 古い順（仕入日 → 番号 → 明細の並び）。収穫も含む。清算重量の有無は問わない（設計 2026-12-11 §4.3） */
 export async function listAllocationCandidates(
   input: { specId: string; excludeSalesDocumentId: string | null },
   db: Db = getDb(),
@@ -62,7 +62,9 @@ export async function listAllocationCandidates(
     .from(purchaseLines)
     .innerJoin(purchaseDocuments, eq(purchaseDocuments.id, purchaseLines.documentId))
     .innerJoin(partners, eq(partners.id, purchaseLines.partnerId))
-    .where(and(eq(purchaseLines.specId, input.specId), isNull(purchaseDocuments.voidedAt)))
+    .where(
+      and(eq(purchaseLines.specId, input.specId), isNull(purchaseDocuments.voidedAt), isNull(purchaseLines.fixedAt)),
+    )
     .orderBy(asc(purchaseDocuments.purchaseDate), asc(purchaseDocuments.documentNumber), asc(purchaseLines.lineNo));
   return rows.map((r) => ({
     ...r,

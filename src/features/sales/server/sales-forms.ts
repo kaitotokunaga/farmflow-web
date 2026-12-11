@@ -78,6 +78,8 @@ export type SalesFormLine = Pick<
     partnerName: string;
     grossQuantity: string | null;
     allocatedElsewhere: string;
+    /** 紐づけ先の仕入の明細が確定済み（画面は読むだけにする） */
+    fixed: boolean;
   }[];
 };
 type DocumentRow = typeof salesDocuments.$inferSelect;
@@ -168,6 +170,7 @@ async function readDocument(db: Db, id: string): Promise<SalesFormDocument | nul
             partnerName: partners.name,
             grossQuantity: purchaseLines.grossQuantity,
             allocatedElsewhere: allocatedElsewhereSql(id),
+            fixed: sql<boolean>`${purchaseLines.fixedAt} IS NOT NULL`,
           })
           .from(salesLineAllocations)
           .innerJoin(purchaseLines, eq(purchaseLines.id, salesLineAllocations.purchaseLineId))

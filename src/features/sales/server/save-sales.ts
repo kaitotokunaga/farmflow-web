@@ -34,9 +34,12 @@ import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { appendVersion, bumpVersion } from "@/platform/tx/version";
 
 import { salesLineAmount, salesSurchargeAmount } from "../rules/sales-amounts";
+import { changedFixedAllocation } from "../rules/allocation";
 import {
+  ALLOCATION_FIXED_MESSAGE,
   ALLOCATION_SPEC_MISMATCH_MESSAGE,
   ALLOCATION_VOIDED_MESSAGE,
+  fixedAllocationMessage,
   invoicedMessage,
   RENUMBER_REQUIRED_MESSAGE,
   SALES_VOIDED_MESSAGE,
@@ -44,7 +47,7 @@ import {
   type SaveSalesInput,
   SHORTAGE_CONFIRM_REQUIRED_MESSAGE,
 } from "../rules/sales-input";
-import { lineStockForecasts } from "../rules/stock-forecast";
+import { lineStockForecasts, stockUses, type StockUse } from "../rules/stock-forecast";
 import { SalesSnapshot } from "../rules/version-snapshot";
 
 export { RENUMBER_REQUIRED_MESSAGE, SHORTAGE_CONFIRM_REQUIRED_MESSAGE };
@@ -110,6 +113,50 @@ export async function readSalesSnapshot(tx: Db, id: string): Promise<SalesSnapsh
       allocations: allocations.filter((a) => a.salesLineId === l.id),
     })),
   });
+}
+
+/** 販売の保存済みの紐づけ（数量は DB の十進数の文字列） */
+export const readSavedAllocations = (tx: Db, salesDocumentId: string) =>
+  tx
+    .select({
+      salesLineId: salesLineAllocations.salesLineId,
+      purchaseLineId: salesLineAllocations.purchaseLineId,
+      quantity: salesLineAllocations.quantity,
+    })
+    .from(salesLineAllocations)
+    .innerJoin(salesLines, eq(salesLines.id, salesLineAllocations.salesLineId))
+    .where(eq(salesLines.documentId, salesDocumentId));
+
+/**
+ * 紐づけ先の仕入の明細を ID の昇順で for share でロックしてから読む（販売の伝票のロックのあと。
+ * 仕入側の取消・確定は同じ明細を for update するので、ここで待つ。設計 2026-12-11 §4.6）
+ */
+export async function lockAllocationTargets(tx: Db, purchaseLineIds: readonly string[]) {
+  const ids = [...new Set(purchaseLineIds)];
+  if (ids.length > 0)
+    await tx
+      .select({ id: purchaseLines.id })
+      .from(purchaseLines)
+      .where(inArray(purchaseLines.id, ids))
+      .orderBy(asc(purchaseLines.id))
+      .for("share");
+  // ロックを待つ間に入った取消・確定を見るため、ロックの後の別の文で読む
+  const rows =
+    ids.length === 0
+      ? []
+      : await tx
+          .select({
+            id: purchaseLines.id,
+            specId: purchaseLines.specId,
+            partnerId: purchaseLines.partnerId,
+            fixed: sql<boolean>`${purchaseLines.fixedAt} IS NOT NULL`,
+            voidedAt: purchaseDocuments.voidedAt,
+            documentNumber: purchaseDocuments.documentNumber,
+          })
+          .from(purchaseLines)
+          .innerJoin(purchaseDocuments, eq(purchaseDocuments.id, purchaseLines.documentId))
+          .where(inArray(purchaseLines.id, ids));
+  return new Map(rows.map((r) => [r.id, r]));
 }
 
 type FieldErrors = Record<string, string[]>;
@@ -234,22 +281,14 @@ export async function saveSales(
             );
     const knownSources = new Set(sourceRows.map((p) => p.id));
 
-    // 紐づけ先の仕入明細（誤りは明細のフィールドに付けるので、先に全部読む）
-    const targetIds = [...new Set(input.lines.flatMap((l) => l.allocations.map((a) => a.purchaseLineId)))];
-    const targetRows =
-      targetIds.length === 0
-        ? []
-        : await tx
-            .select({
-              id: purchaseLines.id,
-              specId: purchaseLines.specId,
-              partnerId: purchaseLines.partnerId,
-              voidedAt: purchaseDocuments.voidedAt,
-            })
-            .from(purchaseLines)
-            .innerJoin(purchaseDocuments, eq(purchaseDocuments.id, purchaseLines.documentId))
-            .where(inArray(purchaseLines.id, targetIds));
-    const targets = new Map(targetRows.map((t) => [t.id, t]));
+    // 紐づけ先の仕入明細（誤りは明細のフィールドに付けるので、先に全部読む）。保存済みの紐づけ先も、確定の守りと在庫不足のために読む
+    const savedAllocs = input.id === null ? [] : await readSavedAllocations(tx, input.id);
+    const targets = await lockAllocationTargets(tx, [
+      ...input.lines.flatMap((l) => l.allocations.map((a) => a.purchaseLineId)),
+      ...savedAllocs.map((a) => a.purchaseLineId),
+    ]);
+    const savedPair = (salesLineId: string | null, purchaseLineId: string) =>
+      savedAllocs.some((s) => s.salesLineId === salesLineId && s.purchaseLineId === purchaseLineId);
 
     const fieldErrors: FieldErrors = {};
     const lines = input.lines.map((line, i) => {
@@ -306,6 +345,9 @@ export async function saveSales(
           addIssue(fieldErrors, `lines.${i}.allocations.${j}.purchaseLineId`, ALLOCATION_SPEC_MISMATCH_MESSAGE);
         else if (target.voidedAt !== null)
           addIssue(fieldErrors, `lines.${i}.allocations.${j}.purchaseLineId`, ALLOCATION_VOIDED_MESSAGE);
+        // 確定した明細は、同じ販売明細の保存済みの紐づけだけ残せる（kg が同じかは下で見る）
+        else if (target.fixed && !savedPair(line.id, a.purchaseLineId))
+          addIssue(fieldErrors, `lines.${i}.allocations.${j}.purchaseLineId`, ALLOCATION_FIXED_MESSAGE);
       });
       return {
         line,
@@ -323,26 +365,28 @@ export async function saveSales(
     if (messages.length > 0)
       throw new BusinessError("invalid_input", messages[0] ?? INVALID_INPUT_MESSAGE, fieldErrors);
 
+    // 確定した明細への保存済みの紐づけは、同じ販売明細・同じ kg のまま残す（設計 2026-12-11 §4.3）
+    const changedFixed = changedFixedAllocation(
+      savedAllocs.flatMap((a) => {
+        const t = targets.get(a.purchaseLineId);
+        return t?.fixed ? [{ ...a, quantity: dec(a.quantity), documentNumber: t.documentNumber }] : [];
+      }),
+      lines.flatMap((l) =>
+        l.allocations.map((a) => ({ salesLineId: l.line.id, purchaseLineId: a.purchaseLineId, quantity: a.quantity })),
+      ),
+    );
+    if (changedFixed) throw new BusinessError("rule_violation", fixedAllocationMessage(changedFixed));
+
     // 在庫不足（WinUI 版と同じ明細ごと）: 明細の引き当てを在庫のキーごとに足し、現在庫 = 在庫ビューの残り + 編集なら同じ明細の保存済みの量。
-    // 1 つでも不足なら、確認が無い限り拒む（画面の明細ごとのバッジと同じ lineStockForecasts）
+    // 引き当ては在庫ビューと同じ数え方（stockUses）。1 つでも不足なら、確認が無い限り拒む（画面の明細ごとのバッジと同じ lineStockForecasts）
     if (!input.shortageConfirmed) {
-      type Use = { specId: string; partnerId: string | null; quantity: Decimal };
-      const usesOf = (
-        category: { tracksInventory: boolean; splitInventoryBySupplier: boolean },
-        specId: string,
-        quantity: Decimal,
-        sourcePartnerId: string | null,
-        allocations: { partnerId: string; quantity: Decimal }[],
-      ): Use[] => {
-        if (!category.tracksInventory) return [];
-        const by = (p: string | null) => (category.splitInventoryBySupplier ? p : null);
-        // 紐づけた kg は仕入の明細の仕入先から引く（在庫ビューと同じ）。紐づけない明細は選んだ仕入先から
-        return allocations.length === 0
-          ? [{ specId, partnerId: by(sourcePartnerId), quantity }]
-          : allocations.map((a) => ({ specId, partnerId: by(a.partnerId), quantity: a.quantity }));
-      };
-      // 保存済みの各明細の引き当て（書く前の値）
-      const saved = new Map<string, Use[]>();
+      const allocUses = (allocs: readonly { purchaseLineId: string; quantity: Decimal }[]) =>
+        allocs.map((a) => {
+          const t = targets.get(a.purchaseLineId);
+          return { partnerId: t?.partnerId as string, quantity: a.quantity, fixed: t?.fixed ?? false };
+        });
+      // 保存済みの各明細の引き当て（書く前の値。在庫ビューが今引いている分）
+      const saved = new Map<string, StockUse[]>();
       if (input.id !== null) {
         const old = await tx
           .select({
@@ -352,54 +396,29 @@ export async function saveSales(
             sourcePartnerId: salesLines.sourcePartnerId,
             tracksInventory: itemCategories.tracksInventory,
             splitInventoryBySupplier: itemCategories.splitInventoryBySupplier,
+            pricingMode: itemCategories.pricingMode,
           })
           .from(salesLines)
           .innerJoin(specs, eq(specs.id, salesLines.specId))
           .innerJoin(items, eq(items.id, specs.itemId))
           .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
           .where(eq(salesLines.documentId, input.id));
-        const oldAllocs =
-          old.length === 0
-            ? []
-            : await tx
-                .select({
-                  salesLineId: salesLineAllocations.salesLineId,
-                  partnerId: purchaseLines.partnerId,
-                  quantity: salesLineAllocations.quantity,
-                })
-                .from(salesLineAllocations)
-                .innerJoin(purchaseLines, eq(purchaseLines.id, salesLineAllocations.purchaseLineId))
-                .where(
-                  inArray(
-                    salesLineAllocations.salesLineId,
-                    old.map((o) => o.id),
-                  ),
-                );
         for (const o of old)
           saved.set(
             o.id,
-            usesOf(
+            stockUses(
               o,
               o.specId,
               dec(o.quantity),
               o.sourcePartnerId,
-              oldAllocs
-                .filter((a) => a.salesLineId === o.id)
-                .map((a) => ({ partnerId: a.partnerId, quantity: dec(a.quantity) })),
+              allocUses(
+                savedAllocs.filter((a) => a.salesLineId === o.id).map((a) => ({ ...a, quantity: dec(a.quantity) })),
+              ),
             ),
           );
       }
       const wanted = lines.map((l) =>
-        usesOf(
-          l.category,
-          l.line.specId,
-          l.quantity,
-          l.sourcePartnerId,
-          l.allocations.map((a) => ({
-            partnerId: targets.get(a.purchaseLineId)?.partnerId as string,
-            quantity: a.quantity,
-          })),
-        ),
+        stockUses(l.category, l.line.specId, l.quantity, l.sourcePartnerId, allocUses(l.allocations)),
       );
       const specIds = [...new Set(wanted.flat().map((u) => u.specId))];
       const balances =

@@ -19,6 +19,7 @@ import { guardAllocatedLines } from "./line-allocations";
 import { visibleSpec } from "./visible-spec";
 import {
   checkAuxiliaries,
+  guardFixedLines,
   lockEditablePurchase,
   readAuxiliaryTypes,
   readPurchaseSnapshot,
@@ -41,7 +42,6 @@ export async function saveHarvest(
     // 既存で版が無い入力は、どの版とも合わないので競合になる。仕入の ID は見つからない
     const existing = input.id === null ? null : await lockEditablePurchase(tx, input.id, input.version ?? 0, "harvest");
     const { oldLines, keptIds, storedSpecIds, storedTypeIds } = await readStoredLines(tx, input.id, input.lines);
-    await guardAllocatedLines(tx, oldLines, input.lines);
     const oldIds = new Set(oldLines.map((l) => l.id));
     const rounding = existing?.roundingMethod ?? NEW_ROUNDING;
 
@@ -86,6 +86,18 @@ export async function saveHarvest(
         },
       };
     });
+    // 収穫の数量は総重量と清算重量の両方
+    guardFixedLines(
+      oldLines,
+      input.lines.map((l) => ({
+        id: l.id,
+        specId: l.specId,
+        partnerId: company.id,
+        grossQuantity: l.quantity,
+        quantity: l.quantity,
+      })),
+    );
+    await guardAllocatedLines(tx, oldLines, input.lines);
 
     // 収穫日の年月が番号とずれたら確認なしで付け直す（いまの番号は欠番）
     let documentNumber = existing?.documentNumber;

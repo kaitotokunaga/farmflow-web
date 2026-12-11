@@ -29,12 +29,14 @@ import { appendVersion, bumpVersion } from "@/platform/tx/version";
 import { AMOUNT_TOO_LARGE_MESSAGE, lineAmount } from "@/core/document-amounts";
 import { normalizeQuantities } from "../rules/purchase-amounts";
 import { DRAFT_COMPLETED_MESSAGE } from "../rules/purchase-draft";
+import { Decimal } from "@/core/decimal";
 import { DECIMAL_MESSAGE } from "@/core/decimal-text";
 import { lineQuantityError, settledMessage, VOIDED_MESSAGE, type SavePurchaseInput } from "../rules/purchase-input";
 import { formatDocumentNumber, needsRenumber, periodOf } from "@/core/document-number";
+import { fixedLinesRefusal } from "../rules/line-fix";
 import { PurchaseSnapshot } from "../rules/version-snapshot";
 
-import { guardAllocatedLines } from "./line-allocations";
+import { deleteLinesGuarded, guardAllocatedLines } from "./line-allocations";
 import { visibleSpec } from "./visible-spec";
 
 export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要ります";
@@ -108,11 +110,18 @@ export async function readPurchaseSnapshot(tx: Db, id: string): Promise<Purchase
   return PurchaseSnapshot.parse({
     ...doc,
     voidedAt: doc.voidedAt?.toISOString() ?? null,
-    lines: lines.map((l) => ({ ...l, auxiliaries: auxiliaries.filter((a) => a.lineId === l.id) })),
+    lines: lines.map((l) => ({
+      ...l,
+      fixedAt: l.fixedAt?.toISOString() ?? null,
+      auxiliaries: auxiliaries.filter((a) => a.lineId === l.id),
+    })),
   });
 }
 
-/** 保存前の明細（区分つき）と、残す明細 id（重複は拒む）、保存済みの規格・付帯の種類（利用停止でも選べたままにする） */
+/**
+ * 保存前の明細（区分つき）と、残す明細 id（重複は拒む）、保存済みの規格・付帯の種類（利用停止でも選べたままにする）。
+ * 明細は ID の昇順で行ロックする（紐づけと確定を読む前。設計 2026-12-11 §4.6）
+ */
 export async function readStoredLines(tx: Db, documentId: string | null, inputLines: readonly { id: string | null }[]) {
   const oldLines =
     documentId === null
@@ -123,11 +132,18 @@ export async function readStoredLines(tx: Db, documentId: string | null, inputLi
             categoryId: items.categoryId,
             specId: purchaseLines.specId,
             taxCategoryId: purchaseLines.taxCategoryId,
+            lineNo: purchaseLines.lineNo,
+            partnerId: purchaseLines.partnerId,
+            grossQuantity: purchaseLines.grossQuantity,
+            quantity: purchaseLines.quantity,
+            fixedAt: purchaseLines.fixedAt,
           })
           .from(purchaseLines)
           .innerJoin(specs, eq(specs.id, purchaseLines.specId))
           .innerJoin(items, eq(items.id, specs.itemId))
-          .where(eq(purchaseLines.documentId, documentId));
+          .where(eq(purchaseLines.documentId, documentId))
+          .orderBy(asc(purchaseLines.id))
+          .for("update", { of: purchaseLines });
   const keptIds = inputLines.flatMap((l) => (l.id === null ? [] : [l.id]));
   if (new Set(keptIds).size !== keptIds.length) throw notFound();
   const storedTypeIds = new Set(
@@ -146,6 +162,32 @@ export async function readStoredLines(tx: Db, documentId: string | null, inputLi
         ).map((r) => r.id),
   );
   return { oldLines, keptIds, storedSpecIds: new Set(oldLines.map((l) => l.specId)), storedTypeIds };
+}
+
+const keyOf = (d: Decimal | string | null) =>
+  d === null ? null : (typeof d === "string" ? Decimal.parse(d) : d).toKey();
+
+/** 確定した明細の総重量・清算重量・規格・仕入先の変更と削除を拒む（単価・メモは通す。設計 2026-12-11 §4.1） */
+export function guardFixedLines(
+  oldLines: Awaited<ReturnType<typeof readStoredLines>>["oldLines"],
+  next: {
+    id: string | null;
+    specId: string;
+    partnerId: string;
+    grossQuantity: Decimal | null;
+    quantity: Decimal | null;
+  }[],
+) {
+  const refusal = fixedLinesRefusal(
+    oldLines.map((l) => ({
+      ...l,
+      fixed: l.fixedAt !== null,
+      grossQuantity: keyOf(l.grossQuantity),
+      quantity: keyOf(l.quantity),
+    })),
+    next.map((l) => ({ ...l, grossQuantity: keyOf(l.grossQuantity), quantity: keyOf(l.quantity) })),
+  );
+  if (refusal) throw new BusinessError("rule_violation", refusal);
 }
 
 type AuxiliaryType = { id: string; categoryId: string; name: string; unitName: string; isSuspended: boolean };
@@ -202,14 +244,13 @@ export async function replaceLines(
     auxiliaries: { type: AuxiliaryType; quantity: { toString(): string } }[];
   }[],
 ) {
-  await tx
-    .delete(purchaseLines)
-    .where(
-      and(
-        eq(purchaseLines.documentId, documentId),
-        keptIds.length === 0 ? undefined : notInArray(purchaseLines.id, keptIds),
-      ),
-    );
+  await deleteLinesGuarded(
+    tx,
+    and(
+      eq(purchaseLines.documentId, documentId),
+      keptIds.length === 0 ? undefined : notInArray(purchaseLines.id, keptIds),
+    ),
+  );
   // 並べ替えで (document_id, line_no) の一意が途中でぶつからないよう、残す行の番号をいったん負にする
   await tx
     .update(purchaseLines)
@@ -255,7 +296,6 @@ export async function savePurchase(
 
     // 既存の明細は自分の区分のまま、新しい明細は一覧の区分。他の仕入の明細 id は見つからない
     const { oldLines, keptIds, storedSpecIds, storedTypeIds } = await readStoredLines(tx, input.id, input.lines);
-    await guardAllocatedLines(tx, oldLines, input.lines);
     const oldCategory = new Map(oldLines.map((l) => [l.id, l.categoryId]));
     const storedTaxIds = new Set(oldLines.map((l) => l.taxCategoryId));
 
@@ -328,6 +368,16 @@ export async function savePurchase(
       const auxiliaries = checkAuxiliaries(line.auxiliaries, category, auxType, storedTypeIds);
       return { line, unitPrice, quantities: normalizeQuantities(category, line), auxiliaries };
     });
+    guardFixedLines(
+      oldLines,
+      lines.map(({ line, quantities }) => ({
+        id: line.id,
+        specId: line.specId,
+        partnerId: input.partnerId,
+        ...quantities,
+      })),
+    );
+    await guardAllocatedLines(tx, oldLines, input.lines);
 
     const roundingMethod =
       existing?.roundingMethod ??

@@ -31,6 +31,9 @@ export const ALLOCATION_NEGATIVE_LINE_MESSAGE = "重量が負の明細は紐づ�
 export const ALLOCATION_SPEC_MISMATCH_MESSAGE =
   "選んだ仕入の明細が、この明細と同じ規格ではありません。選び直してください。";
 export const ALLOCATION_VOIDED_MESSAGE = "選んだ仕入は削除されています。選び直してください。";
+export const ALLOCATION_FIXED_MESSAGE = "選んだ仕入の明細は確定しています。選び直すか、確定を取り消してください。";
+export const fixedAllocationMessage = (documentNumber: string) =>
+  `仕入 ${documentNumber} の明細は確定しているため、この紐づけは変えられません。`;
 
 const SalesLineInput = z
   .object({

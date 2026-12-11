@@ -252,6 +252,21 @@ test("inventory_balances: 紐づけた販売は未確定の明細から引き、
   });
 });
 
+test("inventory_balances: 確定を取り消すと総重量が在庫に戻り、紐づいた販売の kg も引かれ直す（Review Focus 2）", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const [L, SL] = [nextId(), nextId()];
+    await purchase(db, { partner: PA }, [
+      { spec: S_WEIGHT, partner: PA, gross: "500", qty: "480", id: L, fixed: true },
+    ]);
+    await sales(db, { customer: PB }, [{ spec: S_WEIGHT, partner: PA, qty: "300", id: SL }]);
+    await allocate1(db, SL, L, 300);
+    expect(await weightStock(db)).toBe(0);
+    await run(db, `update purchase_lines set fixed_at = NULL where id = '${L}'`);
+    expect(await weightStock(db)).toBe(200);
+  });
+});
+
 test("inventory_balances: 収穫（清算重量＝総重量で保存）も総重量で入り、確定で 0", async () => {
   await withRollback(async (db) => {
     await masters(db);
@@ -296,6 +311,27 @@ test("inventory_balance_auxiliaries: 仕入の付帯は確定で 0、販売の�
     expect(await qtyOf()).toEqual([6]);
     await run(db, `update purchase_lines set fixed_at = now() where id = '${L}'`);
     expect(await qtyOf()).toEqual([]);
+  });
+});
+
+test("inventory_balance_auxiliaries: 標準の区分の紐づけない販売は、今のまま付帯を引く", async () => {
+  await withRollback(async (db) => {
+    await masters(db);
+    const [L, SL] = [nextId(), nextId()];
+    await purchase(db, { partner: PA }, [{ spec: S_SPLIT, partner: PA, qty: "5", id: L }]);
+    await sales(db, { customer: PB }, [{ spec: S_SPLIT, partner: PA, qty: "1", id: SL }]);
+    const aux = (table: string, line: string, q: number) =>
+      run(
+        db,
+        `insert into ${table} (line_id, auxiliary_quantity_type_id, name, unit_name, quantity) values ('${line}', '${AUX}', 'コンテナ', '個', ${q})`,
+      );
+    await aux("purchase_line_auxiliaries", L, 5);
+    await aux("sales_line_auxiliaries", SL, 2);
+    const rows = await db
+      .select()
+      .from(inventoryBalanceAuxiliaries)
+      .where(eq(inventoryBalanceAuxiliaries.specId, S_SPLIT));
+    expect(rows.map((r) => [r.partnerId, Number(r.quantity)])).toEqual([[PA, 3]]);
   });
 });
 

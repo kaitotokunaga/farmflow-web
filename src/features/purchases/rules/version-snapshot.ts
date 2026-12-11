@@ -27,6 +27,7 @@ const line = z.object({
   lineAmount: z.number().int().nullable(),
   memo: text,
   internalMemo: text,
+  fixedAt: z.string().nullable(),
   auxiliaries: z.array(auxiliary),
 });
 
