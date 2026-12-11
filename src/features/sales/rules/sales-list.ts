@@ -93,3 +93,7 @@ export function surchargeCaption(s: { name: string | null; unitPrice: number | n
 export function supplierNames(names: readonly string[]): string {
   return names.length === 0 ? "-" : [...new Set(names)].join("、");
 }
+
+/** 取引ごとの詳細 1 行目: 仕入先 品目（仕入先が無ければ `- 品目`） */
+export const documentDetailTitle = (suppliers: readonly string[], title: string): string =>
+  `${supplierNames(suppliers)} ${title}`;

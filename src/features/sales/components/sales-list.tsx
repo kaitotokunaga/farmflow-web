@@ -60,7 +60,15 @@ function Empty({ cols }: { cols: number }) {
   );
 }
 
-function LineTable({ rows, setShipping }: { rows: SalesLineRow[]; setShipping: SetShipping }) {
+function LineTable({
+  detail,
+  rows,
+  setShipping,
+}: {
+  detail: (id: string, lineId?: string) => string;
+  rows: SalesLineRow[];
+  setShipping: SetShipping;
+}) {
   return (
     <Table>
       <TableHeader>
@@ -103,7 +111,7 @@ function LineTable({ rows, setShipping }: { rows: SalesLineRow[]; setShipping: S
               </div>
             </TableCell>
             <TableCell className={edge}>
-              <EditLink href={`/sales/${r.documentId}?line=${r.lineNo}`} label={r.title} />
+              <EditLink href={detail(r.documentId, r.id)} label={r.title} />
             </TableCell>
           </TableRow>
         ))}
@@ -112,7 +120,15 @@ function LineTable({ rows, setShipping }: { rows: SalesLineRow[]; setShipping: S
   );
 }
 
-function DocumentTable({ rows, setShipping }: { rows: SalesDocumentRow[]; setShipping: SetShipping }) {
+function DocumentTable({
+  detail,
+  rows,
+  setShipping,
+}: {
+  detail: (id: string, lineId?: string) => string;
+  rows: SalesDocumentRow[];
+  setShipping: SetShipping;
+}) {
   return (
     <Table>
       <TableHeader>
@@ -161,7 +177,7 @@ function DocumentTable({ rows, setShipping }: { rows: SalesDocumentRow[]; setShi
               <InvoicedBadge invoiced={r.invoiced} />
             </TableCell>
             <TableCell className={edge}>
-              <EditLink href={`/sales/${r.id}`} label={r.documentNumber} />
+              <EditLink href={detail(r.id)} label={r.documentNumber} />
             </TableCell>
           </TableRow>
         ))}
@@ -184,6 +200,15 @@ export function SalesList({
   setShipping: SetShipping;
 }) {
   const href = (f: Partial<Filter>) => `/sales?${toSalesListQuery({ ...filter, ...f }, today)}`;
+  // 詳細から戻ったときに条件を残すため、今の条件を詳細へ渡す
+  const listQuery = toSalesListQuery(filter, today);
+  const detail = (id: string, lineId?: string) => {
+    const p = new URLSearchParams();
+    if (lineId) p.set("line", lineId);
+    if (listQuery) p.set("list", listQuery);
+    const q = p.toString();
+    return `/sales/${id}${q ? `?${q}` : ""}`;
+  };
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -216,9 +241,9 @@ export function SalesList({
       {/* 見出しを固定するため、縦のスクロールはこの枠で持つ（表の既定の枠は横だけ） */}
       <div className="max-h-[70svh] overflow-auto rounded-xl border [&>[data-slot=table-container]]:overflow-visible">
         {page.view === "documents" ? (
-          <DocumentTable rows={page.rows} setShipping={setShipping} />
+          <DocumentTable detail={detail} rows={page.rows} setShipping={setShipping} />
         ) : (
-          <LineTable rows={page.rows} setShipping={setShipping} />
+          <LineTable detail={detail} rows={page.rows} setShipping={setShipping} />
         )}
       </div>
       <div className="flex flex-wrap items-center gap-2">

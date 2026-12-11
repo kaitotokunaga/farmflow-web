@@ -38,6 +38,7 @@ import {
 } from "@/platform/db/schema";
 
 import {
+  documentDetailTitle,
   salesLineCaption,
   supplierNames,
   surchargeCaption,
@@ -110,7 +111,14 @@ const lineTerms = (pattern: string) => [
   and(visibleSpecName, ilike(specs.name, pattern))!,
   ilike(salesLines.memo, pattern),
   ilike(salesLines.internalMemo, pattern),
+  ilike(salesLines.surchargeName, pattern),
 ];
+
+/** キーワード（取引の項か、明細の項のどれかに当たれば、その取引の全明細。仕入一覧と同じ）。取引ごと・明細ごとで共通 */
+function keywordClause(db: Db, f: SalesListFilter) {
+  const pattern = `%${escapeLike(f.q)}%`;
+  return or(...documentTerms(pattern), lineExists(db, or(...lineTerms(pattern))!))!;
+}
 
 /** 取引ごと・明細ごとで共通の条件（sales_documents・partners・settlement_units を参照する） */
 function commonScope(f: SalesListFilter): SQL[] {
@@ -126,22 +134,15 @@ function commonScope(f: SalesListFilter): SQL[] {
 }
 
 function documentWhere(db: Db, f: SalesListFilter) {
-  const pattern = `%${escapeLike(f.q)}%`;
   return and(
     ...commonScope(f),
     ...(f.unpriced ? [lineExists(db, unpriced)] : []),
-    ...(f.q ? [or(...documentTerms(pattern), lineExists(db, or(...lineTerms(pattern))!))!] : []),
+    ...(f.q ? [keywordClause(db, f)] : []),
   );
 }
 
-/** キーワードは取引ごとと同じ範囲（取引か明細のどれかに当たれば、その取引の全明細。仕入一覧と同じ） */
 function lineWhere(db: Db, f: SalesListFilter) {
-  const pattern = `%${escapeLike(f.q)}%`;
-  return and(
-    ...commonScope(f),
-    ...(f.unpriced ? [unpriced] : []),
-    ...(f.q ? [or(...documentTerms(pattern), lineExists(db, or(...lineTerms(pattern))!))!] : []),
-  );
+  return and(...commonScope(f), ...(f.unpriced ? [unpriced] : []), ...(f.q ? [keywordClause(db, f)] : []));
 }
 
 // count・sum は bigint / numeric なので文字列で届く
@@ -160,6 +161,7 @@ const lineFields = {
   id: salesLines.id,
   documentId: salesLines.documentId,
   lineNo: salesLines.lineNo,
+  sourcePartnerId: salesLines.sourcePartnerId,
   itemName: items.name,
   specName: specs.name,
   isBase: specs.isBase,
@@ -215,10 +217,10 @@ async function captions(db: Db, lines: { id: string; unitName: string; quantity:
   );
 }
 
-/** 明細ごとの仕入先: 紐づけた仕入の仕入先（紐づけ順）、無ければ仕入元の名前 */
+/** 明細ごとの仕入先の名前: 紐づけた仕入の仕入先（紐づけ順）、無ければ仕入元の名前 */
 async function suppliers(db: Db, lines: { id: string; sourcePartnerId: string | null }[]) {
   const ids = lines.map((l) => l.id);
-  if (ids.length === 0) return new Map<string, string>();
+  if (ids.length === 0) return new Map<string, string[]>();
   const allocated = await db
     .select({ lineId: salesLineAllocations.salesLineId, name: partners.name })
     .from(salesLineAllocations)
@@ -235,7 +237,7 @@ async function suppliers(db: Db, lines: { id: string; sourcePartnerId: string | 
     lines.map((l) => {
       const linked = allocated.filter((a) => a.lineId === l.id).map((a) => a.name);
       const source = sources.find((s) => s.id === l.sourcePartnerId)?.name;
-      return [l.id, supplierNames(linked.length > 0 ? linked : source ? [source] : [])];
+      return [l.id, linked.length > 0 ? linked : source ? [source] : []];
     }),
   );
 }
@@ -287,7 +289,7 @@ export async function listSalesDocuments(
             ),
           )
           .orderBy(asc(salesLines.lineNo));
-  const caption = await captions(db, lines);
+  const [caption, supplier] = await Promise.all([captions(db, lines), suppliers(db, lines)]);
   const rows = shown.map((d) => {
     const ls = lines.filter((l) => l.documentId === d.id);
     return {
@@ -297,7 +299,10 @@ export async function listSalesDocuments(
       salesDate: d.salesDate,
       customerName: d.customerName,
       customerDetail: partnerDetail(d),
-      details: ls.map((l) => ({ title: title(l), caption: caption.get(l.id)! })),
+      details: ls.map((l) => ({
+        title: documentDetailTitle(supplier.get(l.id)!, title(l)),
+        caption: caption.get(l.id)!,
+      })),
       totalLines: totalLines(documentTotals(ls)),
       shippingStatus: d.shippingStatus,
       invoiced: d.settlementUnitId !== null,
@@ -312,7 +317,6 @@ export async function listSalesLines(filter: SalesListFilter, db: Db = getDb()):
     db
       .select({
         ...lineFields,
-        sourcePartnerId: salesLines.sourcePartnerId,
         surchargeName: salesLines.surchargeName,
         surchargeUnitPrice: salesLines.surchargeUnitPrice,
         version: salesDocuments.version,
@@ -354,7 +358,7 @@ export async function listSalesLines(filter: SalesListFilter, db: Db = getDb()):
     lineNo: l.lineNo,
     salesDate: l.salesDate,
     customerName: l.customerName,
-    supplier: supplier.get(l.id)!,
+    supplier: supplierNames(supplier.get(l.id)!),
     title: title(l),
     caption: caption.get(l.id)!,
     unitPrice: unitPriceLabel(Decimal.parse(l.unitPrice)),

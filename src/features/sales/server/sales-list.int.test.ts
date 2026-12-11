@@ -9,6 +9,7 @@ import {
   salesLineAuxiliaries,
   salesLines,
   settlementUnits,
+  surchargeTypes,
 } from "@/platform/db/schema";
 import { seedAuxiliaryType, seedPartner } from "@/testing/purchase-fixtures";
 import { seedPurchaseLine, setupSales } from "@/testing/sales-fixtures";
@@ -193,6 +194,38 @@ describe("listSalesDocuments / listSalesLines", () => {
         invoiced: false,
         shippingStatus: "pending",
       });
+    }));
+
+  it("加算の名と単価が行に出て、キーワードは加算の名にも当たる", () =>
+    withRollback(async (db) => {
+      const s = await setupSales(db);
+      const x = await insertDoc(db, s, { documentNumber: "S-T-E", salesDate: "2091-06-06" }, [{}, {}]);
+      await insertDoc(db, s, { documentNumber: "S-T-F", salesDate: "2091-06-07" });
+      const [type] = await db
+        .insert(surchargeTypes)
+        .values({ itemCategoryId: s.categoryId, name: "特選ZQ", surchargeUnitPrice: 1200 })
+        .returning({ id: surchargeTypes.id });
+      await db
+        .update(salesLines)
+        .set({ surchargeTypeId: type.id, surchargeName: "特選ZQ", surchargeUnitPrice: 1200 })
+        .where(eq(salesLines.id, x.lineIds[0]));
+      const q = filter({ q: "zq" });
+      const { rows } = await listSalesLines(q, db);
+      expect(rows.map((r) => r.id)).toEqual(x.lineIds);
+      expect(rows[0].surcharge).toBe("特選ZQ 1,200円");
+      expect(rows[1].surcharge).toBeNull();
+      expect((await listSalesDocuments({ ...q, view: "documents" }, db)).rows.map((r) => r.id)).toEqual([x.id]);
+    }));
+
+  it("取引ごとの詳細は「仕入先 品目」。仕入先が無ければ「- 品目」", () =>
+    withRollback(async (db) => {
+      const s = await setupSales(db);
+      const src = await seedPartner(db, { name: "仕入元D" });
+      const x = await insertDoc(db, s, { documentNumber: "S-T-G", salesDate: "2091-06-08" }, [{}, {}]);
+      await db.update(salesLines).set({ sourcePartnerId: src }).where(eq(salesLines.id, x.lineIds[0]));
+      const name = (await listSalesLines(filter({}), db)).rows[0].title;
+      const { rows } = await listSalesDocuments(filter({ view: "documents" }), db);
+      expect(rows[0].details.map((d) => d.title)).toEqual([`仕入元D ${name}`, `- ${name}`]);
     }));
 
   it("51 件で hasNext・2 ページ目に 1 件。最後より大きいページは空で、合計は全件。外税と内税が分かれる", () =>

@@ -287,14 +287,29 @@ test("販売一覧: キーワードで絞る → 取引ごとに切り替えて�
   await expect(page.getByRole("button", { name: "出荷: 出荷済" })).toBeVisible({ timeout: 30_000 });
   await page.screenshot({ path: `${SHOT_DIR}/sales-list.png`, fullPage: true });
 
+  // 明細ごとの鉛筆は明細の ID と条件を渡し、強調が消えたあとも条件が残る
+  const linesUrl = page.url();
+  await page
+    .getByRole("table")
+    .getByRole("link", { name: /の詳細$/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/[/]sales[/][0-9a-f-]{36}[?]line=[0-9a-f-]{36}&list=/);
+  await expect(page).toHaveURL(/[/]sales[/][0-9a-f-]{36}[?]list=[^&]+$/, { timeout: 15_000 });
+  await page.goto(linesUrl);
+
+  // 取引ごとで詳細を開き、キャンセルで戻ると条件（q と view）が残る
+  await page.getByRole("link", { name: "取引ごと" }).click();
+  await expect(page).toHaveURL(/view=documents/);
   await page
     .getByRole("table")
     .getByRole("link", { name: /の詳細$/ })
     .click();
-  await expect(page).toHaveURL(/\/sales\/[0-9a-f-]{36}\?line=1$/);
+  await expect(page).toHaveURL(/[/]sales[/][0-9a-f-]{36}[?]list=/);
   await expect(page.getByRole("region", { name: "合計" })).toContainText("出荷済");
-  await page.goBack();
-  await expect(page).toHaveURL(/q=/);
+  await page.getByRole("button", { name: "キャンセル", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "キャンセルの確認" }).getByRole("button", { name: "一覧へ戻る" }).click();
+  await expect(page).toHaveURL(/[/]sales[?](?=.*view=documents)(?=.*q=)/);
   await expect(page.getByRole("button", { name: "出荷: 出荷済" })).toBeVisible();
 
   // 未出荷で絞ると、出荷済にした販売は出ず、もう 1 つは出る

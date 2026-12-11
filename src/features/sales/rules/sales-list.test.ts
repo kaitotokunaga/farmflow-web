@@ -9,6 +9,7 @@ import {
   salesLineCaption,
   supplierNames,
   surchargeCaption,
+  documentDetailTitle,
   toSalesListQuery,
 } from "./sales-list";
 
@@ -103,6 +104,13 @@ describe("supplierNames", () => {
   it("重複を除いて連結、空は -", () => {
     expect(supplierNames(["A", "B", "A"])).toBe("A、B");
     expect(supplierNames([])).toBe("-");
+  });
+});
+
+describe("documentDetailTitle", () => {
+  it("仕入先 品目。仕入先が無ければ -", () => {
+    expect(documentDetailTitle(["A", "A"], "品目：規格1")).toBe("A 品目：規格1");
+    expect(documentDetailTitle([], "品目：規格1")).toBe("- 品目：規格1");
   });
 });
 

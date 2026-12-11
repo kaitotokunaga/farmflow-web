@@ -13,6 +13,6 @@ export {
   type SalesDocumentRow,
   type SalesLineRow,
 } from "./server/sales-list";
-export { parseSalesListFilter } from "./rules/sales-list";
+export { parseSalesListFilter, toSalesListQuery } from "./rules/sales-list";
 export { SalesList } from "./components/sales-list";
 export { SalesForm } from "./components/sales-form";

@@ -43,7 +43,6 @@ import { ShippingBadge } from "./shipping-badge";
 type RawSaveInput = z.input<typeof SaveSalesInput>;
 type Dialog = "renumber" | "save" | "shortage" | "delete" | "cancel" | null;
 
-const LIST_HREF = "/sales";
 const HIGHLIGHT_MS = 3000;
 
 const fromLine = (l: SalesFormLine, weight: boolean): LineState => ({
@@ -75,6 +74,7 @@ export function SalesForm({
   setShipping,
   listCandidates,
   focusLineId = null,
+  listQuery = "",
 }: {
   data: SalesFormData;
   today: string;
@@ -91,8 +91,11 @@ export function SalesForm({
   }) => Promise<ActionResult<AllocationCandidate[]>>;
   /** 仕入の画面のリンクから開いたときの明細。そこまでスクロールし、紐づけの区画を目立たせる */
   focusLineId?: string | null;
+  /** 一覧の条件（検証済み）。戻る・削除のあとに一覧へ渡して条件を残す */
+  listQuery?: string;
 }) {
   const router = useRouter();
+  const listHref = listQuery ? `/sales?${listQuery}` : "/sales";
   const doc = data.document;
   const readOnlyMessage = doc?.voided
     ? SALES_VOIDED_MESSAGE
@@ -151,10 +154,12 @@ export function SalesForm({
     const t = setTimeout(() => {
       setHighlightLineId(null);
       // 作り直し（保存・出荷）のたびにまた目立たせないよう、?line= を外す
-      router.replace(window.location.pathname, { scroll: false });
+      router.replace(`${window.location.pathname}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`, {
+        scroll: false,
+      });
     }, HIGHLIGHT_MS);
     return () => clearTimeout(t);
-  }, [focusLineId, router]);
+  }, [focusLineId, listQuery, router]);
 
   const date = header.salesDate || today;
   // 既存は記録した端数処理、新規は保存のときサーバーが引くのと同じ（販売日以前で一番新しい売掛の端数処理）
@@ -390,7 +395,7 @@ export function SalesForm({
       const r = await save(p.input);
       if (r.ok) {
         toast.success("販売を保存しました。");
-        router.push(`/sales/${r.data.id}`);
+        router.push(`/sales/${r.data.id}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`);
         return;
       }
       if (r.error.message === RENUMBER_REQUIRED_MESSAGE) {
@@ -422,7 +427,7 @@ export function SalesForm({
     setDialog(null);
     startTransition(async () => {
       const r = await remove({ id: doc!.id, version: doc!.version });
-      if (r.ok) router.push(LIST_HREF);
+      if (r.ok) router.push(listHref);
       else setErrors(toFormErrors(r.error));
     });
   }
@@ -460,7 +465,7 @@ export function SalesForm({
           type="button"
           variant="outline"
           disabled={pending}
-          onClick={() => (readOnly ? router.push(LIST_HREF) : setDialog("cancel"))}
+          onClick={() => (readOnly ? router.push(listHref) : setDialog("cancel"))}
         >
           キャンセル
         </Button>
@@ -678,7 +683,7 @@ export function SalesForm({
         prompt="一覧へ戻りますか？"
         confirmLabel="一覧へ戻る"
         cancelLabel="編集を続ける"
-        onConfirm={() => router.push(LIST_HREF)}
+        onConfirm={() => router.push(listHref)}
         onCancel={() => setDialog(null)}
       />
     </div>
