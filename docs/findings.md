@@ -71,13 +71,6 @@
 - 案: A 今のまま、B 期間のワンタッチと表の部品を `src/components/`（form・枠）へ、型と補助を `core` へ出す、C 請求・支払の一覧を作るときに B をする
 - 決めるのに要ること: 3 つ目の一覧を作る時期
 
-### F-040 E2E の保存の待ち方が決まっていない
-- 状態: 未検討
-- 起票: 2026-12-11
-- 今: 保存を `waitForResponse` で待つ E2E があり、同じ URL への在席の通知（POST）でも解けて保存を待たずに進む（purchases.spec・item-categories.spec、units.spec も 1 回落ちた）。販売の E2E はトースト・URL・画面の値で待つ（`saveSales`）。出現の記録で 2 回目
-- ずれ: たまに落ちる E2E が残り、落ちたときに原因を探す手間がかかる
-- 案: A 今のまま、B 保存は「トースト・URL・画面の値」で待つと規約（E2E）に書き、`waitForResponse` の保存待ちを置き換える、C 共通の `saveAndWait` を `e2e/` に作って使う
-- 決めるのに要ること: なし（B か C を選ぶだけ）
 
 ## 出現の記録
 
@@ -112,7 +105,7 @@
 | 収穫のフォーム（harvest-form.tsx）と `validate()` が仕入のフォームの写しに近い。部品を共有するか決まっていない | 1 | 2026-12-07 | 収穫の harness-reviewer | |
 | 版を持たず物理削除する作業メモの表（`purchase_drafts`）が F6（版の規約）の対象外であることが規約に無い | 1 | 2026-12-09 | 下書きの harness-reviewer | |
 | 「開けるか」の判断（仕上げ済み・区分の停止で一覧へ戻す）が app のページに 2 か所書かれている | 1 | 2026-12-09 | 下書きの harness-reviewer | |
-| E2E の `waitForResponse` が在席の通知（同じ URL への POST）でも解け、保存を待たずに進む（purchases.spec・item-categories.spec。units.spec の利用停止も 1 回落ちた） | 2 | 2026-12-09 | ADR 015 の実装と harness-reviewer | F-040 |
+| E2E の `waitForResponse` が在席の通知（同じ URL への POST）でも解け、保存を待たずに進む（purchases.spec・item-categories.spec。units.spec の利用停止も 1 回落ちた） | 2 | 2026-12-09 | ADR 015 の実装と harness-reviewer | F-040 で規約に（解消） |
 | 「取り返しのつかない操作」（確認の約 3 秒の待ち）の範囲。番号の付け直しは「元に戻せない」と出すが待たない | 1 | 2026-12-09 | ADR 015 の harness-reviewer | |
 | app のページが `todayJst(new Date())` を呼ぶ（harvests・仕入先ごとの流れ）。A2「core は表示の整形だけ」に収まるか曖昧 | 1 | 2026-12-09 | 仕入先ごとの流れの harness-reviewer | |
 | 同じ小さな変換（`decOrNull`）が server の 3 ファイルに写されていた（最終の直しで 1 つに） | 1 | 2026-12-09 | 仕入先ごとの流れの harness-reviewer | 解消 |
@@ -159,3 +152,4 @@
 | F-035 | 厳密でない区分で入庫重量が総重量と違う明細の振り分け | 入庫重量をなくす。在庫は総重量で数え、確定（`fixed_at`）で 0（[ADR 020](decisions/020-purchase-fix-and-inbound-removal.md)） |
 | F-034 | 仕入明細の振り分けの設計と計画の承認 | 明細で振り分ける。付帯数量と紐づけも分ける（[ADR 020](decisions/020-purchase-fix-and-inbound-removal.md)） |
 | F-041 | 在庫が区分の今の清算の仕方で数えられる | 案 B: 明細のある区分は金額計算方式を変えられない（[ADR 020](decisions/020-purchase-fix-and-inbound-removal.md)） |
+| F-040 | E2E の保存の待ち方が決まっていない | 案 B: 保存はトースト・URL・画面の値で待つ（規約 app.md A6）。`waitForResponse` の保存待ちを置き換えた |

@@ -8,6 +8,7 @@
   - 選択の欄は `components/ui/native-select` の `NativeSelect`（素の select を Input と同じ見た目で。キーボードで速く、スマホでは OS の選択が開く）。素の `<select>` に class を書かない
   - 色は `globals.css` のトークンだけを使う（`bg-blue-50` などの直書きをしない）。基本は白黒で、色は金額の強調（`bg-amount`）とお知らせの帯（`bg-notice`）だけ
 - A6 画面を変えたら Playwright で画面を動かして確かめ、主要フローの E2E を足す
+  - 保存は「トースト・URL・画面の値」で待つ。`waitForResponse` で保存を待たない（同じ URL への在席の通知でも解ける。F-040）。同じ文言のトーストが前の保存から残っているときは、消えるのを待ってから押す（お手本: `e2e/item-categories.spec.ts` の `save`）
 - A7 `app/` は薄く保つ。その機能だけの画面部品は `features/<機能>/components/` に置く
 
 お手本: `src/app/login/actions.ts`（検証 → 呼び出し → 結果を返す。失敗は文言で返す）、`src/app/(app)/layout.tsx`（`requireUser()` を 1 行目に）。UI 部品は shadcn の既定どおり `src/components/ui/`、`cn` は `src/lib/utils.ts`（ADR 002）

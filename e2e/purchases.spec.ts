@@ -153,17 +153,14 @@ test("重量清算: 清算重量が 0（空と同じ）なら合計は未確定 
   await line(page, 1)
     .getByLabel(/^清算重量/)
     .fill("40");
+  // 合計は画面がその場で出すので、保存をトーストで待ってから読み直す。前の保存のトーストが消えてから押す
+  const savedToast = page.getByText("仕入を保存しました。");
+  await expect(savedToast).toHaveCount(0, { timeout: 10_000 });
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  // 合計は画面がその場で出すので、保存（Server Action）の応答を待ってから読み直す
-  const saved = page.waitForResponse((r) => r.request().method() === "POST" && DETAIL_URL.test(r.url()));
   await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
-  await saved;
-  await expect(total(page)).toContainText("外税 400 円");
-  // 在席の通知（同じ URL への POST）でも saved は解けるので、保存が読めるまで読み直す
-  await expect(async () => {
-    await page.reload();
-    await expect(line(page, 1).getByLabel(/^清算重量/)).toHaveValue("40", { timeout: 1000 });
-  }).toPass();
+  await expect(savedToast.first()).toBeVisible({ timeout: 30_000 });
+  await page.reload();
+  await expect(line(page, 1).getByLabel(/^清算重量/)).toHaveValue("40");
   await expect(total(page)).toContainText("外税 400 円");
   await expect(total(page)).not.toContainText("未確定");
 });

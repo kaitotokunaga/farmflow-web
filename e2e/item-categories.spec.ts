@@ -22,9 +22,14 @@ async function createCategory(page: Page, name: string) {
   await expect(page).toHaveURL(/\/settings\/item-categories\/[0-9a-f-]{36}$/);
 }
 
+const savedToast = (page: Page) => page.getByText("区分を保存しました。");
+// 前の保存のトーストが消えてから押す。残っていると、今の保存を待たずに次へ進む
+const waitToastGone = (page: Page) => expect(savedToast(page)).toHaveCount(0, { timeout: 10_000 });
+
 const save = async (page: Page) => {
+  await waitToastGone(page);
   await page.getByRole("button", { name: "保存", exact: true }).click();
-  await expect(page.getByText("区分を保存しました。").first()).toBeVisible();
+  await expect(savedToast(page).first()).toBeVisible();
 };
 
 test("作る → 既定 → 調整項目 → 加算・付帯 → 過去の名前 → 停止と再開", async ({ page }) => {
@@ -70,23 +75,15 @@ test("作る → 既定 → 調整項目 → 加算・付帯 → 過去の名前
 
   // 名前を変えて保存 → 過去の取引の名前 → 今後だけ
   await page.getByRole("region", { name: "加算区分" }).getByLabel("名称").fill("E2E加算改");
+  await waitToastGone(page);
   await page.getByRole("button", { name: "保存", exact: true }).click();
   const past = page.getByRole("alertdialog", { name: "過去の取引の名前" });
   await expect(past.getByText("金額・数量は変わりません。")).toBeVisible();
   await expect(past.getByRole("button", { name: "過去も更新する" })).toBeVisible();
-  // 保存（Server Action）の応答を待ってから読み直す。途中で読み直すと古い版の画面になり、次の保存がぶつかる
-  const saved = page.waitForResponse(
-    (r) => r.request().method() === "POST" && /\/settings\/item-categories\//.test(r.url()),
-  );
   await past.getByRole("button", { name: "今後だけ" }).click();
-  await saved;
-  // 前の保存の通知が残っていて待てないので、読み直して保存を確かめる
-  await expect(async () => {
-    await page.reload();
-    await expect(page.getByRole("region", { name: "加算区分" }).getByLabel("名称")).toHaveValue("E2E加算改", {
-      timeout: 1000,
-    });
-  }).toPass();
+  await expect(savedToast(page).first()).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("region", { name: "加算区分" }).getByLabel("名称")).toHaveValue("E2E加算改");
 
   // 付帯数量
   await page.getByRole("checkbox", { name: "付帯数量を利用する" }).click();
