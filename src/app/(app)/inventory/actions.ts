@@ -14,6 +14,8 @@ import {
   listStocktakeRows,
   RecordStocktakesInput,
   recordStocktakes,
+  stocktakeBeforeView,
+  stocktakeDetailView,
   UpdateStocktakeInput,
   updateStocktake,
   type BulkStocktakeRowView,
@@ -26,14 +28,11 @@ import { requireUser } from "@/platform/auth/require-user";
 
 const StocktakeKeyInput = z.object({ itemId: Id, specId: Id, partnerId: Id.nullable() });
 
-// 読み取りは画面を読み直さない。十進数はクラスのまま画面へ渡せないので文字列（末尾の 0 を落とす。欄の初期値になる）にする
+// 読み取りは画面を読み直さない。十進数は機能の変換で文字列にする
 
 export async function getStocktakeBeforeAction(key: unknown): Promise<ActionResult<StocktakeBeforeView>> {
   await requireUser();
-  return handleAction(StocktakeKeyInput, key, async (k) => {
-    const b = await getStocktakeBefore(k);
-    return { quantity: b.quantity.toKey(), aux: b.aux.map((a) => ({ ...a, quantity: a.quantity.toKey() })) };
-  });
+  return handleAction(StocktakeKeyInput, key, async (k) => stocktakeBeforeView(await getStocktakeBefore(k)));
 }
 
 /** まとめて棚卸: 入力のあるキーの行を、絞り込みと関係なく読み直す（隠れた行の棚卸前のため） */
@@ -48,24 +47,7 @@ export async function getStocktakeAction(id: unknown): Promise<ActionResult<Stoc
   await requireUser();
   return handleAction(Id, id, async (i) => {
     const d = await getStocktake(i);
-    if (!d) return null;
-    return {
-      id: d.id,
-      version: d.version,
-      itemName: d.itemName,
-      unitName: d.unitName,
-      partnerName: d.partnerName,
-      specName: d.specName,
-      before: d.before.toKey(),
-      after: d.after.toKey(),
-      aux: d.aux.map((a) => ({
-        typeId: a.typeId,
-        name: a.name,
-        unitName: a.unitName,
-        before: a.before.toKey(),
-        after: a.after.toKey(),
-      })),
-    };
+    return d && stocktakeDetailView(d);
   });
 }
 

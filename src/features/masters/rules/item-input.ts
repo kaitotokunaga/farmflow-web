@@ -2,6 +2,7 @@
 import { z } from "zod";
 
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
+import { fitsColumn } from "@/core/decimal-text";
 
 import { BASE_SPEC_NAME } from "./spec-rules";
 import { Id } from "@/core/id";
@@ -30,12 +31,11 @@ function normalizeThreshold(v: Threshold, ctx: z.RefinementCtx): ThresholdOut {
     const text = v[key].trim();
     if (text === "") continue;
     const d = tryParseDecimalInput(text);
-    const str = d?.toString() ?? "";
-    if (d === null || d.sign() < 0 || (str.split(".")[1]?.length ?? 0) > 4) {
+    if (d === null || d.sign() < 0 || !fitsColumn(d)) {
       ctx.addIssue({ code: "custom", message: THRESHOLD_FORMAT_MESSAGE, path: [key] });
       return out;
     }
-    out[key] = str;
+    out[key] = d.toString();
   }
   if ((out.stockLow === null) !== (out.stockMax === null)) {
     ctx.addIssue({ code: "custom", message: THRESHOLD_PAIR_MESSAGE, path: ["stockMax"] });
@@ -64,7 +64,7 @@ export const StockThresholdInput = z
     const max = tryParseDecimalInput(v.stockMax);
     const low = tryParseDecimalInput(v.stockLow);
     if (max === null || low === null || max.sign() < 0 || low.sign() < 0) return fail(THRESHOLD_FORMAT_MESSAGE);
-    if ([max, low].some((d) => (d.toString().split(".")[1]?.length ?? 0) > 4)) return fail(THRESHOLD_FORMAT_MESSAGE);
+    if (!fitsColumn(max) || !fitsColumn(low)) return fail(THRESHOLD_FORMAT_MESSAGE);
     if (low.compare(max) > 0) return fail(THRESHOLD_ORDER_MESSAGE);
     return { ...v, stockMax: max.toString(), stockLow: low.toString() };
   });

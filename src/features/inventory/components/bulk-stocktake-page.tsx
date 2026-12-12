@@ -15,9 +15,10 @@ import type { ActionResult } from "@/platform/action-result";
 import { toFormErrors } from "@/platform/errors";
 
 import { toInventoryQuery, type InventoryFilter } from "../rules/inventory-query";
-import { quantityLine } from "../rules/inventory-text";
+import { quantityLine, stocktakeQuantityLine } from "../rules/inventory-text";
 import {
   bulkRecordedToast,
+  goneRowsMessage,
   hiddenRowsMessage,
   lastStocktakeText,
   pickBulkRows,
@@ -39,18 +40,19 @@ type Entry = { after: string; aux: Record<string, string> };
 
 const byKey = (rows: BulkStocktakeRowView[]) => Object.fromEntries(rows.map((r) => [r.key, r]));
 const filled = (e: Entry) => e.after.trim() !== "" || Object.values(e.aux).some((v) => v.trim() !== "");
-/** 数量行。aux は r.aux と同じ並び */
-const lineOf = (r: BulkStocktakeRowView, q: Decimal, aux: Decimal[]) =>
-  quantityLine(
+/** 数量行。aux は r.aux と同じ並び。行の「現在」はカードと同じ quantityLine、確認は stocktakeQuantityLine（欄の順・0 も出す） */
+const lineOf = (r: BulkStocktakeRowView, q: Decimal, aux: Decimal[], format = quantityLine) =>
+  format(
     q,
     r.unitName,
     r.aux.map((a, i) => ({ name: a.name, unitName: a.unitName, quantity: aux[i] })),
   );
-const beforeLine = (r: BulkStocktakeRowView) =>
+const beforeLine = (r: BulkStocktakeRowView, format = quantityLine) =>
   lineOf(
     r,
     Decimal.parse(r.quantity),
     r.aux.map((a) => Decimal.parse(a.quantity)),
+    format,
   );
 
 /** 品目ごとにまとめる（行は品目の順に並んでくる） */
@@ -133,8 +135,9 @@ export function BulkStocktakePage({
         r,
         p.data.after,
         p.data.aux.map((a) => a.after),
+        stocktakeQuantityLine,
       );
-      lines.push({ key, text: `${r.itemName} ${r.label} ${beforeLine(r)} → ${after}` });
+      lines.push({ key, text: `${r.itemName} ${r.label} ${beforeLine(r, stocktakeQuantityLine)} → ${after}` });
     }
     setErrors(next);
     setMessage(undefined);
@@ -149,10 +152,20 @@ export function BulkStocktakePage({
       if (!r.ok) return setMessage(toFormErrors(r.error).message ?? r.error.message);
       if (r.data.stale.length > 0) {
         // 入力は残し、棚卸前を読み直す（隠れた行も。見えている行は画面の読み直しでも変わる）
-        setErrors(Object.fromEntries(r.data.stale.map((k) => [k, STOCKTAKE_STALE_MESSAGE])));
         router.refresh();
         const fresh = await reread(input.map((x) => ({ specId: x.specId, partnerId: x.partnerId })));
-        if (!fresh.ok) return setMessage(fresh.error.message);
+        if (!fresh.ok) {
+          setErrors(Object.fromEntries(r.data.stale.map((k) => [k, STOCKTAKE_STALE_MESSAGE])));
+          return setMessage(fresh.error.message);
+        }
+        // 在庫の行が無くなった（動きが全部消えた）キーは入力を外す
+        const got = new Set(fresh.data.map((x) => x.key));
+        const gone = r.data.stale.filter((k) => !got.has(k));
+        setErrors(Object.fromEntries(r.data.stale.filter((k) => got.has(k)).map((k) => [k, STOCKTAKE_STALE_MESSAGE])));
+        if (gone.length > 0) {
+          setEntries((m) => Object.fromEntries(Object.entries(m).filter(([k]) => !gone.includes(k))));
+          setMessage(goneRowsMessage(gone.map((k) => `${known[k].itemName} ${known[k].label}`)));
+        }
         return setKnown((k) => ({ ...k, ...byKey(fresh.data) }));
       }
       toast.success(bulkRecordedToast(r.data.recorded));
@@ -161,7 +174,8 @@ export function BulkStocktakePage({
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    // 下の余白は固定の［確認する］のバーの高さ分（最後の欄が隠れないように）
+    <div className="flex flex-col gap-4 pb-16">
       {/* URL が変わったら（適用・戻る）絞り込みの入力を URL の条件に戻す。棚卸後の入力はこの外で持つので消えない */}
       <BulkFilter key={toInventoryQuery(filter, null)} filter={filter} options={options} />
       <FormMessage message={message} />

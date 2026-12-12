@@ -5,6 +5,7 @@ import { Decimal } from "@/core/decimal";
 import { DECIMAL_DIGITS_MESSAGE } from "@/core/decimal-text";
 
 import {
+  goneRowsMessage,
   hiddenRowsMessage,
   lastStocktakeText,
   pickBulkRows,
@@ -23,11 +24,11 @@ const msgs = (v: unknown) => {
 };
 
 describe("StocktakeRowInput", () => {
-  it("数量を Decimal にし、付帯の空は棚卸前と同じ", () => {
-    const r = StocktakeRowInput.parse({ ...row, aux: [{ typeId: id, before: "3", after: "" }] });
+  it("数量を Decimal にし、付帯の空は 0（WinUI StocktakeDialog.ReadAuxiliaries の BlankAsZero）", () => {
+    const r = StocktakeRowInput.parse({ ...row, aux: [{ typeId: id, before: "3", after: " " }] });
     expect(r.after.toString()).toBe("12.5");
     expect(r.before.toString()).toBe("10");
-    expect(r.aux[0]!.after.toString()).toBe("3");
+    expect(r.aux[0]!.after.toString()).toBe("0");
   });
   it("棚卸後が空・負なら after に文言", () => {
     expect(msgs({ ...row, after: "" })).toEqual(["after:棚卸後数量を入力してください。"]);
@@ -43,8 +44,10 @@ describe("StocktakeRowInput", () => {
     expect(StocktakeRowInput.parse({ ...row, memo: " 傷み " }).memo).toBe("傷み");
     expect(msgs({ ...row, memo: "あ".repeat(501) })).toHaveLength(1);
   });
-  it("RecordStocktakesInput は 1 行以上", () => {
+  it("RecordStocktakesInput は 1 行以上 1000 行まで", () => {
     expect(RecordStocktakesInput.safeParse({ rows: [] }).success).toBe(false);
+    expect(RecordStocktakesInput.safeParse({ rows: Array(1000).fill(row) }).success).toBe(true);
+    expect(RecordStocktakesInput.safeParse({ rows: Array(1001).fill(row) }).success).toBe(false);
   });
   it("小数 5 桁以上は after・付帯の after に桁の文言（列は numeric(18,4)）。4 桁は通る", () => {
     expect(msgs({ ...row, after: "0.00005" })).toEqual([`after:${DECIMAL_DIGITS_MESSAGE}`]);
@@ -90,6 +93,10 @@ describe("pickBulkRows", () => {
     expect(r.errors).toEqual({ "spec-b:-": "棚卸後数量を入力してください。" });
     expect(pickBulkRows([d("s", "10", "")]).rows).toHaveLength(1);
   });
+  it("付帯の空は棚卸前の値を明示して入れる（まとめて棚卸は空なら前と同じ。設計 §5.4）", () => {
+    expect(pickBulkRows([d("s", "4", " ")]).rows[0].aux).toEqual([{ typeId: id, before: "1", after: "1" }]);
+    expect(pickBulkRows([d("t", "4", "3")]).rows[0].aux[0].after).toBe("3");
+  });
 });
 
 describe("文言", () => {
@@ -103,6 +110,12 @@ describe("文言", () => {
   it("最終棚卸日", () => {
     expect(lastStocktakeText(null)).toBe("棚卸なし");
     expect(lastStocktakeText("2026-12-01")).toBe("最終棚卸 2026/12/01");
+  });
+  it("在庫の行が無くなった入力", () => {
+    expect(goneRowsMessage(["白菜 規格1"])).toBe("白菜 規格1 は在庫の行が無くなったため、入力を外しました。");
+    expect(goneRowsMessage(["白菜 規格1", "大根 L"])).toBe(
+      "白菜 規格1、大根 L は在庫の行が無くなったため、入力を外しました。",
+    );
   });
   it("隠れた行の誤り", () => {
     expect(hiddenRowsMessage(["白菜 規格1", "大根 L"])).toBe(

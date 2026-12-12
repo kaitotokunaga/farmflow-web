@@ -249,3 +249,20 @@ test("setStockThreshold: 品目は品目の閾値、規格は規格の閾値を�
     await expect(set("spec", first!, 2, "31", "5")).rejects.toThrow(CONFLICT_MESSAGE);
   });
 });
+
+test("setStockThreshold: zod を通らない値（下限 > 上限）は DB の CHECK で止まり、何も書かない", async () => {
+  await withRollback(async (db) => {
+    const { id, first } = await setup(db);
+    for (const [target, targetId] of [
+      ["item", id],
+      ["spec", first!],
+    ] as const) {
+      await expect(
+        setStockThreshold(USER, { target, id: targetId, version: 1, stockMax: "5", stockLow: "10" }, db),
+      ).rejects.toThrow();
+    }
+    const d = (await getItem(id, db))!;
+    expect([d.stockMax, d.stockLow, d.version]).toEqual([null, null, 1]);
+    expect(d.specs.find((s) => s.id === first)).toMatchObject({ stockMax: null, stockLow: null });
+  });
+});

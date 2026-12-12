@@ -18,9 +18,13 @@ export {
   recordStocktakes,
   updateStocktake,
   bulkStocktakeRowView,
+  stocktakeBeforeView,
+  stocktakeDetailView,
   type BulkStocktakeRow,
   type BulkStocktakeRowView,
+  type StocktakeBeforeView,
   type StocktakeDetail,
+  type StocktakeDetailView,
 } from "./server/stocktake";
 export {
   parseInventoryQuery,
@@ -31,6 +35,6 @@ export {
   type LogKind,
 } from "./rules/inventory-query";
 export { DeleteStocktakeInput, RecordStocktakesInput, UpdateStocktakeInput } from "./rules/stocktake";
-export type { StocktakeActions, StocktakeBeforeView, StocktakeDetailView } from "./components/stocktake-dialog";
+export type { StocktakeActions } from "./components/stocktake-dialog";
 export type { StockStatus } from "./rules/stock-level";
 export type { AuxAmount, MovementKind } from "./rules/inventory-text";

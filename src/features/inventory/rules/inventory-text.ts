@@ -46,6 +46,12 @@ export function quantityLine(quantity: Decimal, unitName: string, aux: readonly 
   return `${formatN1(quantity)}${unitName}${parts ? `（${parts}）` : ""}`;
 }
 
+/** 棚卸の確認の `10.0kg（箱 80個、パレット 0枚）`。付帯は欄の順のまま、0 も出す（WinUI LineAuxiliaryQuantityHelper.FormatQuantityWithAuxiliary） */
+export function stocktakeQuantityLine(quantity: Decimal, unitName: string, aux: readonly AuxAmount[]): string {
+  const parts = aux.map((a) => `${a.name} ${fmtAux(a.quantity)}${a.unitName}`).join("、");
+  return `${formatN1(quantity)}${unitName}${parts ? `（${parts}）` : ""}`;
+}
+
 /** ログの上の `付帯残: パレット 16枚、…`。無ければ空 */
 export function auxRemainLine(aux: readonly AuxAmount[]): string {
   const parts = auxSummary(aux);

@@ -116,7 +116,7 @@ test("recordStocktakes: 残 10 に棚卸後 12.5 → 残 12.5、ログに 棚卸
   });
 });
 
-test("recordStocktakes: 付帯 ON の区分。棚卸前は区分の付帯を全部（残なしは 0）、付帯の after が空なら before = after = 今の残で delta 0", async () => {
+test("recordStocktakes: 付帯 ON の区分。棚卸前は区分の付帯を全部（残なしは 0）、付帯の after が空なら 0（WinUI の BlankAsZero）", async () => {
   await withRollback(async (db) => {
     const x = await setup(db, { aux: true });
     const key = { itemId: x.item.id, specId: x.spec, partnerId: null };
@@ -141,8 +141,8 @@ test("recordStocktakes: 付帯 ON の区分。棚卸前は区分の付帯を全�
       }),
     ]);
     const [adj] = await adjustmentsOf(db, [x.spec]);
-    expect(await childrenOf(db, adj.id)).toEqual(["箱 5.0000→5.0000 0.0000", "袋 0.0000→2.0000 2.0000"]);
-    expect((await getStocktakeBefore(key, db)).aux.map((a) => a.quantity.toKey())).toEqual(["5", "2"]);
+    expect(await childrenOf(db, adj.id)).toEqual(["箱 5.0000→0.0000 -5.0000", "袋 0.0000→2.0000 2.0000"]);
+    expect((await getStocktakeBefore(key, db)).aux.map((a) => a.quantity.toKey())).toEqual(["0", "2"]);
   });
 });
 
@@ -216,6 +216,80 @@ test("recordStocktakes: 分ける区分は仕入先ごと。仕入先なしの�
     expect((await getStocktakeBefore({ itemId: item.id, specId: spec, partnerId: null }, db)).quantity.toKey()).toBe(
       "0",
     );
+  });
+});
+
+test("recordStocktakes: 分ける区分の partnerId は仕入先か自社だけ。得意先だけの取引先・無い取引先は rule_violation", async () => {
+  await withRollback(async (db) => {
+    const c = await invCategory(db, { splitInventoryBySupplier: true });
+    const item = await invItem(db, c.id);
+    const spec = await invSpec(db, item.id);
+    const customer = await seedPartner(db, { isSupplier: false, isCustomer: true });
+    const [self] = await db.select({ id: partners.id }).from(partners).where(eq(partners.isSystemCompany, true));
+    const at = (partnerId: string) => row({ itemId: item.id, specId: spec, partnerId, before: "0", after: "1" });
+    expect(await code(record(db, [at(customer)]))).toBe("rule_violation");
+    expect(await code(record(db, [at(crypto.randomUUID())]))).toBe("rule_violation");
+    expect(await adjustmentsOf(db, [spec])).toEqual([]);
+    expect(await record(db, [at(self.id)])).toEqual({ recorded: 1, stale: [] });
+  });
+});
+
+test("recordStocktakes: 複数の規格・付帯をまとめて書き、子行はそれぞれの調整に付く", async () => {
+  await withRollback(async (db) => {
+    const x = await setup(db, { aux: true });
+    const spec2 = await invSpec(db, x.item.id, { name: "B", isBase: false });
+    await invPurchase(db, { partnerId: x.p, date: D, createdAt: T }, [{ specId: spec2, quantity: "3" }]);
+    const r = await record(db, [
+      row({
+        itemId: x.item.id,
+        specId: spec2,
+        before: "3",
+        after: "4",
+        aux: [{ typeId: x.box, before: "0", after: "1" }],
+      }),
+      row({ itemId: x.item.id, specId: x.spec, after: "9", aux: [{ typeId: x.box, before: "5", after: "6" }] }),
+    ]);
+    expect(r).toEqual({ recorded: 2, stale: [] });
+    const adjs = new Map((await adjustmentsOf(db, [x.spec, spec2])).map((a) => [a.specId, a]));
+    expect(adjs.get(spec2)!.quantityAfter).toBe("4.0000");
+    expect(await childrenOf(db, adjs.get(spec2)!.id)).toEqual(["箱 0.0000→1.0000 1.0000"]);
+    expect(await childrenOf(db, adjs.get(x.spec)!.id)).toEqual(["箱 5.0000→6.0000 1.0000"]);
+  });
+});
+
+test("updateStocktake: 付帯の名前・単位は今の種類の値で書き直す（WinUI と同じ）。停止中の種類の子行は記録のまま", async () => {
+  await withRollback(async (db) => {
+    const x = await setup(db, { aux: true });
+    const key = { itemId: x.item.id, specId: x.spec, partnerId: null };
+    await record(db, [
+      row({
+        ...key,
+        aux: [
+          { typeId: x.box, before: "5", after: "6" },
+          { typeId: x.bag, before: "0", after: "1" },
+        ],
+      }),
+    ]);
+    const [adj] = await adjustmentsOf(db, [x.spec]);
+    await db.update(auxiliaryQuantityTypes).set({ name: "大箱" }).where(eq(auxiliaryQuantityTypes.id, x.box));
+    await db
+      .update(auxiliaryQuantityTypes)
+      .set({ name: "停袋", isSuspended: true })
+      .where(eq(auxiliaryQuantityTypes.id, x.bag));
+    // 修正のダイアログの見出しも今の名前（停止中は記録の名前）
+    expect((await getStocktake(adj.id, db))!.aux.map((a) => a.name)).toEqual(["大箱", "袋"]);
+
+    await updateStocktake(
+      USER,
+      UpdateStocktakeInput.parse({
+        id: adj.id,
+        version: 1,
+        after: "10",
+        aux: [{ typeId: x.box, before: "5", after: "7" }],
+      }),
+      db,
+    );
+    expect(await childrenOf(db, adj.id)).toEqual(["大箱 5.0000→7.0000 2.0000", "袋 0.0000→1.0000 1.0000"]);
   });
 });
 

@@ -19,7 +19,7 @@ import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import type { ActionResult } from "@/platform/action-result";
 import { NOT_FOUND_MESSAGE, NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
-import { quantityLine } from "../rules/inventory-text";
+import { stocktakeQuantityLine } from "../rules/inventory-text";
 import {
   NO_SPECS_MESSAGE,
   RecordStocktakesInput,
@@ -38,23 +38,8 @@ import {
   type StocktakeKey,
 } from "../rules/stocktake";
 import type { Option } from "../server/inventory-cards";
+import type { StocktakeBeforeView, StocktakeDetailView } from "../server/stocktake";
 
-/** 十進数は文字列で受け取る（Server Action からクラスのまま渡せないため） */
-export type StocktakeBeforeView = {
-  quantity: string;
-  aux: { typeId: string; name: string; unitName: string; quantity: string }[];
-};
-export type StocktakeDetailView = {
-  id: string;
-  version: number;
-  itemName: string;
-  unitName: string;
-  partnerName: string | null;
-  specName: string | null;
-  before: string;
-  after: string;
-  aux: { typeId: string; name: string; unitName: string; before: string; after: string }[];
-};
 export type ThresholdInput = {
   target: "item" | "spec";
   id: string;
@@ -266,12 +251,12 @@ export function RecordStocktakeButton({
     if (!parsed.success) return setErrors(issuesToErrors(parsed.error.issues, (j) => auxLines[j]?.typeId));
     const p = parsed.data.rows[0];
     const c = stocktakeConfirm(
-      quantityLine(
+      stocktakeQuantityLine(
         Decimal.parse(before.quantity),
         unitName,
         amounts(auxLines, (a) => Decimal.parse(a.before)),
       ),
-      quantityLine(
+      stocktakeQuantityLine(
         p.after,
         unitName,
         amounts(auxLines, (a) => p.aux.find((x) => x.typeId === a.typeId)!.after),
@@ -435,12 +420,12 @@ export function StocktakeEditButton({ id, label, actions }: { id: string; label:
     if (!parsed.success) return setErrors(issuesToErrors(parsed.error.issues, (j) => auxLines[j]?.typeId));
     const p = parsed.data;
     const c = stocktakeConfirm(
-      quantityLine(
+      stocktakeQuantityLine(
         Decimal.parse(detail.before),
         detail.unitName,
         amounts(auxLines, (a) => Decimal.parse(a.before)),
       ),
-      quantityLine(
+      stocktakeQuantityLine(
         p.after,
         detail.unitName,
         amounts(auxLines, (a) => p.aux.find((x) => x.typeId === a.typeId)!.after),

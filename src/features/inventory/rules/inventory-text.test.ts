@@ -10,6 +10,7 @@ import {
   documentSummary,
   quantityDelta,
   quantityLine,
+  stocktakeQuantityLine,
 } from "./inventory-text";
 
 const D = (n: number | string) => Decimal.parse(String(n));
@@ -42,6 +43,21 @@ describe("quantityLine", () => {
     expect(quantityLine(D("12.3456"), "kg", [{ name: "箱", unitName: "個", quantity: D("1.23456") }])).toBe(
       "12.3kg（箱 1.235個）",
     );
+  });
+});
+
+describe("stocktakeQuantityLine", () => {
+  it("棚卸の確認の数量行。付帯は欄の順のまま、0 も出す（WinUI LineAuxiliaryQuantityHelper.FormatQuantityWithAuxiliary）", () => {
+    expect(
+      stocktakeQuantityLine(D(10), "kg", [
+        { name: "箱", unitName: "個", quantity: D(80) },
+        { name: "パレット", unitName: "枚", quantity: D(0) },
+      ]),
+    ).toBe("10.0kg（箱 80個、パレット 0枚）");
+    expect(stocktakeQuantityLine(D(10), "kg", [{ name: "パレット", unitName: "枚", quantity: D(0) }])).toBe(
+      "10.0kg（パレット 0枚）",
+    );
+    expect(stocktakeQuantityLine(D("1234.56"), "kg", [])).toBe("1,234.6kg");
   });
 });
 

@@ -58,6 +58,10 @@ describe("StockThreshold", () => {
     expect(th("abc", "5").success).toBe(false);
     expect(th("0.1234", "1").success).toBe(true);
   });
+  it("整数 15 桁は拒む（列は numeric(18,4)）。14 桁は通る", () => {
+    expect(th("1", "123456789012345").success).toBe(false);
+    expect(th("1", "12345678901234").success).toBe(true);
+  });
 });
 
 describe("UnitPrice", () => {
@@ -129,5 +133,11 @@ describe("StockThresholdInput", () => {
   });
   it("負の数は誤り", () => {
     expect(msg("5", "-1")).not.toBeNull();
+  });
+  it("列（numeric(18,4)）に入らない桁は誤り。整数 14 桁・小数 4 桁は通る", () => {
+    expect(msg("123456789012345", "1")).not.toBeNull();
+    expect(msg("12345678901234", "1")).toBeNull();
+    expect(msg("5", "0.00001")).not.toBeNull();
+    expect(msg("5", "0.0001")).toBeNull();
   });
 });

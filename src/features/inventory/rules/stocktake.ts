@@ -32,6 +32,9 @@ export const STOCKTAKE_DELETE_CONFIRM = {
 /** まとめて棚卸: 誤り・食い違いの行が絞り込みで隠れているとき、ページの上に出す（行は「品目 ラベル」） */
 export const hiddenRowsMessage = (rows: string[]): string =>
   `絞り込みで隠れている行に誤りがあります：${rows.join("、")}`;
+/** まとめて棚卸: 食い違いの後の読み直しで在庫の行が無くなった（動きが全部消えた）入力を外したとき */
+export const goneRowsMessage = (rows: string[]): string =>
+  `${rows.join("、")} は在庫の行が無くなったため、入力を外しました。`;
 export const bulkRecordedToast = (n: number): string => `${n} 件の棚卸を記録しました。`;
 export const lastStocktakeText = (d: DateOnly | null): string => (d ? `最終棚卸 ${formatDateSlash(d)}` : "棚卸なし");
 
@@ -79,9 +82,9 @@ const Memo = z
   .pipe(z.string().max(500, "メモは 500 文字以内で入力してください。"))
   .transform((t) => (t === "" ? null : t));
 
-/** 付帯の棚卸後。空は棚卸前と同じ */
+/** 付帯の棚卸後。空は 0（WinUI StocktakeDialog.ReadAuxiliaries）。まとめて棚卸の「空なら前と同じ」は pickBulkRows が前の値を入れる */
 const AuxRow = z.object({ typeId: Id, before: Before, after: z.string() }).transform((v, ctx) => {
-  if (v.after.trim() === "") return { typeId: v.typeId, before: v.before, after: v.before };
+  if (v.after.trim() === "") return { typeId: v.typeId, before: v.before, after: Decimal.ZERO };
   const r = nonNegative(v.after);
   if ("message" in r) {
     ctx.addIssue({ code: "custom", message: r.message, path: ["after"] });
@@ -107,7 +110,7 @@ export const StocktakeRowInput = z.object({
 export type StocktakeRowInput = z.input<typeof StocktakeRowInput>;
 export type StocktakeRow = z.output<typeof StocktakeRowInput>;
 
-export const RecordStocktakesInput = z.object({ rows: z.array(StocktakeRowInput).min(1) });
+export const RecordStocktakesInput = z.object({ rows: z.array(StocktakeRowInput).min(1).max(1000) });
 
 export const UpdateStocktakeInput = z.object({
   id: Id,
@@ -125,7 +128,7 @@ export type BulkDraft = {
   aux: { typeId: string; before: Decimal; after: string }[];
 };
 
-/** まとめて棚卸: 本体も付帯も空の行は除く。本体が空で付帯だけの行は errors に載せる */
+/** まとめて棚卸: 本体も付帯も空の行は除く。本体が空で付帯だけの行は errors に載せる。付帯の空は棚卸前の値を入れる（空なら前と同じ） */
 export function pickBulkRows(drafts: BulkDraft[]): { rows: StocktakeRowInput[]; errors: Record<string, string> } {
   const rows: StocktakeRowInput[] = [];
   const errors: Record<string, string> = {};
@@ -142,7 +145,11 @@ export function pickBulkRows(drafts: BulkDraft[]): { rows: StocktakeRowInput[]; 
       before: d.before.toString(),
       after: d.after,
       memo: "",
-      aux: d.aux.map((a) => ({ typeId: a.typeId, before: a.before.toString(), after: a.after })),
+      aux: d.aux.map((a) => ({
+        typeId: a.typeId,
+        before: a.before.toString(),
+        after: a.after.trim() === "" ? a.before.toString() : a.after,
+      })),
     });
   }
   return { rows, errors };

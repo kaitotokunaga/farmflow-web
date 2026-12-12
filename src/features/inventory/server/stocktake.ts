@@ -1,7 +1,7 @@
 // 責務: 棚卸の記録（棚卸前の照合つき）・修正・削除と、棚卸前・修正のダイアログ・まとめて棚卸の行の読み出し。設計 2026-12-12-inventory-stocktake §5.1・§5.2・§5.4
 import "server-only";
 
-import { and, asc, eq, inArray, isNull, not, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, not, or, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { z } from "zod";
 
@@ -81,16 +81,58 @@ export const bulkStocktakeRowView = (r: BulkStocktakeRow): BulkStocktakeRowView 
   aux: r.aux.map((a) => ({ ...a, quantity: a.quantity.toKey() })),
 });
 
+/** 1 件ずつのダイアログの棚卸前（画面へ渡す形。末尾の 0 を落とす。欄の初期値になる） */
+export type StocktakeBeforeView = {
+  quantity: string;
+  aux: { typeId: string; name: string; unitName: string; quantity: string }[];
+};
+export const stocktakeBeforeView = (b: { quantity: Decimal; aux: AuxBefore[] }): StocktakeBeforeView => ({
+  quantity: b.quantity.toKey(),
+  aux: b.aux.map((a) => ({ ...a, quantity: a.quantity.toKey() })),
+});
+
+/** 修正のダイアログ（画面へ渡す形） */
+export type StocktakeDetailView = {
+  id: string;
+  version: number;
+  itemName: string;
+  unitName: string;
+  partnerName: string | null;
+  specName: string | null;
+  before: string;
+  after: string;
+  aux: { typeId: string; name: string; unitName: string; before: string; after: string }[];
+};
+export const stocktakeDetailView = (d: StocktakeDetail): StocktakeDetailView => ({
+  id: d.id,
+  version: d.version,
+  itemName: d.itemName,
+  unitName: d.unitName,
+  partnerName: d.partnerName,
+  specName: d.specName,
+  before: d.before.toKey(),
+  after: d.after.toKey(),
+  aux: d.aux.map((a) => ({
+    typeId: a.typeId,
+    name: a.name,
+    unitName: a.unitName,
+    before: a.before.toKey(),
+    after: a.after.toKey(),
+  })),
+});
+
 /** 画面のガードを通らない入力（細工した入力・開いた後のマスタの変更） */
 const ruleViolation = (message: string) => new BusinessError("rule_violation", message);
 
 const samePartner = (col: AnyPgColumn, partnerId: string | null) =>
   partnerId === null ? isNull(col) : eq(col, partnerId);
 
-/** 規格がその品目のものなら区分のフラグを返す。記録では同じ規格への棚卸を並べるため規格の行を押さえる */
-async function specOf(db: Db, itemId: string, specId: string, lock = false) {
-  const q = db
+/** 規格の品目と区分のフラグ（規格の id の順） */
+const specInfos = (db: Db, specIds: string[]) =>
+  db
     .select({
+      specId: specs.id,
+      itemId: specs.itemId,
       categoryId: itemCategories.id,
       tracksInventory: itemCategories.tracksInventory,
       split: itemCategories.splitInventoryBySupplier,
@@ -99,10 +141,8 @@ async function specOf(db: Db, itemId: string, specId: string, lock = false) {
     .from(specs)
     .innerJoin(items, eq(items.id, specs.itemId))
     .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
-    .where(and(eq(specs.id, specId), eq(specs.itemId, itemId)));
-  const [row] = lock ? await q.for("update", { of: specs }) : await q;
-  return row;
-}
+    .where(inArray(specs.id, specIds))
+    .orderBy(asc(specs.id));
 
 type AuxType = { typeId: string; categoryId: string; name: string; unitName: string; sortOrder: number };
 
@@ -155,8 +195,8 @@ export async function getStocktakeBefore(
   key: { itemId: string } & StocktakeKey,
   db: Db = getDb(),
 ): Promise<{ quantity: Decimal; aux: AuxBefore[] }> {
-  const info = await specOf(db, key.itemId, key.specId);
-  if (!info) throw notFound();
+  const [info] = await specInfos(db, [key.specId]);
+  if (info?.itemId !== key.itemId) throw notFound();
   const [types, balance] = await Promise.all([
     info.allowsAux ? activeAuxTypes(db, [info.categoryId]) : [],
     balanceOf(db, key.specId, info.split ? key.partnerId : null),
@@ -169,7 +209,7 @@ export async function getStocktakeBefore(
 
 /**
  * 1 件ずつ・まとめての記録（1 トランザクション）。各行の今の残と画面が見た棚卸前を比べ、1 行でも違えば何も書かず stale にキーを並べる。
- * 同じ規格への棚卸は規格の行のロックで並ぶ（仕入・販売の書き込みは並ばない）
+ * 同じ規格への棚卸は規格の行のロックで並ぶ（仕入・販売の書き込みは並ばない）。ロックは規格の id の順にまとめて取る（デッドロックを避ける）
  */
 export async function recordStocktakes(
   userId: string,
@@ -180,55 +220,90 @@ export async function recordStocktakes(
     const keys = input.rows.map((r) => stocktakeKey(r));
     if (new Set(keys).size !== keys.length) throw ruleViolation("同じ在庫の行が 2 つあります。開き直してください");
 
+    const specIds = [...new Set(input.rows.map((r) => r.specId))];
+    const infos = new Map((await specInfos(tx, specIds).for("update", { of: specs })).map((s) => [s.specId, s]));
+    const partnerIds = [...new Set(input.rows.flatMap((r) => (r.partnerId ? [r.partnerId] : [])))];
+    const [types, stockPartners, bodies, auxBalances] = await Promise.all([
+      activeAuxTypes(tx, [...new Set([...infos.values()].filter((s) => s.allowsAux).map((s) => s.categoryId))]),
+      partnerIds.length === 0
+        ? []
+        : tx
+            .select({ id: partners.id })
+            .from(partners)
+            .where(and(inArray(partners.id, partnerIds), or(partners.isSupplier, partners.isSystemCompany))),
+      tx
+        .select({
+          specId: inventoryBalances.specId,
+          partnerId: inventoryBalances.partnerId,
+          quantity: inventoryBalances.quantity,
+        })
+        .from(inventoryBalances)
+        .where(inArray(inventoryBalances.specId, specIds)),
+      tx
+        .select({
+          specId: inventoryBalanceAuxiliaries.specId,
+          partnerId: inventoryBalanceAuxiliaries.partnerId,
+          typeId: inventoryBalanceAuxiliaries.auxiliaryQuantityTypeId,
+          quantity: inventoryBalanceAuxiliaries.quantity,
+        })
+        .from(inventoryBalanceAuxiliaries)
+        .where(inArray(inventoryBalanceAuxiliaries.specId, specIds)),
+    ]);
+    const typeOf = new Map(types.map((t) => [t.typeId, t]));
+    const suppliers = new Set(stockPartners.map((p) => p.id));
+    const bodyOf = new Map(bodies.map((b) => [stocktakeKey(b), Decimal.parse(b.quantity)]));
+    const auxOf = new Map(auxBalances.map((a) => [`${stocktakeKey(a)}:${a.typeId}`, Decimal.parse(a.quantity)]));
+
     const stale: string[] = [];
-    const plans: { row: (typeof input.rows)[number]; types: Map<string, AuxType> }[] = [];
     for (const [i, row] of input.rows.entries()) {
-      const info = await specOf(tx, row.itemId, row.specId, true);
-      if (!info) throw notFound();
+      const info = infos.get(row.specId);
+      if (info?.itemId !== row.itemId) throw notFound();
       if (!info.tracksInventory) throw ruleViolation("在庫を数えない区分の品目です。");
       if (!info.split && row.partnerId !== null) throw ruleViolation("仕入先で在庫を分けない区分です。");
-      const types = new Map(
-        (info.allowsAux ? await activeAuxTypes(tx, [info.categoryId]) : []).map((t) => [t.typeId, t]),
-      );
-      if (row.aux.some((a) => !types.has(a.typeId)))
+      if (row.partnerId !== null && !suppliers.has(row.partnerId)) throw ruleViolation("仕入先ではない取引先です。");
+      if (row.aux.some((a) => typeOf.get(a.typeId)?.categoryId !== info.categoryId))
         throw ruleViolation("付帯数量の種類がこの区分のものではありません。");
-      const balance = await balanceOf(tx, row.specId, row.partnerId);
-      if (!balance.quantity.eq(row.before) || row.aux.some((a) => !balance.aux(a.typeId).eq(a.before))) {
-        stale.push(keys[i]);
+      const k = keys[i];
+      const now = (typeId: string) => auxOf.get(`${k}:${typeId}`) ?? Decimal.ZERO;
+      if (!(bodyOf.get(k) ?? Decimal.ZERO).eq(row.before) || row.aux.some((a) => !now(a.typeId).eq(a.before))) {
+        stale.push(k);
       }
-      plans.push({ row, types });
     }
     if (stale.length > 0) return { recorded: 0, stale };
 
-    for (const { row, types } of plans) {
-      const [adj] = await tx
-        .insert(inventoryAdjustments)
-        .values({
+    const adjustments = await tx
+      .insert(inventoryAdjustments)
+      .values(
+        input.rows.map((row) => ({
           specId: row.specId,
           partnerId: row.partnerId,
-          reason: "stocktake",
+          reason: "stocktake" as const,
           quantityBefore: row.before.toString(),
           quantityAfter: row.after.toString(),
           quantityDelta: row.after.sub(row.before).toString(),
           memo: row.memo,
           occurredAt: sql`now()`,
-        })
-        .returning({ id: inventoryAdjustments.id });
-      if (row.aux.length > 0) {
-        await tx.insert(inventoryAdjustmentAuxiliaries).values(
-          row.aux.map((a) => ({
-            adjustmentId: adj.id,
-            auxiliaryQuantityTypeId: a.typeId,
-            name: types.get(a.typeId)!.name,
-            unitName: types.get(a.typeId)!.unitName,
-            before: a.before.toString(),
-            after: a.after.toString(),
-            delta: a.after.sub(a.before).toString(),
-          })),
-        );
-      }
-    }
-    return { recorded: plans.length, stale: [] };
+        })),
+      )
+      .returning({
+        id: inventoryAdjustments.id,
+        specId: inventoryAdjustments.specId,
+        partnerId: inventoryAdjustments.partnerId,
+      });
+    const adjustmentOfKey = new Map(adjustments.map((a) => [stocktakeKey(a), a.id]));
+    const children = input.rows.flatMap((row) =>
+      row.aux.map((a) => ({
+        adjustmentId: adjustmentOfKey.get(stocktakeKey(row))!,
+        auxiliaryQuantityTypeId: a.typeId,
+        name: typeOf.get(a.typeId)!.name,
+        unitName: typeOf.get(a.typeId)!.unitName,
+        before: a.before.toString(),
+        after: a.after.toString(),
+        delta: a.after.sub(a.before).toString(),
+      })),
+    );
+    if (children.length > 0) await tx.insert(inventoryAdjustmentAuxiliaries).values(children);
+    return { recorded: input.rows.length, stale: [] };
   });
 }
 
@@ -291,8 +366,17 @@ export async function getStocktake(id: string, db: Db = getDb()): Promise<Stockt
     balanceOf(db, adj.specId, adj.split ? adj.partnerId : null),
   ]);
   const recordedIds = new Set(recorded.map((r) => r.typeId));
+  const typeOf = new Map(types.map((t) => [t.typeId, t]));
   const aux = [
-    ...recorded.map((r) => ({ ...r, before: Decimal.parse(r.before), after: Decimal.parse(r.after), recorded: true })),
+    // 今ある種類は今の名前・単位（修正で書き直すため）。停止中・区分から外れた種類は記録のまま
+    ...recorded.map((r) => ({
+      ...r,
+      name: typeOf.get(r.typeId)?.name ?? r.name,
+      unitName: typeOf.get(r.typeId)?.unitName ?? r.unitName,
+      before: Decimal.parse(r.before),
+      after: Decimal.parse(r.after),
+      recorded: true,
+    })),
     ...types
       .filter((t) => !recordedIds.has(t.typeId))
       .map((t) => ({ ...t, before: balance.aux(t.typeId), after: balance.aux(t.typeId), recorded: false })),
@@ -323,7 +407,7 @@ export async function getStocktake(id: string, db: Db = getDb()): Promise<Stockt
 
 /**
  * 後・差異（= 後 − 記録した前）を書き、メモは記録のまま（空なら「棚卸を修正」。WinUI と同じ）、付帯は種類ごとに書き換える。記録した種類の前は記録の値（入力の before は使わない）、
- * 記録に無い種類は入力の before で子行を足す。入力に無い記録済みの子行は残す（停止した種類の子行を消さない）
+ * 記録に無い種類は入力の before で子行を足す。入力に無い記録済みの子行は残す（停止した種類の子行を消さない）。今ある種類の子行は名前・単位を今の値にする
  */
 export async function updateStocktake(
   userId: string,
@@ -340,15 +424,20 @@ export async function updateStocktake(
     ]);
     for (const a of input.aux) {
       const rec = recorded.find((r) => r.typeId === a.typeId);
+      const t = types.find((x) => x.typeId === a.typeId);
       if (rec) {
         const before = Decimal.parse(rec.before);
+        // 名前・単位は今の種類の値で書き直す（WinUI StocktakeDialog.ReadAuxiliaries）。停止中・区分から外れた種類は記録のまま
         await tx
           .update(inventoryAdjustmentAuxiliaries)
-          .set({ after: a.after.toString(), delta: a.after.sub(before).toString() })
+          .set({
+            after: a.after.toString(),
+            delta: a.after.sub(before).toString(),
+            ...(t && { name: t.name, unitName: t.unitName }),
+          })
           .where(eq(inventoryAdjustmentAuxiliaries.id, rec.id));
         continue;
       }
-      const t = types.find((x) => x.typeId === a.typeId);
       if (!t) throw ruleViolation("付帯数量の種類がこの区分のものではありません。");
       await tx.insert(inventoryAdjustmentAuxiliaries).values({
         adjustmentId: input.id,
