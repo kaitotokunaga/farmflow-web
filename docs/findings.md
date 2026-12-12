@@ -112,6 +112,8 @@
 | ID の検査が 2 通り（masters は `MasterId`、purchases は rules の中の `z.guid()`。purchases の rules は client から使うので masters を読めない。仕入一覧の `parseListFilter` も `z.guid()`） | 3 | 2026-12-07 | 仕入の入力・仕入一覧・収穫の harness-reviewer | core の ID（ADR 015） |
 | core の日付の型が混ざる（`core/unit-price.ts` は `string`、`core/money-rounding.ts` は `DateOnly`） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
 | 日付の計算が app に出ている（仕入の一覧の月送り `shift`。A2 は app の整形だけ） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | 解消（仕入一覧で `periodPreset` を rules に） |
+| server の行の組み立てで `!` の非 null 断定が並ぶ（ビューが kind ごとに非 null を保証する列。根拠のコメントで受けた） | 1 | 2026-12-12 | 在庫 1 の harness-reviewer | |
+| E2E がスクリーンショットを `test-results` に撮る習慣（`*_SHOT_DIR`）が A6 に無い（inventory・harvests で同じ形） | 1 | 2026-12-12 | 在庫 1 の harness-reviewer | |
 | E2E のスクリーンショットの置き場が揃っていない（purchases.spec は環境変数、他は `test-results/` 直書き） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
 | 画面の中で規則の判断をしている（仕入先を変えたときの税率の入れ直し `resetTaxes` が purchase-form.tsx にあり単体テストが無い） | 1 | 2026-12-06 | 仕入の入力の harness-reviewer | |
 | 画面の部品が server の戻り値の型を import できず、行の型を手で二重に書いている（仕入一覧の `DocumentRow`・`LineRow` と server の `PurchaseDocumentRow`・`PurchaseLineRow`。収穫の `Row`・`HarvestFormValues`。伝票 1 の一覧の `Row`。下書きの `QuickFormData`・`DraftListRow`） | 4 | 2026-12-09 | 仕入の入力・仕入一覧・収穫・下書きの harness-reviewer | `import type` を許す（ADR 015） |
