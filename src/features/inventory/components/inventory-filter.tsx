@@ -37,7 +37,7 @@ export function InventoryFilter({ filter, options }: { filter: Filter; options: 
   );
 }
 
-function Select({
+export function FilterSelect({
   id,
   label,
   value,
@@ -81,21 +81,21 @@ function FilterForm({ filter, options }: { filter: Filter; options: InventoryFil
       }}
     >
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-        <Select
+        <FilterSelect
           id="inventory-supplier"
           label="仕入先"
           value={v.supplierId}
           options={options.suppliers}
           onChange={(supplierId) => setV({ ...v, supplierId })}
         />
-        <Select
+        <FilterSelect
           id="inventory-category"
           label="区分"
           value={v.categoryId}
           options={options.categories}
           onChange={(categoryId) => setV({ ...v, categoryId, itemId: null, specId: null })}
         />
-        <Select
+        <FilterSelect
           id="inventory-item"
           label="品目"
           value={v.itemId}
@@ -104,7 +104,7 @@ function FilterForm({ filter, options }: { filter: Filter; options: InventoryFil
           onChange={(itemId) => setV({ ...v, itemId, specId: null })}
         />
         {v.mode === "spec" && (
-          <Select
+          <FilterSelect
             id="inventory-spec"
             label="規格"
             value={v.specId}
@@ -113,7 +113,7 @@ function FilterForm({ filter, options }: { filter: Filter; options: InventoryFil
             onChange={(specId) => setV({ ...v, specId })}
           />
         )}
-        <Select
+        <FilterSelect
           id="inventory-status"
           label="在庫ステータス"
           value={v.status}

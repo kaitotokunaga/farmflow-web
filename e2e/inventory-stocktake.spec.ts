@@ -11,8 +11,8 @@ const logDialog = (page: Page) => page.getByRole("dialog", { name: "在庫変化
 const todaySlash = () =>
   new Date().toLocaleDateString("ja-JP", { timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit" });
 
-/** 在庫を扱う区分（既定は在庫 ON・規格 ON）・品目・仕入先を作り、10kg 仕入れる。どれも E2E で始まる名前（後片付けが消す） */
-async function seedStock(page: Page) {
+/** 在庫を扱う区分（既定は在庫 ON・規格 ON）・品目・仕入先を作り、規格ごとに 10kg 仕入れる。どれも E2E で始まる名前（後片付けが消す） */
+async function seedStock(page: Page, extraSpecs: string[] = []) {
   const category = unique("E2E棚卸区分");
   const item = unique("E2E棚卸品目");
   const partner = unique("E2E棚卸仕入先");
@@ -33,6 +33,17 @@ async function seedStock(page: Page) {
   await iDialog.getByLabel("区分").selectOption({ label: category });
   await iDialog.getByRole("button", { name: "保存" }).click();
   await expect(page).toHaveURL(/\/settings\/items\/[0-9a-f-]{36}/, { timeout: 30_000 });
+  if (extraSpecs.length > 0) {
+    for (const [i, spec] of extraSpecs.entries()) {
+      await page.getByRole("button", { name: "規格を追加" }).click();
+      await page
+        .getByRole("group", { name: `規格カード ${i + 2}` })
+        .getByLabel("規格名")
+        .fill(spec);
+    }
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(page.getByText("品目・規格を保存しました。").first()).toBeVisible();
+  }
 
   await page.getByRole("link", { name: "取引先", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/partners$/);
@@ -47,10 +58,13 @@ async function seedStock(page: Page) {
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
   await page.getByRole("link", { name: "新規" }).click();
   await page.getByLabel("仕入先").selectOption({ label: partner });
-  const l1 = page.getByRole("group", { name: "明細 No.01" });
-  await l1.getByLabel("品目").selectOption({ label: `${item}：規格1` });
-  await l1.getByLabel(/^数量/).fill("10");
-  await l1.getByLabel("単価(円)").fill("80");
+  for (const [i, spec] of ["規格1", ...extraSpecs].entries()) {
+    if (i > 0) await page.getByRole("button", { name: "明細を追加" }).click();
+    const line = page.getByRole("group", { name: `明細 No.${String(i + 1).padStart(2, "0")}` });
+    await line.getByLabel("品目").selectOption({ label: `${item}：${spec}` });
+    await line.getByLabel(/^数量/).fill("10");
+    await line.getByLabel("単価(円)").fill("80");
+  }
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/, { timeout: 30_000 });
@@ -127,4 +141,76 @@ test("棚卸: カードから記録 → ログから修正 → 削除、閾値�
   await threshold.getByRole("button", { name: "保存" }).click();
   await expect(threshold).toHaveCount(0);
   await expect(itemCard.getByText("在庫小")).toBeVisible();
+});
+
+const bulkRow = (page: Page, item: string, label: string) =>
+  page.getByRole("group", { name: `${item} ${label}`, exact: true });
+
+test("まとめて棚卸: 2 行を入れて記録し、空の行は記録しない", async ({ page }) => {
+  test.setTimeout(240_000);
+  await logIn(page);
+  const { item } = await seedStock(page, ["E2E規格A", "E2E規格B"]);
+
+  await page.goto(`/inventory/stocktake?q=${encodeURIComponent(item)}`);
+  const row1 = bulkRow(page, item, "規格1");
+  await expect(row1.getByText("現在 10.0kg")).toBeVisible();
+  await expect(row1.getByText("棚卸なし")).toBeVisible();
+  await expect(bulkRow(page, item, "E2E規格B")).toBeVisible();
+  await row1.getByLabel("棚卸後数量(kg)").fill("9");
+  await bulkRow(page, item, "E2E規格A").getByLabel("棚卸後数量(kg)").fill("4");
+
+  // 入力の間に別の画面が 規格1 を 8 に棚卸する → 食い違いで何も記録せず、その行に印、入力は残る
+  const other = await page.context().newPage();
+  await other.goto(`/inventory/stocktake?q=${encodeURIComponent(item)}`);
+  await bulkRow(other, item, "規格1").getByLabel("棚卸後数量(kg)").fill("8");
+  await other.getByRole("button", { name: "確認する" }).click();
+  await other.getByRole("alertdialog", { name: "棚卸の記録" }).getByRole("button", { name: "記録する" }).click();
+  await expect(other).toHaveURL(/\/inventory$/, { timeout: 30_000 });
+  await other.close();
+
+  await page.getByRole("button", { name: "確認する" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "棚卸の記録" });
+  await expect(confirm.getByRole("listitem")).toHaveCount(2);
+  await expect(confirm).toContainText("規格1 10.0kg → 9.0kg");
+  await expect(confirm).toContainText("E2E規格A 10.0kg → 4.0kg");
+  await confirm.getByRole("button", { name: "記録する" }).click();
+  await expect(row1.getByText("在庫が変わりました。棚卸前の数量を確かめて、もう一度記録してください。")).toBeVisible();
+  await expect(row1.getByText("現在 8.0kg")).toBeVisible();
+  await expect(row1.getByLabel("棚卸後数量(kg)")).toHaveValue("9");
+
+  // 絞り込みで隠れた行の入力も残り、記録される
+  await page.getByLabel("キーワード").fill("E2E規格A");
+  await page.getByRole("button", { name: "適用" }).click();
+  await expect(row1).toHaveCount(0);
+  await expect(bulkRow(page, item, "E2E規格A").getByLabel("棚卸後数量(kg)")).toHaveValue("4");
+  await page.getByRole("button", { name: "確認する" }).click();
+  await expect(confirm.getByRole("listitem")).toHaveCount(2);
+  await expect(confirm).toContainText("規格1 8.0kg → 9.0kg");
+  await confirm.getByRole("button", { name: "記録する" }).click();
+
+  await expect(page).toHaveURL(/\/inventory$/, { timeout: 30_000 });
+  await expect(page.getByText("2 件の棚卸を記録しました。")).toBeVisible();
+  await expect(card(page, item).locator("p").first()).toHaveText(/^23\.0kg$/);
+});
+
+test("まとめて棚卸: スマホの幅でも 1 行を入れて記録できる", async ({ page }) => {
+  test.setTimeout(240_000);
+  await logIn(page);
+  const { item } = await seedStock(page);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/inventory/stocktake?q=${encodeURIComponent(item)}`);
+  const input = bulkRow(page, item, "規格1").getByLabel("棚卸後数量(kg)");
+  await expect(input).toHaveAttribute("inputmode", "decimal");
+  await input.fill("7.5");
+  const button = page.getByRole("button", { name: "確認する" });
+  await expect(button).toBeInViewport();
+  await button.click();
+  const confirm = page.getByRole("alertdialog", { name: "棚卸の記録" });
+  await expect(confirm).toContainText("規格1 10.0kg → 7.5kg");
+  await confirm.getByRole("button", { name: "記録する" }).click();
+
+  await expect(page).toHaveURL(/\/inventory$/, { timeout: 30_000 });
+  await expect(page.getByText("1 件の棚卸を記録しました。")).toBeVisible();
+  await expect(card(page, item).locator("p").first()).toHaveText(/^7\.5kg$/);
 });

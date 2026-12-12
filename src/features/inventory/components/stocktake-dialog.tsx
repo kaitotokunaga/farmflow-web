@@ -97,7 +97,7 @@ function issuesToErrors(issues: z.core.$ZodIssue[], auxAt: (j: number) => string
 }
 
 /** WinUI FieldUnitHeader.Format（単位はラベルの括弧へ） */
-const withUnit = (label: string, unit: string) => (unit.trim() ? `${label}(${unit})` : label);
+export const withUnit = (label: string, unit: string) => (unit.trim() ? `${label}(${unit})` : label);
 
 /** 本体の棚卸後 → children（記録のメモ）→ 付帯の棚卸前と棚卸後（WinUI StocktakeDialog の並び。記録と修正で同じ） */
 function AfterFields({
