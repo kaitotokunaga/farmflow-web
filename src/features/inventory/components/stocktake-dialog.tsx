@@ -23,6 +23,8 @@ import { quantityLine } from "../rules/inventory-text";
 import {
   NO_SPECS_MESSAGE,
   RecordStocktakesInput,
+  STOCKTAKE_CONFIRM_FACT,
+  STOCKTAKE_CONFIRM_PROMPT,
   STOCKTAKE_DELETE_CONFIRM,
   STOCKTAKE_DIALOG_TITLE,
   STOCKTAKE_EDIT_TITLE,
@@ -293,7 +295,6 @@ export function RecordStocktakeButton({
     });
   }
 
-  const c = stocktakeConfirm("", "");
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Button type="button" size="sm" variant="outline" onClick={openDialog}>
@@ -382,8 +383,8 @@ export function RecordStocktakeButton({
         <ConfirmDialog
           open={confirm !== null}
           title="棚卸の記録"
-          fact={c.fact}
-          prompt={c.prompt}
+          fact={STOCKTAKE_CONFIRM_FACT}
+          prompt={STOCKTAKE_CONFIRM_PROMPT}
           confirmLabel={STOCKTAKE_RECORD_LABEL}
           cancelLabel="キャンセル"
           onConfirm={runRecord}
@@ -458,7 +459,6 @@ export function StocktakeEditButton({ id, label, actions }: { id: string; label:
     });
   }
 
-  const c = stocktakeConfirm("", "");
   return (
     <>
       <button
@@ -514,8 +514,8 @@ export function StocktakeEditButton({ id, label, actions }: { id: string; label:
               <ConfirmDialog
                 open={dialog?.kind === "update"}
                 title="棚卸の更新"
-                fact={c.fact}
-                prompt={c.prompt}
+                fact={STOCKTAKE_CONFIRM_FACT}
+                prompt={STOCKTAKE_CONFIRM_PROMPT}
                 confirmLabel={STOCKTAKE_UPDATE_LABEL}
                 cancelLabel="キャンセル"
                 onConfirm={() => dialog?.kind === "update" && run(() => actions.update(dialog.input))}

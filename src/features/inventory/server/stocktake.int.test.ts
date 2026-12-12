@@ -420,6 +420,24 @@ test("listStocktakeRows: 在庫 ON の残の行（残 0 も）。品目名 → �
     const byItem = await listStocktakeRows({ categoryId: null, itemId: null, keyword: `${prefix}-あ` }, db);
     expect(byItem.map((r) => r.itemName)).toEqual([item2.name]);
     expect(await listStocktakeRows({ categoryId: null, itemId: item2.id, keyword: "" }, db)).toHaveLength(1);
+    // キーで読む（絞り込みの条件と関係なく、そのキーの行だけ）
+    const byKeys = await listStocktakeRows(
+      {
+        categoryId: null,
+        itemId: null,
+        keyword: "",
+        keys: [
+          { specId: s2l, partnerId: pb },
+          { specId: other, partnerId: pa },
+        ],
+      },
+      db,
+    );
+    expect(byKeys.map((r) => [r.itemName, r.label])).toEqual([
+      [item2.name, `${prefix}A`],
+      [item.name, `${prefix}B：2L`],
+    ]);
+    expect(await listStocktakeRows({ categoryId: null, itemId: null, keyword: "", keys: [] }, db)).toEqual([]);
   });
 });
 

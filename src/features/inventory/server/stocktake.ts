@@ -70,6 +70,17 @@ export type BulkStocktakeRow = {
   lastStocktakeDate: DateOnly | null;
 };
 
+/** 画面へ渡す形。十進数はクラスのまま渡せないので文字列にする */
+export type BulkStocktakeRowView = Omit<BulkStocktakeRow, "quantity" | "aux"> & {
+  quantity: string;
+  aux: { typeId: string; name: string; unitName: string; quantity: string }[];
+};
+export const bulkStocktakeRowView = (r: BulkStocktakeRow): BulkStocktakeRowView => ({
+  ...r,
+  quantity: r.quantity.toKey(),
+  aux: r.aux.map((a) => ({ ...a, quantity: a.quantity.toKey() })),
+});
+
 /** 画面のガードを通らない入力（細工した入力・開いた後のマスタの変更） */
 const ruleViolation = (message: string) => new BusinessError("rule_violation", message);
 
@@ -381,15 +392,26 @@ export async function deleteStocktake(
   });
 }
 
-/** まとめて棚卸の行: 在庫 ON の区分の残の行（残 0 も）。品目名 → 在庫 1 の内訳と同じ並び（仕入先なしが先頭、仕入先名 → 規格名） */
+/** まとめて棚卸の行: 在庫 ON の区分の残の行（残 0 も）。品目名 → 在庫 1 の内訳と同じ並び（仕入先なしが先頭、仕入先名 → 規格名）。
+ * keys を渡すとそのキーの行だけ（絞り込みで隠れた行の棚卸前を読み直すため） */
 export async function listStocktakeRows(
-  filter: { categoryId: string | null; itemId: string | null; keyword: string },
+  filter: { categoryId: string | null; itemId: string | null; keyword: string; keys?: StocktakeKey[] },
   db: Db = getDb(),
 ): Promise<BulkStocktakeRow[]> {
+  if (filter.keys?.length === 0) return [];
+  const keys = filter.keys && new Set(filter.keys.map(stocktakeKey));
   const where: SQL = and(
     eq(itemCategories.tracksInventory, true),
     ...(filter.categoryId ? [eq(items.categoryId, filter.categoryId)] : []),
     ...(filter.itemId ? [eq(items.id, filter.itemId)] : []),
+    ...(filter.keys
+      ? [
+          inArray(
+            specs.id,
+            filter.keys.map((k) => k.specId),
+          ),
+        ]
+      : []),
   )!;
   const [rows, auxRows, stocktakeDate] = await Promise.all([
     db
@@ -458,6 +480,7 @@ export async function listStocktakeRows(
         partnerName: r.partnerName,
       };
     })
+    .filter((x) => !keys || keys.has(x.row.key))
     .filter((x) => !q || [x.row.itemName, x.row.label].some((v) => v.toLowerCase().includes(q)))
     .sort(
       (a, b) =>

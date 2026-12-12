@@ -11,31 +11,30 @@ import { Field, FormMessage } from "@/components/form/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Decimal } from "@/core/decimal";
+import type { ActionResult } from "@/platform/action-result";
 import { toFormErrors } from "@/platform/errors";
 
 import { toInventoryQuery, type InventoryFilter } from "../rules/inventory-query";
 import { quantityLine } from "../rules/inventory-text";
 import {
   bulkRecordedToast,
+  hiddenRowsMessage,
   lastStocktakeText,
   pickBulkRows,
+  STOCKTAKE_CONFIRM_FACT,
+  STOCKTAKE_CONFIRM_PROMPT,
   STOCKTAKE_RECORD_LABEL,
   STOCKTAKE_STALE_MESSAGE,
   StocktakeRowInput,
-  stocktakeConfirm,
   stocktakeKey,
   type BulkDraft,
+  type StocktakeKey,
 } from "../rules/stocktake";
 import type { InventoryFilterOptions } from "../server/inventory-cards";
-import type { BulkStocktakeRow } from "../server/stocktake";
+import type { BulkStocktakeRowView } from "../server/stocktake";
 import { FilterSelect } from "./inventory-filter";
 import { withUnit, type StocktakeActions } from "./stocktake-dialog";
 
-/** 十進数は文字列で受け取る（Server Component からクラスのまま渡せないため） */
-export type BulkStocktakeRowView = Omit<BulkStocktakeRow, "quantity" | "aux"> & {
-  quantity: string;
-  aux: { typeId: string; name: string; unitName: string; quantity: string }[];
-};
 type Entry = { after: string; aux: Record<string, string> };
 
 const byKey = (rows: BulkStocktakeRowView[]) => Object.fromEntries(rows.map((r) => [r.key, r]));
@@ -70,11 +69,14 @@ export function BulkStocktakePage({
   rows,
   options,
   record,
+  reread,
 }: {
   filter: InventoryFilter;
   rows: BulkStocktakeRowView[];
   options: Pick<InventoryFilterOptions, "categories" | "items">;
   record: StocktakeActions["record"];
+  /** 入力のあるキーの行を絞り込みと関係なく読み直す */
+  reread: (keys: StocktakeKey[]) => Promise<ActionResult<BulkStocktakeRowView[]>>;
 }) {
   const router = useRouter();
   // 絞り込みで隠れた行の入力も記録するため、見たことのある行を持つ。読み直した行（食い違いの後）で上書きする
@@ -87,15 +89,17 @@ export function BulkStocktakePage({
   const [entries, setEntries] = useState<Record<string, Entry>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string>();
-  const [confirm, setConfirm] = useState<{ rows: StocktakeRowInput[]; lines: string[] } | null>(null);
+  const [confirm, setConfirm] = useState<{
+    rows: StocktakeRowInput[];
+    lines: { key: string; text: string }[];
+  } | null>(null);
   const [pending, startTransition] = useTransition();
-  const [v, setV] = useState(filter);
 
   const entryOf = (key: string): Entry => entries[key] ?? { after: "", aux: {} };
-  const apply = (f: InventoryFilter) => {
-    const q = toInventoryQuery({ ...f, mode: "item", supplierId: null, specId: null, status: null }, null);
-    router.replace(q ? `/inventory/stocktake?${q}` : "/inventory/stocktake", { scroll: false });
-  };
+  const visible = new Set(rows.map((r) => r.key));
+  const hidden = Object.keys(errors)
+    .filter((k) => !visible.has(k) && known[k])
+    .map((k) => `${known[k].itemName} ${known[k].label}`);
 
   function startConfirm() {
     const drafts: BulkDraft[] = Object.entries(entries)
@@ -116,7 +120,7 @@ export function BulkStocktakePage({
       });
     const picked = pickBulkRows(drafts);
     const next = { ...picked.errors };
-    const lines: string[] = [];
+    const lines: { key: string; text: string }[] = [];
     for (const row of picked.rows) {
       const key = stocktakeKey(row);
       const p = StocktakeRowInput.safeParse(row);
@@ -130,7 +134,7 @@ export function BulkStocktakePage({
         p.data.after,
         p.data.aux.map((a) => a.after),
       );
-      lines.push(`${r.itemName} ${r.label} ${beforeLine(r)} → ${after}`);
+      lines.push({ key, text: `${r.itemName} ${r.label} ${beforeLine(r)} → ${after}` });
     }
     setErrors(next);
     setMessage(undefined);
@@ -144,52 +148,24 @@ export function BulkStocktakePage({
       const r = await record({ rows: input });
       if (!r.ok) return setMessage(toFormErrors(r.error).message ?? r.error.message);
       if (r.data.stale.length > 0) {
-        // 入力は残し、棚卸前を読み直す
+        // 入力は残し、棚卸前を読み直す（隠れた行も。見えている行は画面の読み直しでも変わる）
         setErrors(Object.fromEntries(r.data.stale.map((k) => [k, STOCKTAKE_STALE_MESSAGE])));
-        return router.refresh();
+        router.refresh();
+        const fresh = await reread(input.map((x) => ({ specId: x.specId, partnerId: x.partnerId })));
+        if (!fresh.ok) return setMessage(fresh.error.message);
+        return setKnown((k) => ({ ...k, ...byKey(fresh.data) }));
       }
       toast.success(bulkRecordedToast(r.data.recorded));
       router.push("/inventory");
     });
   }
 
-  const c = stocktakeConfirm("", "");
   return (
     <div className="flex flex-col gap-4">
-      <form
-        className="grid gap-4 rounded-xl border bg-card p-4 sm:grid-cols-[1fr_1fr_2fr_auto] sm:items-end"
-        onSubmit={(e) => {
-          e.preventDefault();
-          apply(v);
-        }}
-      >
-        <FilterSelect
-          id="bulk-category"
-          label="区分"
-          value={v.categoryId}
-          options={options.categories}
-          onChange={(categoryId) => setV({ ...v, categoryId, itemId: null })}
-        />
-        <FilterSelect
-          id="bulk-item"
-          label="品目"
-          value={v.itemId}
-          options={options.items.filter((i) => i.categoryId === v.categoryId)}
-          disabled={!v.categoryId}
-          onChange={(itemId) => setV({ ...v, itemId })}
-        />
-        <Field id="bulk-q" label="キーワード">
-          <Input
-            id="bulk-q"
-            placeholder="品目・規格・仕入先"
-            maxLength={100}
-            value={v.q}
-            onChange={(e) => setV({ ...v, q: e.target.value })}
-          />
-        </Field>
-        <Button type="submit">適用</Button>
-      </form>
+      {/* URL が変わったら（適用・戻る）絞り込みの入力を URL の条件に戻す。棚卸後の入力はこの外で持つので消えない */}
+      <BulkFilter key={toInventoryQuery(filter, null)} filter={filter} options={options} />
       <FormMessage message={message} />
+      {hidden.length > 0 && <FormMessage message={hiddenRowsMessage(hidden)} />}
       {rows.length === 0 ? (
         <p className="py-8 text-center text-sm text-muted-foreground">条件に合う在庫はありません</p>
       ) : (
@@ -255,8 +231,8 @@ export function BulkStocktakePage({
       <ConfirmDialog
         open={confirm !== null}
         title="棚卸の記録"
-        fact={c.fact}
-        prompt={c.prompt}
+        fact={STOCKTAKE_CONFIRM_FACT}
+        prompt={STOCKTAKE_CONFIRM_PROMPT}
         confirmLabel={STOCKTAKE_RECORD_LABEL}
         cancelLabel="キャンセル"
         onConfirm={runRecord}
@@ -264,10 +240,57 @@ export function BulkStocktakePage({
       >
         <ul className="flex flex-col gap-1 text-sm tabular-nums">
           {confirm?.lines.map((l) => (
-            <li key={l}>{l}</li>
+            <li key={l.key}>{l.text}</li>
           ))}
         </ul>
       </ConfirmDialog>
     </div>
+  );
+}
+
+function BulkFilter({
+  filter,
+  options,
+}: {
+  filter: InventoryFilter;
+  options: Pick<InventoryFilterOptions, "categories" | "items">;
+}) {
+  const router = useRouter();
+  const [v, setV] = useState(filter);
+  return (
+    <form
+      className="grid gap-4 rounded-xl border bg-card p-4 sm:grid-cols-[1fr_1fr_2fr_auto] sm:items-end"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const q = toInventoryQuery({ ...v, mode: "item", supplierId: null, specId: null, status: null }, null);
+        router.replace(q ? `/inventory/stocktake?${q}` : "/inventory/stocktake", { scroll: false });
+      }}
+    >
+      <FilterSelect
+        id="bulk-category"
+        label="区分"
+        value={v.categoryId}
+        options={options.categories}
+        onChange={(categoryId) => setV({ ...v, categoryId, itemId: null })}
+      />
+      <FilterSelect
+        id="bulk-item"
+        label="品目"
+        value={v.itemId}
+        options={options.items.filter((i) => i.categoryId === v.categoryId)}
+        disabled={!v.categoryId}
+        onChange={(itemId) => setV({ ...v, itemId })}
+      />
+      <Field id="bulk-q" label="キーワード">
+        <Input
+          id="bulk-q"
+          placeholder="品目・規格・仕入先"
+          maxLength={100}
+          value={v.q}
+          onChange={(e) => setV({ ...v, q: e.target.value })}
+        />
+      </Field>
+      <Button type="submit">適用</Button>
+    </form>
   );
 }

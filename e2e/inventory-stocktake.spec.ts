@@ -146,6 +146,17 @@ test("棚卸: カードから記録 → ログから修正 → 削除、閾値�
 const bulkRow = (page: Page, item: string, label: string) =>
   page.getByRole("group", { name: `${item} ${label}`, exact: true });
 
+/** 別の画面で 規格1 を棚卸する（入力中の画面から見ると棚卸前が変わる） */
+async function recordElsewhere(page: Page, item: string, after: string) {
+  const other = await page.context().newPage();
+  await other.goto(`/inventory/stocktake?q=${encodeURIComponent(item)}`);
+  await bulkRow(other, item, "規格1").getByLabel("棚卸後数量(kg)").fill(after);
+  await other.getByRole("button", { name: "確認する" }).click();
+  await other.getByRole("alertdialog", { name: "棚卸の記録" }).getByRole("button", { name: "記録する" }).click();
+  await expect(other).toHaveURL(/\/inventory$/, { timeout: 30_000 });
+  await other.close();
+}
+
 test("まとめて棚卸: 2 行を入れて記録し、空の行は記録しない", async ({ page }) => {
   test.setTimeout(240_000);
   await logIn(page);
@@ -160,13 +171,7 @@ test("まとめて棚卸: 2 行を入れて記録し、空の行は記録しな�
   await bulkRow(page, item, "E2E規格A").getByLabel("棚卸後数量(kg)").fill("4");
 
   // 入力の間に別の画面が 規格1 を 8 に棚卸する → 食い違いで何も記録せず、その行に印、入力は残る
-  const other = await page.context().newPage();
-  await other.goto(`/inventory/stocktake?q=${encodeURIComponent(item)}`);
-  await bulkRow(other, item, "規格1").getByLabel("棚卸後数量(kg)").fill("8");
-  await other.getByRole("button", { name: "確認する" }).click();
-  await other.getByRole("alertdialog", { name: "棚卸の記録" }).getByRole("button", { name: "記録する" }).click();
-  await expect(other).toHaveURL(/\/inventory$/, { timeout: 30_000 });
-  await other.close();
+  await recordElsewhere(page, item, "8");
 
   await page.getByRole("button", { name: "確認する" }).click();
   const confirm = page.getByRole("alertdialog", { name: "棚卸の記録" });
@@ -178,14 +183,19 @@ test("まとめて棚卸: 2 行を入れて記録し、空の行は記録しな�
   await expect(row1.getByText("現在 8.0kg")).toBeVisible();
   await expect(row1.getByLabel("棚卸後数量(kg)")).toHaveValue("9");
 
-  // 絞り込みで隠れた行の入力も残り、記録される
+  // 絞り込みで隠れた行の入力も残る。隠れた行が食い違えば、ページの上にその行の名前が出て、読み直した棚卸前で記録できる
   await page.getByLabel("キーワード").fill("E2E規格A");
   await page.getByRole("button", { name: "適用" }).click();
   await expect(row1).toHaveCount(0);
   await expect(bulkRow(page, item, "E2E規格A").getByLabel("棚卸後数量(kg)")).toHaveValue("4");
+  await recordElsewhere(page, item, "7");
   await page.getByRole("button", { name: "確認する" }).click();
   await expect(confirm.getByRole("listitem")).toHaveCount(2);
   await expect(confirm).toContainText("規格1 8.0kg → 9.0kg");
+  await confirm.getByRole("button", { name: "記録する" }).click();
+  await expect(page.getByText(`絞り込みで隠れている行に誤りがあります：${item} 規格1`)).toBeVisible();
+  await page.getByRole("button", { name: "確認する" }).click();
+  await expect(confirm).toContainText("規格1 7.0kg → 9.0kg");
   await confirm.getByRole("button", { name: "記録する" }).click();
 
   await expect(page).toHaveURL(/\/inventory$/, { timeout: 30_000 });
@@ -196,7 +206,7 @@ test("まとめて棚卸: 2 行を入れて記録し、空の行は記録しな�
 test("まとめて棚卸: スマホの幅でも 1 行を入れて記録できる", async ({ page }) => {
   test.setTimeout(240_000);
   await logIn(page);
-  const { item } = await seedStock(page);
+  const { item } = await seedStock(page, ["E2E規格A", "E2E規格B", "E2E規格C"]);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/inventory/stocktake?q=${encodeURIComponent(item)}`);
@@ -204,6 +214,9 @@ test("まとめて棚卸: スマホの幅でも 1 行を入れて記録できる
   await expect(input).toHaveAttribute("inputmode", "decimal");
   await input.fill("7.5");
   const button = page.getByRole("button", { name: "確認する" });
+  // 行が画面より長くても、上へ戻した［確認する］は画面の下に見えている（規格1 は最後の行）
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(bulkRow(page, item, "規格1")).not.toBeInViewport();
   await expect(button).toBeInViewport();
   await button.click();
   const confirm = page.getByRole("alertdialog", { name: "棚卸の記録" });
@@ -212,5 +225,5 @@ test("まとめて棚卸: スマホの幅でも 1 行を入れて記録できる
 
   await expect(page).toHaveURL(/\/inventory$/, { timeout: 30_000 });
   await expect(page.getByText("1 件の棚卸を記録しました。")).toBeVisible();
-  await expect(card(page, item).locator("p").first()).toHaveText(/^7\.5kg$/);
+  await expect(card(page, item).locator("p").first()).toHaveText(/^37\.5kg$/);
 });

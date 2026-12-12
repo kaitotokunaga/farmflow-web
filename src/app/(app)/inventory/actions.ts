@@ -1,4 +1,4 @@
-// 責務: 在庫画面の Server Action（棚卸の記録・修正・削除と、その読み取り、閾値の保存）。セッション → 入力の検証 → 機能の呼び出し → 画面の読み直し
+// 責務: 在庫画面の Server Action（棚卸の記録・修正・削除と、その読み取り（まとめて棚卸の行の読み直しも）、閾値の保存）。セッション → 入力の検証 → 機能の呼び出し → 画面の読み直し
 "use server";
 
 import { z } from "zod";
@@ -6,14 +6,17 @@ import { z } from "zod";
 import { refreshOnOk } from "@/app/(app)/refresh-on-ok";
 import { Id } from "@/core/id";
 import {
+  bulkStocktakeRowView,
   DeleteStocktakeInput,
   deleteStocktake,
   getStocktake,
   getStocktakeBefore,
+  listStocktakeRows,
   RecordStocktakesInput,
   recordStocktakes,
   UpdateStocktakeInput,
   updateStocktake,
+  type BulkStocktakeRowView,
   type StocktakeBeforeView,
   type StocktakeDetailView,
 } from "@/features/inventory";
@@ -31,6 +34,14 @@ export async function getStocktakeBeforeAction(key: unknown): Promise<ActionResu
     const b = await getStocktakeBefore(k);
     return { quantity: b.quantity.toKey(), aux: b.aux.map((a) => ({ ...a, quantity: a.quantity.toKey() })) };
   });
+}
+
+/** まとめて棚卸: 入力のあるキーの行を、絞り込みと関係なく読み直す（隠れた行の棚卸前のため） */
+export async function listStocktakeRowsByKeysAction(keys: unknown): Promise<ActionResult<BulkStocktakeRowView[]>> {
+  await requireUser();
+  return handleAction(z.array(z.object({ specId: Id, partnerId: Id.nullable() })).max(1000), keys, async (k) =>
+    (await listStocktakeRows({ categoryId: null, itemId: null, keyword: "", keys: k })).map(bulkStocktakeRowView),
+  );
 }
 
 export async function getStocktakeAction(id: unknown): Promise<ActionResult<StocktakeDetailView | null>> {

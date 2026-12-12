@@ -29,14 +29,20 @@ export const STOCKTAKE_DELETE_CONFIRM = {
   prompt: "この内容で削除しますか？",
 };
 
+/** まとめて棚卸: 誤り・食い違いの行が絞り込みで隠れているとき、ページの上に出す（行は「品目 ラベル」） */
+export const hiddenRowsMessage = (rows: string[]): string =>
+  `絞り込みで隠れている行に誤りがあります：${rows.join("、")}`;
 export const bulkRecordedToast = (n: number): string => `${n} 件の棚卸を記録しました。`;
 export const lastStocktakeText = (d: DateOnly | null): string => (d ? `最終棚卸 ${formatDateSlash(d)}` : "棚卸なし");
 
+export const STOCKTAKE_CONFIRM_FACT = "棚卸の結果を記録します。";
+export const STOCKTAKE_CONFIRM_PROMPT = "この内容で記録しますか？";
+
 export function stocktakeConfirm(before: string, after: string): { fact: string; detail: string; prompt: string } {
   return {
-    fact: "棚卸の結果を記録します。",
+    fact: STOCKTAKE_CONFIRM_FACT,
     detail: `棚卸前：${before}\n棚卸後：${after}`,
-    prompt: "この内容で記録しますか？",
+    prompt: STOCKTAKE_CONFIRM_PROMPT,
   };
 }
 

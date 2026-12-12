@@ -1,6 +1,6 @@
 // 責務: inventory 機能の公開面（在庫画面とまとめて棚卸のページ、在庫のカード・絞り込みの候補・変化ログの読み出し、棚卸の読み書きと、URL の条件）
 export { InventoryPage } from "./components/inventory-page";
-export { BulkStocktakePage, type BulkStocktakeRowView } from "./components/bulk-stocktake-page";
+export { BulkStocktakePage } from "./components/bulk-stocktake-page";
 export {
   getInventoryFilterOptions,
   listInventoryCards,
@@ -17,7 +17,9 @@ export {
   listStocktakeRows,
   recordStocktakes,
   updateStocktake,
+  bulkStocktakeRowView,
   type BulkStocktakeRow,
+  type BulkStocktakeRowView,
   type StocktakeDetail,
 } from "./server/stocktake";
 export {

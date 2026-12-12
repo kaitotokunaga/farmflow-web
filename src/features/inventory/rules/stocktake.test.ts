@@ -5,6 +5,7 @@ import { Decimal } from "@/core/decimal";
 import { DECIMAL_DIGITS_MESSAGE } from "@/core/decimal-text";
 
 import {
+  hiddenRowsMessage,
   lastStocktakeText,
   pickBulkRows,
   RecordStocktakesInput,
@@ -102,5 +103,10 @@ describe("文言", () => {
   it("最終棚卸日", () => {
     expect(lastStocktakeText(null)).toBe("棚卸なし");
     expect(lastStocktakeText("2026-12-01")).toBe("最終棚卸 2026/12/01");
+  });
+  it("隠れた行の誤り", () => {
+    expect(hiddenRowsMessage(["白菜 規格1", "大根 L"])).toBe(
+      "絞り込みで隠れている行に誤りがあります：白菜 規格1、大根 L",
+    );
   });
 });
