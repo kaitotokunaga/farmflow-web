@@ -61,6 +61,8 @@ export type InventoryFilterOptions = {
   categories: Option[];
   items: (Option & { categoryId: string })[];
   specs: (Option & { itemId: string })[];
+  /** 規格を使わない区分の品目（停止中も）→ 裏の規格。棚卸はこの規格で記録する。ここに無い品目は規格を使う */
+  baseSpecs: Record<string, string>;
 };
 
 /** 画面に出す規格か（規格を使う区分の、裏でない規格だけ。仕入・販売と同じ規則） */
@@ -269,7 +271,7 @@ export async function listInventoryCards(filter: InventoryFilter, db: Db = getDb
 
 export async function getInventoryFilterOptions(db: Db = getDb()): Promise<InventoryFilterOptions> {
   // 候補は WinUI 版と同じく停止中かどうかだけで選ぶ（在庫 OFF の区分も出る）
-  const [supplierRows, categories, itemRows, specRows] = await Promise.all([
+  const [supplierRows, categories, itemRows, specRows, baseRows] = await Promise.all([
     db
       .select({ id: partners.id, name: partners.name, isSystemCompany: partners.isSystemCompany })
       .from(partners)
@@ -292,6 +294,12 @@ export async function getInventoryFilterOptions(db: Db = getDb()): Promise<Inven
       .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
       .where(and(visibleSpec, not(specs.isSuspended)))
       .orderBy(asc(specs.sortOrder), asc(specs.name)),
+    db
+      .select({ id: specs.id, itemId: specs.itemId })
+      .from(specs)
+      .innerJoin(items, eq(items.id, specs.itemId))
+      .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
+      .where(and(eq(specs.isBase, true), not(itemCategories.usesSpecs))),
   ]);
   const option = ({ id, name }: Option) => ({ id, name });
   return {
@@ -300,5 +308,6 @@ export async function getInventoryFilterOptions(db: Db = getDb()): Promise<Inven
     categories,
     items: itemRows,
     specs: specRows,
+    baseSpecs: Object.fromEntries(baseRows.map((r) => [r.itemId, r.id])),
   };
 }

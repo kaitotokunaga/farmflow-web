@@ -27,5 +27,7 @@ export {
   type InventoryMode,
   type LogKind,
 } from "./rules/inventory-query";
+export { DeleteStocktakeInput, RecordStocktakesInput, UpdateStocktakeInput } from "./rules/stocktake";
+export type { StocktakeActions, StocktakeBeforeView, StocktakeDetailView } from "./components/stocktake-dialog";
 export type { StockStatus } from "./rules/stock-level";
 export type { AuxAmount, MovementKind } from "./rules/inventory-text";

@@ -1,4 +1,4 @@
-// 責務: 在庫のカード（題・状態・数量行・棒と内訳）。上と内訳の行は変化ログを開くリンク
+// 責務: 在庫のカード（題・状態・数量行・棒と内訳、最終棚卸日と［閾値を変更］［棚卸をする］）。上と内訳の行は変化ログを開くリンク
 import Link from "next/link";
 
 import { Badge } from "@/components/ui/badge";
@@ -6,7 +6,10 @@ import { cn } from "@/lib/utils";
 import { inventoryHref, LOG_PAGE, type InventoryFilter, type InventoryLogQuery } from "../rules/inventory-query";
 import { quantityLine } from "../rules/inventory-text";
 import { STOCK_STATUS_LABEL, type StockStatus } from "../rules/stock-level";
-import type { InventoryCard as Card, StockBar } from "../server/inventory-cards";
+import { lastStocktakeText } from "../rules/stocktake";
+import type { InventoryCard as Card, InventoryFilterOptions, StockBar } from "../server/inventory-cards";
+import { RecordStocktakeButton, type StocktakeActions } from "./stocktake-dialog";
+import { ThresholdButton } from "./threshold-dialog";
 
 const pressable =
   "rounded-lg outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 transition-colors";
@@ -44,9 +47,13 @@ export function InventoryCard({
   card,
   filter,
   selectable,
+  options,
+  actions,
 }: {
   card: Card;
   filter: InventoryFilter;
+  options: InventoryFilterOptions;
+  actions: StocktakeActions;
   /** ログの絞り込みで選べる仕入先・規格の ID。選べないもの（裏・停止中の規格、停止中の仕入先など）はログの条件にしない（WinUI 版は「すべて」に戻す） */
   selectable: { suppliers: ReadonlySet<string>; specs: ReadonlySet<string> };
 }) {
@@ -92,6 +99,31 @@ export function InventoryCard({
           ))}
         </ul>
       )}
+      <div className="flex flex-wrap items-center gap-2 border-t px-2 pt-2">
+        <span className="flex-1 text-xs text-muted-foreground tabular-nums">
+          {lastStocktakeText(card.lastStocktakeDate)}
+        </span>
+        <ThresholdButton
+          target={card.specId ? "spec" : "item"}
+          id={card.specId ?? card.itemId}
+          version={card.threshold.version}
+          low={card.threshold.low}
+          max={card.threshold.max}
+          unitName={card.unitName}
+          setThreshold={actions.setThreshold}
+        />
+        <RecordStocktakeButton
+          itemId={card.itemId}
+          itemName={options.items.find((i) => i.id === card.itemId)?.name ?? card.title}
+          unitName={card.unitName}
+          split={card.split}
+          suppliers={options.suppliers}
+          specs={options.specs.filter((s) => s.itemId === card.itemId).map(({ id, name }) => ({ id, name }))}
+          baseSpecId={options.baseSpecs[card.itemId] ?? null}
+          initialSpecId={card.specId}
+          actions={actions}
+        />
+      </div>
     </section>
   );
 }

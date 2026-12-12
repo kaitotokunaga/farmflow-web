@@ -28,6 +28,7 @@ import type { InventoryFilterOptions } from "../server/inventory-cards";
 import type { InventoryLog } from "../server/inventory-log";
 import { StockMeter } from "./inventory-card";
 import { LogDialogFrame, LogFilter } from "./inventory-log-controls";
+import { StocktakeEditButton, type StocktakeActions } from "./stocktake-dialog";
 
 const KINDS: [LogKind | null, string][] = [
   [null, "すべて"],
@@ -44,11 +45,13 @@ export function InventoryLogDialog({
   log,
   data,
   options,
+  actions,
 }: {
   filter: InventoryFilter;
   log: InventoryLogQuery;
   data: InventoryLog;
   options: InventoryFilterOptions;
+  actions: StocktakeActions;
 }) {
   const href = (next: Partial<InventoryLogQuery>) => inventoryHref(filter, { ...log, ...next });
   const h = data.header;
@@ -119,7 +122,10 @@ export function InventoryLogDialog({
                   <TableCell className="min-w-24 whitespace-normal">{dash(r.memo?.trim() || null)}</TableCell>
                   <TableCell>
                     <span className="flex items-center gap-2">
-                      {link ? (
+                      {r.adjustmentId ? (
+                        // 棚卸の行は摘要から修正のダイアログ
+                        <StocktakeEditButton id={r.adjustmentId} label={r.summary} actions={actions} />
+                      ) : link ? (
                         <Link href={link} className="underline-offset-4 hover:underline">
                           {r.summary}
                         </Link>

@@ -261,6 +261,8 @@ test("getInventoryFilterOptions: 区分・品目・規格は停止中でない�
     const spec = await invSpec(db, item.id, { name: "2L", isBase: false });
     const suspendedSpec = await invSpec(db, item.id, { name: "3L", isBase: false, isSuspended: true });
     const offItem = await invItem(db, off.id);
+    const offBase = await invSpec(db, offItem.id);
+    await invSpec(db, item.id); // 規格を使う品目の裏の規格は出さない
     const older = await seedPartner(db, { createdAt: new Date("2090-01-01T00:00:00Z") });
     const newer = await seedPartner(db, { createdAt: new Date("2090-01-02T00:00:00Z") });
     const suspended = await seedPartner(db, { isSuspended: true });
@@ -278,6 +280,8 @@ test("getInventoryFilterOptions: 区分・品目・規格は停止中でない�
     expect(ids(o.items)).not.toContain(suspendedItem.id);
     expect(o.specs).toContainEqual({ id: spec, name: "2L", itemId: item.id });
     expect(ids(o.specs)).not.toContain(suspendedSpec);
+    expect(o.baseSpecs[offItem.id]).toBe(offBase);
+    expect(o.baseSpecs[item.id]).toBeUndefined();
     for (const list of [o.suppliers, o.logSuppliers]) {
       expect(ids(list).filter((id) => [older, newer].includes(id))).toEqual([newer, older]);
       expect(ids(list)).not.toContain(customer);
