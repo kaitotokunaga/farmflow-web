@@ -11,7 +11,7 @@ export const DECIMAL_MESSAGE = "数値で入力してください。";
 export const DECIMAL_DIGITS_MESSAGE = "整数は14桁、小数は4桁までで入力してください。";
 
 // DB の numeric(18,4) に丸めずに入る桁。末尾の 0 は数えない
-const fitsColumn = (d: Decimal): boolean => {
+export const fitsColumn = (d: Decimal): boolean => {
   const [int, frac = ""] = d.abs().toKey().split(".");
   return int.length <= 14 && frac.length <= 4;
 };

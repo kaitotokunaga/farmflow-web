@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { Decimal } from "@/core/decimal";
+import { DECIMAL_DIGITS_MESSAGE, fitsColumn } from "@/core/decimal-text";
 import { formatDateSlash } from "@/core/date-only";
 import type { DateOnly } from "@/core/primitives";
 import { Id } from "@/core/id";
@@ -11,6 +12,9 @@ export const STOCKTAKE_AFTER_MESSAGE = "棚卸後数量を入力してくださ�
 export const STOCKTAKE_PARTNER_MESSAGE = "仕入先を選択してください。";
 export const STOCKTAKE_SPEC_MESSAGE = "規格を選択してください。";
 export const NO_SPECS_MESSAGE = "この品目に規格がありません。";
+/** 修正で記録のメモが空なら入れる（WinUI StocktakeDialog の修正と同じ。修正のダイアログにメモの欄は無い） */
+export const STOCKTAKE_EDIT_MEMO = "棚卸を修正";
+export const DUPLICATE_AUX_MESSAGE = "同じ付帯が 2 つあります。開き直してください";
 export const STOCKTAKE_STALE_MESSAGE = "在庫が変わりました。棚卸前の数量を確かめて、もう一度記録してください。";
 export const STOCKTAKE_DIALOG_TITLE = "棚卸をする";
 export const STOCKTAKE_EDIT_TITLE = "棚卸を修正";
@@ -40,23 +44,27 @@ export type StocktakeKey = { specId: string; partnerId: string | null };
 export const stocktakeKey = (k: StocktakeKey): string => `${k.specId}:${k.partnerId ?? "-"}`;
 export type AuxBefore = { typeId: string; name: string; unitName: string; quantity: Decimal };
 
-/** 数量の入力。空・数でない・負は null（呼び出し側が文言を付ける） */
-const nonNegative = (text: string): Decimal | null => {
+/** 数量の入力。空・数でない・負は棚卸後の文言、列（numeric(18,4)）に入らない桁は桁の文言 */
+function nonNegative(text: string): { value: Decimal } | { message: string } {
   const d = tryParseDecimalInput(text);
-  return d === null || d.sign() < 0 ? null : d;
-};
+  if (d === null || d.sign() < 0) return { message: STOCKTAKE_AFTER_MESSAGE };
+  return fitsColumn(d) ? { value: d } : { message: DECIMAL_DIGITS_MESSAGE };
+}
 
 /** 棚卸前は画面が持つ値（誤りなら 0 を出さず止める） */
 const Before = z.string().transform((t, ctx) => {
   const d = tryParseDecimalInput(t);
-  if (d === null) ctx.addIssue({ code: "custom", message: "棚卸前の数量が正しくありません。" });
+  if (d === null || !fitsColumn(d)) ctx.addIssue({ code: "custom", message: "棚卸前の数量が正しくありません。" });
   return d ?? Decimal.ZERO;
 });
 
 const After = z.string().transform((t, ctx) => {
-  const d = nonNegative(t);
-  if (d === null) ctx.addIssue({ code: "custom", message: STOCKTAKE_AFTER_MESSAGE });
-  return d ?? Decimal.ZERO;
+  const r = nonNegative(t);
+  if ("message" in r) {
+    ctx.addIssue({ code: "custom", message: r.message });
+    return Decimal.ZERO;
+  }
+  return r.value;
 });
 
 const Memo = z
@@ -68,13 +76,18 @@ const Memo = z
 /** 付帯の棚卸後。空は棚卸前と同じ */
 const AuxRow = z.object({ typeId: Id, before: Before, after: z.string() }).transform((v, ctx) => {
   if (v.after.trim() === "") return { typeId: v.typeId, before: v.before, after: v.before };
-  const d = nonNegative(v.after);
-  if (d === null) {
-    ctx.addIssue({ code: "custom", message: STOCKTAKE_AFTER_MESSAGE, path: ["after"] });
+  const r = nonNegative(v.after);
+  if ("message" in r) {
+    ctx.addIssue({ code: "custom", message: r.message, path: ["after"] });
     return z.NEVER;
   }
-  return { typeId: v.typeId, before: v.before, after: d };
+  return { typeId: v.typeId, before: v.before, after: r.value };
 });
+
+/** 1 行の付帯。同じ種類が 2 つあれば誤り（子行は (調整, 種類) で一意） */
+const AuxRows = z
+  .array(AuxRow)
+  .refine((list) => new Set(list.map((a) => a.typeId)).size === list.length, DUPLICATE_AUX_MESSAGE);
 
 export const StocktakeRowInput = z.object({
   itemId: Id,
@@ -83,7 +96,7 @@ export const StocktakeRowInput = z.object({
   before: Before,
   after: After,
   memo: Memo,
-  aux: z.array(AuxRow),
+  aux: AuxRows,
 });
 export type StocktakeRowInput = z.input<typeof StocktakeRowInput>;
 export type StocktakeRow = z.output<typeof StocktakeRowInput>;
@@ -94,8 +107,7 @@ export const UpdateStocktakeInput = z.object({
   id: Id,
   version: z.number().int().min(1),
   after: After,
-  memo: Memo,
-  aux: z.array(AuxRow),
+  aux: AuxRows,
 });
 export const DeleteStocktakeInput = z.object({ id: Id, version: z.number().int().min(1) });
 

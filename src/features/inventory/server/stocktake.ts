@@ -26,6 +26,7 @@ import { bumpVersion } from "@/platform/tx/version";
 
 import { breakdownLabel, NAME_ORDER } from "../rules/inventory-text";
 import {
+  STOCKTAKE_EDIT_MEMO,
   stocktakeKey,
   type AuxBefore,
   type DeleteStocktakeInput,
@@ -299,7 +300,7 @@ export async function getStocktake(id: string, db: Db = getDb()): Promise<Stockt
 }
 
 /**
- * 後・差異（= 後 − 記録した前）・メモを書き、付帯は種類ごとに書き換える。記録した種類の前は記録の値（入力の before は使わない）、
+ * 後・差異（= 後 − 記録した前）を書き、メモは記録のまま（空なら「棚卸を修正」。WinUI と同じ）、付帯は種類ごとに書き換える。記録した種類の前は記録の値（入力の before は使わない）、
  * 記録に無い種類は入力の before で子行を足す。入力に無い記録済みの子行は残す（停止した種類の子行を消さない）
  */
 export async function updateStocktake(
@@ -342,7 +343,7 @@ export async function updateStocktake(
       .set({
         quantityAfter: input.after.toString(),
         quantityDelta: input.after.sub(Decimal.parse(adj.before)).toString(),
-        memo: input.memo,
+        memo: adj.memo?.trim() ? adj.memo : STOCKTAKE_EDIT_MEMO,
       })
       .where(eq(inventoryAdjustments.id, input.id));
   });

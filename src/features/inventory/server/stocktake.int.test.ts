@@ -18,7 +18,13 @@ import {
 import { seedPartner } from "@/testing/purchase-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
-import { RecordStocktakesInput, stocktakeKey, UpdateStocktakeInput, type StocktakeRowInput } from "../rules/stocktake";
+import {
+  RecordStocktakesInput,
+  STOCKTAKE_EDIT_MEMO,
+  stocktakeKey,
+  UpdateStocktakeInput,
+  type StocktakeRowInput,
+} from "../rules/stocktake";
 import { getInventoryLog } from "./inventory-log";
 import {
   deleteStocktake,
@@ -217,26 +223,25 @@ test("updateStocktake: 後を 8 に → delta = 8 − 記録した前、前は�
     const d = (await getStocktake(adj.id, db))!;
     expect(d.version).toBe(1);
 
-    const update = (version: number, after: string, memo = "") =>
+    const update = (version: number, after: string) =>
       updateStocktake(
         USER,
         UpdateStocktakeInput.parse({
           id: adj.id,
           version,
           after,
-          memo,
           // 記録した種類の before は入力を使わない
           aux: [{ typeId: x.box, before: "999", after: "4" }],
         }),
         db,
       );
-    await update(1, "8", "直し");
+    await update(1, "8");
     const [after] = await adjustmentsOf(db, [x.spec]);
     expect([after.quantityBefore, after.quantityAfter, after.quantityDelta, after.memo, after.version]).toEqual([
       "10.0000",
       "8.0000",
       "-2.0000",
-      "直し",
+      STOCKTAKE_EDIT_MEMO,
       2,
     ]);
     expect(await childrenOf(db, adj.id)).toEqual(["箱 5.0000→4.0000 -1.0000"]);
@@ -261,7 +266,6 @@ test("updateStocktake: 記録に無い付帯の種類を足すと子行が増え
         id: adj.id,
         version: 1,
         after: "10",
-        memo: "",
         aux: [{ typeId: x.bag, before: "1", after: "3" }],
       }),
       db,
@@ -405,5 +409,25 @@ test("listStocktakeRows: 在庫 OFF の区分は出ない", async () => {
     const p = await seedPartner(db);
     await invPurchase(db, { partnerId: p, date: D, createdAt: T }, [{ specId: spec, quantity: "1" }]);
     expect(await listStocktakeRows({ categoryId: off.id, itemId: null, keyword: "" }, db)).toEqual([]);
+  });
+});
+
+test("updateStocktake: メモは WinUI と同じく、記録のメモが空なら「棚卸を修正」、あればそのまま", async () => {
+  await withRollback(async (db) => {
+    const c = await invCategory(db, { usesSpecs: true });
+    const item = await invItem(db, c.id);
+    const a = await invSpec(db, item.id, { name: "A", isBase: false });
+    const b = await invSpec(db, item.id, { name: "B", isBase: false });
+    const p = await seedPartner(db);
+    await invPurchase(db, { partnerId: p, date: D, createdAt: T }, [
+      { specId: a, quantity: "10" },
+      { specId: b, quantity: "10" },
+    ]);
+    await record(db, [row({ itemId: item.id, specId: a }), row({ itemId: item.id, specId: b, memo: "傷み" })]);
+    for (const adj of await adjustmentsOf(db, [a, b])) {
+      await updateStocktake(USER, UpdateStocktakeInput.parse({ id: adj.id, version: 1, after: "9", aux: [] }), db);
+    }
+    const memos = new Map((await adjustmentsOf(db, [a, b])).map((x) => [x.specId, x.memo]));
+    expect([memos.get(a), memos.get(b)]).toEqual(["棚卸を修正", "傷み"]);
   });
 });

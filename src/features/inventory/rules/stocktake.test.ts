@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { Decimal } from "@/core/decimal";
+import { DECIMAL_DIGITS_MESSAGE } from "@/core/decimal-text";
 
 import {
   lastStocktakeText,
@@ -9,6 +10,7 @@ import {
   RecordStocktakesInput,
   stocktakeConfirm,
   StocktakeRowInput,
+  UpdateStocktakeInput,
   type BulkDraft,
 } from "./stocktake";
 
@@ -42,6 +44,33 @@ describe("StocktakeRowInput", () => {
   });
   it("RecordStocktakesInput は 1 行以上", () => {
     expect(RecordStocktakesInput.safeParse({ rows: [] }).success).toBe(false);
+  });
+  it("小数 5 桁以上は after・付帯の after に桁の文言（列は numeric(18,4)）。4 桁は通る", () => {
+    expect(msgs({ ...row, after: "0.00005" })).toEqual([`after:${DECIMAL_DIGITS_MESSAGE}`]);
+    expect(msgs({ ...row, after: "0.0005" })).toEqual([]);
+    expect(msgs({ ...row, aux: [{ typeId: id, before: "3", after: "1.00001" }] })).toEqual([
+      `aux.0.after:${DECIMAL_DIGITS_MESSAGE}`,
+    ]);
+  });
+  it("同じ付帯の種類が 2 つあれば誤り", () => {
+    const aux = { typeId: id, before: "3", after: "" };
+    expect(msgs({ ...row, aux: [aux, aux] })).toEqual(["aux:同じ付帯が 2 つあります。開き直してください"]);
+  });
+});
+
+describe("UpdateStocktakeInput", () => {
+  const upd = { id, version: 1, after: "8", aux: [] };
+  const umsgs = (v: unknown) => {
+    const r = UpdateStocktakeInput.safeParse(v);
+    return r.success ? [] : r.error.issues.map((i) => `${i.path.join(".")}:${i.message}`);
+  };
+  it("メモは持たない（WinUI の修正のダイアログにメモの欄は無い）", () => {
+    expect(UpdateStocktakeInput.parse({ ...upd, memo: "x" })).not.toHaveProperty("memo");
+  });
+  it("小数 5 桁以上・同じ付帯 2 つは誤り", () => {
+    expect(umsgs({ ...upd, after: "0.00005" })).toEqual([`after:${DECIMAL_DIGITS_MESSAGE}`]);
+    const aux = { typeId: id, before: "3", after: "4" };
+    expect(umsgs({ ...upd, aux: [aux, aux] })).toEqual(["aux:同じ付帯が 2 つあります。開き直してください"]);
   });
 });
 
