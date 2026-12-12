@@ -3,7 +3,10 @@ import { Decimal } from "@/core/decimal";
 import {
   adjustmentSummary,
   auxDeltaText,
+  auxRemainLine,
   breakdownLabel,
+  cardTitle,
+  documentHref,
   documentSummary,
   quantityDelta,
   quantityLine,
@@ -32,10 +35,26 @@ describe("quantityLine", () => {
         { name: "箱", unitName: "個", quantity: D(80) },
         { name: "パレット", unitName: "枚", quantity: D(12) },
       ]),
-    ).toBe("1250kg（パレット 12枚、箱 80個）");
-    expect(quantityLine(D(300), "kg", [{ name: "箱", unitName: "個", quantity: D(0) }])).toBe("300kg");
-    expect(quantityLine(D(0), "kg", [{ name: "箱", unitName: "個", quantity: D(2) }])).toBe("0kg（箱 2個）");
-    expect(quantityLine(D("12.3456"), "kg", [])).toBe("12.346kg");
+    ).toBe("1,250.0kg（パレット 12枚、箱 80個）");
+    expect(quantityLine(D(300), "kg", [{ name: "箱", unitName: "個", quantity: D(0) }])).toBe("300.0kg");
+    expect(quantityLine(D(0), "kg", [{ name: "箱", unitName: "個", quantity: D(2) }])).toBe("0.0kg（箱 2個）");
+    // 本体は N1、付帯は 0.###（WinUI LineAuxiliaryQuantityHelper / ReadModels）
+    expect(quantityLine(D("12.3456"), "kg", [{ name: "箱", unitName: "個", quantity: D("1.23456") }])).toBe(
+      "12.3kg（箱 1.235個）",
+    );
+  });
+});
+
+describe("auxRemainLine", () => {
+  it("ログの上の付帯残。名前の順、0 は出さない。無ければ空", () => {
+    expect(
+      auxRemainLine([
+        { name: "箱", unitName: "個", quantity: D(80) },
+        { name: "パレット", unitName: "枚", quantity: D(16) },
+        { name: "袋", unitName: "枚", quantity: D(0) },
+      ]),
+    ).toBe("付帯残: パレット 16枚、箱 80個");
+    expect(auxRemainLine([{ name: "箱", unitName: "個", quantity: D(0) }])).toBe("");
   });
 });
 
@@ -49,16 +68,44 @@ describe("auxDeltaText", () => {
     ).toBe("パレット +20枚／箱 -4個");
     expect(auxDeltaText([])).toBe("—");
   });
+  it("丸めて 0 なら符号なしの 0（+0.###;-0.###;0）", () => {
+    expect(
+      auxDeltaText([
+        { name: "箱", unitName: "個", quantity: D("0.0004") },
+        { name: "袋", unitName: "枚", quantity: D("-0.0004") },
+        { name: "紙", unitName: "枚", quantity: D("0.0005") },
+      ]),
+    ).toBe("箱 0個／袋 0枚／紙 +0.001枚");
+  });
 });
 
 describe("breakdownLabel", () => {
-  it("品目単位は仕入先と規格、品目×規格は仕入先", () => {
+  it("品目単位は 仕入先：規格（仕入先なしは（仕入先なし））、分けない区分は規格か —。品目×規格は仕入先", () => {
     expect(breakdownLabel("item", { partnerName: "仕入先A", split: true, specName: "2L" })).toBe("仕入先A：2L");
-    expect(breakdownLabel("item", { partnerName: null, split: true, specName: "2L" })).toBe("仕入先なし：2L");
+    expect(breakdownLabel("item", { partnerName: null, split: true, specName: "2L" })).toBe("（仕入先なし）：2L");
     expect(breakdownLabel("item", { partnerName: null, split: false, specName: "2L" })).toBe("2L");
+    expect(breakdownLabel("item", { partnerName: null, split: false, specName: null })).toBe("—");
     expect(breakdownLabel("item", { partnerName: "仕入先A", split: true, specName: null })).toBe("仕入先A");
+    expect(breakdownLabel("item", { partnerName: null, split: true, specName: null })).toBe("（仕入先なし）");
     expect(breakdownLabel("spec", { partnerName: "仕入先A", split: true, specName: "2L" })).toBe("仕入先A");
-    expect(breakdownLabel("spec", { partnerName: null, split: true, specName: "2L" })).toBe("仕入先なし");
+    expect(breakdownLabel("spec", { partnerName: null, split: true, specName: "2L" })).toBe("（仕入先なし）");
+  });
+});
+
+describe("cardTitle", () => {
+  // legacy-port spec-rules-display.test.ts（WinUI SpecRulesTests.ItemInventoryCard_DisplayTitle_hides_base_name）から移した
+  it("品目×規格は 品目名　規格名（全角空白）。裏の規格（null）は品目名だけ", () => {
+    expect(cardTitle("紅はるか", "規格1")).toBe("紅はるか　規格1");
+    expect(cardTitle("紅はるか", null)).toBe("紅はるか");
+  });
+});
+
+describe("documentHref", () => {
+  it("仕入は区分つき、収穫・販売は伝票、棚卸はリンクなし", () => {
+    expect(documentHref({ kind: "purchase", documentId: "d1", categoryId: "c1" })).toBe("/purchases/c1/d1");
+    expect(documentHref({ kind: "harvest", documentId: "d1", categoryId: "c1" })).toBe("/harvests/d1");
+    expect(documentHref({ kind: "sales", documentId: "d1", categoryId: "c1" })).toBe("/sales/d1");
+    expect(documentHref({ kind: "stocktake", documentId: null, categoryId: "c1" })).toBeNull();
   });
 });
 

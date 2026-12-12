@@ -1,4 +1,4 @@
-// 責務: 在庫画面の主な流れ（メニューから開く → 品目単位のカード → 品目×規格 → 絞り込み → カードから変化ログ → 伝票へ、確定した収穫はログで 0 と「確定済み」）
+// 責務: 在庫画面の主な流れ（メニューから開く → 品目単位のカード → 品目×規格 → 絞り込み → カードから変化ログ → 伝票へ、確定した収穫はログで 0 と「確定済み」、内訳の行から仕入先・規格で絞ったログ）
 import { expect, test, type Page } from "@playwright/test";
 
 import { logIn, requireE2eUser } from "./log-in";
@@ -8,8 +8,8 @@ test.beforeAll(requireE2eUser);
 const unique = (p: string) => `${p}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
 const SHOT_DIR = process.env.INVENTORY_SHOT_DIR ?? "test-results";
 
-/** 在庫を扱う区分（新しい区分の既定は在庫 ON・規格 ON）と品目を作る。harvest なら収穫・重量清算。どれも E2E で始まる名前（後片付けが消す） */
-async function seed(page: Page, harvest = false) {
+/** 在庫を扱う区分（新しい区分の既定は在庫 ON・規格 ON）と品目を作る。harvest なら収穫・重量清算、split なら在庫を仕入先で分ける。どれも E2E で始まる名前（後片付けが消す） */
+async function seed(page: Page, { harvest = false, split = false } = {}) {
   const category = unique("E2E在庫区分");
   const item = unique("E2E在庫品目");
 
@@ -21,9 +21,12 @@ async function seed(page: Page, harvest = false) {
   await cDialog.getByRole("button", { name: "保存" }).click();
   await expect(page).toHaveURL(/\/settings\/item-categories\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   await expect(page.getByRole("checkbox", { name: "在庫管理を利用する" })).toBeChecked();
-  if (harvest) {
-    await page.getByRole("checkbox", { name: "自組織で収穫・生産を行う" }).check();
-    await page.getByLabel("金額計算方式").selectOption({ label: "重量清算" });
+  if (harvest || split) {
+    if (harvest) {
+      await page.getByRole("checkbox", { name: "自組織で収穫・生産を行う" }).check();
+      await page.getByLabel("金額計算方式").selectOption({ label: "重量清算" });
+    }
+    if (split) await page.getByRole("checkbox", { name: "在庫を仕入先で分ける" }).check();
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByText("区分を保存しました。").first()).toBeVisible();
   }
@@ -83,7 +86,7 @@ test("在庫: 開く → 品目単位のカード → 品目×規格に切り替
   await page.getByRole("link", { name: "在庫", exact: true }).click();
   await expect(page).toHaveURL(/\/inventory$/);
   const itemCard = card(page, item);
-  await expect(itemCard.locator("p").first()).toHaveText(/^10kg$/); // カードの数量行
+  await expect(itemCard.locator("p").first()).toHaveText(/^10\.0kg$/); // カードの数量行（小数 1 桁）
   await expect(itemCard.getByText("適正")).toBeVisible();
   // 品目単位の内訳は規格（仕入先で分けない区分）
   await expect(itemCard.getByRole("list", { name: `${item} の内訳` })).toContainText("規格1");
@@ -91,7 +94,7 @@ test("在庫: 開く → 品目単位のカード → 品目×規格に切り替
   // 品目×規格
   await page.getByRole("link", { name: "品目×規格" }).click();
   await expect(page).toHaveURL(/[?&]mode=spec/);
-  await expect(card(page, `${item}：規格1`)).toBeVisible();
+  await expect(card(page, `${item}　規格1`)).toBeVisible();
 
   // 絞り込み（区分を選ぶまで品目は選べない）→ 適用でそのカードだけ
   await page.getByRole("button", { name: "絞り込み" }).click();
@@ -102,7 +105,7 @@ test("在庫: 開く → 品目単位のカード → 品目×規格に切り替
   await page.getByRole("button", { name: "適用", exact: true }).click();
   await expect(page).toHaveURL(/[?&]category=.*[?&]item=/);
   await expect(page.getByText("2 件の条件を適用中")).toBeVisible();
-  const specCard = card(page, `${item}：規格1`);
+  const specCard = card(page, `${item}　規格1`);
   await expect(specCard).toBeVisible();
   await page.screenshot({ path: `${SHOT_DIR}/inventory-1280.png`, fullPage: true });
 
@@ -113,7 +116,7 @@ test("在庫: 開く → 品目単位のカード → 品目×規格に切り替
   await expect(page).toHaveURL(/[?&]log=1/);
   const row = dialog.locator("tbody tr").filter({ hasText: documentNumber });
   await expect(row).toContainText("仕入");
-  await expect(row).toContainText(partner);
+  await expect(row.locator("td").nth(2)).toHaveText("—"); // 仕入先で分けない区分は仕入先を出さない
   await expect(row.locator("td").nth(3)).toHaveText("—"); // 得意先は販売だけ
   await expect(row.locator("td").nth(7)).toHaveText("—"); // メモが空なら —
   await expect(row.locator("td").nth(5)).toHaveText(/^\+10\D*$/);
@@ -150,7 +153,7 @@ test("在庫: 開く → 品目単位のカード → 品目×規格に切り替
 test("在庫: 確定した収穫はログで 0 と「確定済み」", async ({ page }) => {
   test.setTimeout(180_000);
   await logIn(page);
-  const { category, item } = await seed(page, true);
+  const { category, item } = await seed(page, { harvest: true });
 
   // 重量清算の収穫を保存して確定する（確定は保存済みの値で行う）
   await page.goto("/harvests/new");
@@ -173,4 +176,37 @@ test("在庫: 確定した収穫はログで 0 と「確定済み」", async ({ 
   await expect(row).toContainText("収穫");
   await expect(row).toContainText("確定済み");
   await expect(row.locator("td").nth(5)).toHaveText(/^0\D*$/);
+});
+
+test("在庫: 品目単位の内訳の行から、その仕入先・規格で絞ったログが開く", async ({ page }) => {
+  test.setTimeout(180_000);
+  await logIn(page);
+  const { category, item } = await seed(page, { split: true });
+  const partner = await seedPartner(page);
+
+  await page.goto("/");
+  await page.getByRole("link", { name: category, exact: true }).click();
+  await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
+  await page.getByRole("link", { name: "新規" }).click();
+  await page.getByLabel("仕入先").selectOption({ label: partner });
+  await line(page, 1)
+    .getByLabel("品目")
+    .selectOption({ label: `${item}：規格1` });
+  await line(page, 1).getByLabel(/^数量/).fill("10");
+  await line(page, 1).getByLabel("単価(円)").fill("80");
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
+  await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  const documentNumber = await page.getByLabel("仕入番号").inputValue();
+
+  await page.getByRole("link", { name: "在庫", exact: true }).click();
+  await expect(page).toHaveURL(/\/inventory$/);
+  const breakdown = card(page, item).getByRole("list", { name: `${item} の内訳` });
+  await breakdown.getByRole("link", { name: new RegExp(`^${partner}：規格1`) }).click();
+  await expect(page).toHaveURL(/[?&]log=1/);
+  await expect(page).toHaveURL(/[?&]logSupplier=[0-9a-f-]{36}/);
+  await expect(page).toHaveURL(/[?&]logSpec=[0-9a-f-]{36}/);
+  const dialog = logDialog(page);
+  await expect(dialog.locator("tbody tr").filter({ hasText: documentNumber })).toContainText(partner);
+  await expect(dialog.getByRole("meter", { name: `${item} 全体に対する割合` })).toHaveAttribute("aria-valuenow", "100");
 });

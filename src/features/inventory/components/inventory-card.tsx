@@ -43,20 +43,20 @@ export function StockMeter({ bar, label, className }: { bar: StockBar; label: st
 export function InventoryCard({
   card,
   filter,
-  visibleSpecs,
+  selectable,
 }: {
   card: Card;
   filter: InventoryFilter;
-  /** 画面に出す規格の ID（裏の規格はログの条件にしない。棒の閾値が品目の値のままになるように） */
-  visibleSpecs: ReadonlySet<string>;
+  /** ログの絞り込みで選べる仕入先・規格の ID。選べないもの（裏・停止中の規格、停止中の仕入先など）はログの条件にしない（WinUI 版は「すべて」に戻す） */
+  selectable: { suppliers: ReadonlySet<string>; specs: ReadonlySet<string> };
 }) {
   const logHref = (supplierId: string | null, specId: string | null) => {
     const log: InventoryLogQuery = {
-      supplierId,
+      supplierId: supplierId && selectable.suppliers.has(supplierId) ? supplierId : null,
       customerId: null,
       categoryId: card.categoryId,
       itemId: card.itemId,
-      specId: specId && visibleSpecs.has(specId) ? specId : null,
+      specId: specId && selectable.specs.has(specId) ? specId : null,
       kind: null,
       limit: LOG_PAGE,
     };
@@ -64,7 +64,8 @@ export function InventoryCard({
   };
   return (
     <section aria-label={card.title} className="flex flex-col gap-1 rounded-xl border bg-card p-2 text-card-foreground">
-      <Link href={logHref(null, card.specId)} scroll={false} className={cn(pressable, "flex flex-col gap-2 p-2")}>
+      {/* カードの上部は品目全体のログ（規格も選ばない。WinUI 版と同じ） */}
+      <Link href={logHref(null, null)} scroll={false} className={cn(pressable, "flex flex-col gap-2 p-2")}>
         <div className="flex items-start justify-between gap-2">
           <h3 className="font-semibold break-all">{card.title}</h3>
           <StatusBadge status={card.status} />

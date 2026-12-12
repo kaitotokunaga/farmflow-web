@@ -22,9 +22,15 @@ import {
 } from "@/platform/db/schema";
 
 import type { InventoryLogQuery } from "../rules/inventory-query";
-import { adjustmentSummary, documentSummary, type AuxAmount, type MovementKind } from "../rules/inventory-text";
-import { stockBar } from "../rules/stock-level";
-import { visibleSpec, type Option, type StockBar } from "./inventory-cards";
+import {
+  adjustmentSummary,
+  documentSummary,
+  NAME_ORDER,
+  type AuxAmount,
+  type MovementKind,
+} from "../rules/inventory-text";
+import { shareRatio, stockBar, type StockBar } from "../rules/stock-level";
+import { visibleSpec, type Option } from "./inventory-cards";
 
 export type InventoryLogRow = {
   key: string;
@@ -39,7 +45,9 @@ export type InventoryLogRow = {
   auxDelta: AuxAmount[];
   memo: string | null;
   summary: string;
-  href: string | null;
+  /** 伝票へのリンクの材料（rules の documentHref で組む）。棚卸は null */
+  documentId: string | null;
+  categoryId: string;
 };
 
 export type InventoryLog = {
@@ -49,7 +57,8 @@ export type InventoryLog = {
     quantity: Decimal;
     unitName: string;
     aux: AuxAmount[];
-    bar: StockBar | null;
+    /** 仕入先も規格も選んでいなければ品目の閾値の棒、どちらかを選べば品目全体に対する割合の棒 */
+    bar: StockBar;
     split: boolean;
   };
   customers: Option[];
@@ -92,12 +101,15 @@ export async function getInventoryLog(q: InventoryLogQuery, db: Db = getDb()): P
     ...(q.kind && q.kind !== "purchase" ? [eq(inventoryMovements.kind, q.kind)] : []),
   ];
 
-  const [[total], auxTotal, threshold, customerRows, moves] = await Promise.all([
+  const [[total], auxTotal, customerRows, moves] = await Promise.all([
     db
-      .select({ quantity: sql<string>`coalesce(sum(${inventoryBalances.quantity}), 0)` })
+      .select({
+        quantity: sql<string>`coalesce(sum(${inventoryBalances.quantity}) filter (where ${keyWhere(inventoryBalances.partnerId)}), 0)`,
+        itemQuantity: sql<string>`coalesce(sum(${inventoryBalances.quantity}), 0)`,
+      })
       .from(inventoryBalances)
       .innerJoin(specs, eq(specs.id, inventoryBalances.specId))
-      .where(keyWhere(inventoryBalances.partnerId)),
+      .where(eq(specs.itemId, q.itemId)),
     db
       .select({
         name: sql<string>`max(${inventoryBalanceAuxiliaries.name})`,
@@ -109,14 +121,6 @@ export async function getInventoryLog(q: InventoryLogQuery, db: Db = getDb()): P
       .where(keyWhere(inventoryBalanceAuxiliaries.partnerId))
       .groupBy(inventoryBalanceAuxiliaries.auxiliaryQuantityTypeId)
       .having(sql`sum(${inventoryBalanceAuxiliaries.quantity}) <> 0`),
-    // 棒の閾値: 規格を選んでいれば規格の値、ほかは品目の値
-    q.specId
-      ? db
-          .select({ low: specs.stockLow, max: specs.stockMax })
-          .from(specs)
-          .where(and(eq(specs.id, q.specId), eq(specs.itemId, q.itemId)))
-          .then(([s]) => s ?? { low: null, max: null })
-      : Promise.resolve({ low: item.low, max: item.max }),
     db
       .selectDistinct({ id: partners.id, name: partners.name })
       .from(inventoryMovements)
@@ -178,8 +182,7 @@ export async function getInventoryLog(q: InventoryLogQuery, db: Db = getDb()): P
                 ...(adjustmentIds.length ? [inArray(inventoryMovementAuxiliaries.adjustmentId, adjustmentIds)] : []),
               ),
             ),
-          )
-          .orderBy(asc(inventoryMovementAuxiliaries.name)),
+          ),
     // 紐づけのある販売明細の最初の紐づけ（付帯はその行にだけ付ける）
     salesLineIds.length === 0
       ? []
@@ -202,6 +205,7 @@ export async function getInventoryLog(q: InventoryLogQuery, db: Db = getDb()): P
   const keyCount = new Map<string, number>();
   const rows = shown.map(({ m, supplierName, customerName, specName, specVisible }): InventoryLogRow => {
     const quantity = Decimal.parse(m.quantity);
+    // ビューは伝票の行に line_id、棚卸に adjustment_id を必ず入れる
     const ownerId = (m.lineId ?? m.adjustmentId)!;
     const first = m.kind === "sales" ? firstOf.get(ownerId) : undefined;
     const isFirst =
@@ -219,7 +223,8 @@ export async function getInventoryLog(q: InventoryLogQuery, db: Db = getDb()): P
       key: n === 0 ? base : `${base}:${n}`,
       bizDate: m.bizDate,
       kind: m.kind,
-      supplierName,
+      // 仕入先で分けない区分は仕入先を出さない（WinUI 版は在庫のキーの仕入先）
+      supplierName: item.split ? supplierName : null,
       customerName,
       specLabel: specVisible ? specName : "",
       quantity,
@@ -227,21 +232,17 @@ export async function getInventoryLog(q: InventoryLogQuery, db: Db = getDb()): P
       auxDelta: takesAux
         ? auxRows
             .filter((a) => a.kind === m.kind && (m.adjustmentId ? a.adjustmentId : a.lineId) === ownerId)
+            .sort((a, b) => NAME_ORDER.compare(a.name, b.name))
             .map((a) => ({ name: a.name, unitName: a.unitName, quantity: Decimal.parse(a.quantity) }))
         : [],
       memo: m.memo,
+      // ビューは棚卸の行に reason・前後の数量、伝票の行に伝票番号を必ず入れる
       summary:
         m.kind === "stocktake"
           ? adjustmentSummary(m.reason!, Decimal.parse(m.quantityBefore!), Decimal.parse(m.quantityAfter!))
           : documentSummary(m.documentNumber!, m.settledPending),
-      href:
-        m.kind === "purchase"
-          ? `/purchases/${item.categoryId}/${m.documentId}`
-          : m.kind === "harvest"
-            ? `/harvests/${m.documentId}`
-            : m.kind === "sales"
-              ? `/sales/${m.documentId}`
-              : null,
+      documentId: m.documentId,
+      categoryId: item.categoryId,
     };
   });
 
@@ -253,7 +254,10 @@ export async function getInventoryLog(q: InventoryLogQuery, db: Db = getDb()): P
       quantity,
       unitName: item.unitName,
       aux: auxTotal.map((a) => ({ name: a.name, unitName: a.unitName, quantity: Decimal.parse(a.quantity) })),
-      bar: stockBar(quantity, { low: dec(threshold.low), max: dec(threshold.max) }),
+      bar:
+        q.supplierId || q.specId
+          ? { ratio: shareRatio(quantity, Decimal.parse(total.itemQuantity)), lowMark: null }
+          : stockBar(quantity, { low: dec(item.low), max: dec(item.max) }),
       split: item.split,
     },
     customers: customerRows,

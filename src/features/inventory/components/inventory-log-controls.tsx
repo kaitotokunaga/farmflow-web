@@ -101,7 +101,7 @@ export function LogFilter({
           id="log-supplier"
           label="仕入先"
           value={log.supplierId}
-          options={options.suppliers}
+          options={options.logSuppliers}
           onChange={(supplierId) => go({ supplierId })}
         />
       )}

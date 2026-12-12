@@ -1,11 +1,9 @@
 // 責務: 在庫のカード（品目単位・品目×規格）と絞り込みの候補の読み出し。設計 2026-12-12 §5.2
 import "server-only";
 
-import { and, asc, eq, sql, type SQL } from "drizzle-orm";
-import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { and, asc, desc, eq, not, or, sql, type SQL } from "drizzle-orm";
 
 import { Decimal } from "@/core/decimal";
-import { itemSpecLabel } from "@/core/list-query";
 import { BASE_SPEC_NAME } from "@/features/masters";
 import { getDb, type Db } from "@/platform/db/client";
 import {
@@ -19,11 +17,11 @@ import {
 } from "@/platform/db/schema";
 
 import type { InventoryFilter } from "../rules/inventory-query";
-import { breakdownLabel, type AuxAmount } from "../rules/inventory-text";
-import { shareRatio, stockBar, stockStatus, type StockStatus } from "../rules/stock-level";
+import { breakdownLabel, cardTitle, NAME_ORDER, type AuxAmount } from "../rules/inventory-text";
+import { cardBar, shareRatio, stockStatus, type StockBar, type StockStatus } from "../rules/stock-level";
 
 export type Option = { id: string; name: string };
-export type StockBar = { ratio: number; lowMark: number | null };
+export type { StockBar };
 
 export type InventoryCard = {
   /** mode=item は品目 ID、mode=spec は規格 ID */
@@ -50,7 +48,10 @@ export type InventoryCard = {
 };
 
 export type InventoryFilterOptions = {
+  /** 画面の絞り込みの仕入先（停止中・自社を除く。WinUI InventoryPage） */
   suppliers: Option[];
+  /** 変化ログの仕入先（停止中を除き、自社も含む。WinUI InventoryChangeLogDialog） */
+  logSuppliers: Option[];
   categories: Option[];
   items: (Option & { categoryId: string })[];
   specs: (Option & { itemId: string })[];
@@ -61,16 +62,19 @@ export const visibleSpec = sql<boolean>`${itemCategories.usesSpecs} and not ${sp
 
 const dec = (v: string | null) => (v === null ? null : Decimal.parse(v));
 
-/** 在庫のキー（仕入先・区分・品目・規格）の条件。specs・items・itemCategories を参照する */
-function keyWhere(f: InventoryFilter, partnerId: AnyPgColumn): SQL {
+/** カードの範囲（区分・品目・規格）の条件。specs・items・itemCategories を参照する。仕入先はカード単位で後から絞る（WinUI 版と同じ） */
+function keyWhere(f: InventoryFilter): SQL {
   return and(
     eq(itemCategories.tracksInventory, true),
-    ...(f.supplierId ? [eq(partnerId, f.supplierId)] : []),
     ...(f.categoryId ? [eq(items.categoryId, f.categoryId)] : []),
     ...(f.itemId ? [eq(items.id, f.itemId)] : []),
     ...(f.specId ? [eq(specs.id, f.specId)] : []),
   )!;
 }
+
+/** 名前の順。null（仕入先なし）が先頭 */
+const byName = (x: string | null, y: string | null) =>
+  x === y ? 0 : x === null ? -1 : y === null ? 1 : NAME_ORDER.compare(x, y);
 
 const keyOf = (specId: string, partnerId: string | null) => `${specId}/${partnerId}`;
 
@@ -115,7 +119,7 @@ export async function listInventoryCards(filter: InventoryFilter, db: Db = getDb
       .innerJoin(units, eq(units.id, items.unitId))
       .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
       .leftJoin(partners, eq(partners.id, inventoryBalances.partnerId))
-      .where(keyWhere(filter, inventoryBalances.partnerId))
+      .where(keyWhere(filter))
       .orderBy(
         asc(itemCategories.sortOrder),
         asc(itemCategories.name),
@@ -141,7 +145,7 @@ export async function listInventoryCards(filter: InventoryFilter, db: Db = getDb
       .innerJoin(specs, eq(specs.id, inventoryBalanceAuxiliaries.specId))
       .innerJoin(items, eq(items.id, specs.itemId))
       .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
-      .where(keyWhere(filter, inventoryBalanceAuxiliaries.partnerId)),
+      .where(keyWhere(filter)),
   ]);
 
   // shortcut: 付帯だけがあって残の行が無いキーは出さない（残の行は動きがあれば必ずできるため）。ずれが見つかったら付帯のキーからもカードを作る
@@ -162,17 +166,7 @@ export async function listInventoryCards(filter: InventoryFilter, db: Db = getDb
     groups.set(k, list);
   }
 
-  // キーワードはカード単位（WinUI 版と同じ）: 品目・区分・単位の名前か、どれかの残の行の規格名・仕入先名に当たればカードを丸ごと残す
-  const q = filter.q.toLowerCase();
-  const hit = (v: string | null) => v !== null && v.toLowerCase().includes(q);
-  const matched = [...groups].filter(
-    ([, rs]) =>
-      !q ||
-      [rs[0].itemName, rs[0].categoryName, rs[0].unitName].some(hit) ||
-      rs.some((r) => hit(r.partnerName) || (r.specVisible && hit(r.specName))),
-  );
-
-  const cards = matched.map(([key, rs]): InventoryCard => {
+  const cards = [...groups].map(([key, rs]) => {
     const head = rs[0];
     const specName = (r: typeof head) => (r.specVisible ? r.specName : null);
     const auxOf = (r: typeof head) => auxByKey.get(keyOf(r.specId, r.partnerId)) ?? [];
@@ -181,63 +175,92 @@ export async function listInventoryCards(filter: InventoryFilter, db: Db = getDb
       mode === "item"
         ? { low: dec(head.itemLow), max: dec(head.itemMax) }
         : { low: dec(head.specLow), max: dec(head.specMax) };
-    // 分けるものが無い（品目×規格で分けない区分、品目単位で分けない・規格を使わない区分）なら内訳なし
-    const hasBreakdown = head.split || (mode === "item" && head.usesSpecs);
-    return {
+    // 内訳: 品目単位はいつも（分けない・規格なしの区分も 1 行）、品目×規格は仕入先で分ける区分だけ。仕入先なしが先頭、仕入先名 → 規格名の順
+    const lines = (mode === "item" || head.split ? [...rs] : []).sort(
+      (x, y) => byName(x.partnerName, y.partnerName) || byName(specName(x) ?? "", specName(y) ?? ""),
+    );
+    const breakdown = lines.map((r) => {
+      const q = Decimal.parse(r.quantity);
+      return {
+        label: breakdownLabel(mode, { partnerName: r.partnerName, split: r.split, specName: specName(r) }),
+        partnerId: r.partnerId,
+        specId: r.specId,
+        quantity: q,
+        aux: plainAux(auxOf(r)),
+        share: shareRatio(q, quantity),
+      };
+    });
+    const card: InventoryCard = {
       key,
       itemId: head.itemId,
       specId: mode === "spec" ? head.specId : null,
       categoryId: head.categoryId,
-      title: mode === "item" ? head.itemName : itemSpecLabel(head.itemName, specName(head)),
+      title: mode === "item" ? head.itemName : cardTitle(head.itemName, specName(head)),
       unitName: head.unitName,
       quantity,
       aux: sumAux(rs.flatMap(auxOf)),
       status: stockStatus(quantity, threshold),
-      bar: stockBar(quantity, threshold),
+      bar: cardBar(mode, quantity, threshold),
       split: head.split,
-      breakdown: hasBreakdown
-        ? rs.map((r) => {
-            const q = Decimal.parse(r.quantity);
-            return {
-              label: breakdownLabel(mode, { partnerName: r.partnerName, split: r.split, specName: specName(r) }),
-              partnerId: r.partnerId,
-              specId: r.specId,
-              quantity: q,
-              aux: plainAux(auxOf(r)),
-              share: shareRatio(q, quantity),
-            };
-          })
-        : [],
+      breakdown,
     };
+    // キーワードの当たる名前: 品目・規格・区分・単位と、内訳のラベル・規格名・仕入先名（WinUI 版と同じ）
+    const names = [
+      head.itemName,
+      mode === "spec" ? specName(head) : null,
+      head.categoryName,
+      head.unitName,
+      ...breakdown.map((b) => b.label),
+      ...lines.flatMap((r) => [specName(r), r.partnerName]),
+    ];
+    return { card, rs, names, sortKey: [head.itemName, mode === "spec" ? (specName(head) ?? "") : ""] };
   });
-  return filter.status ? cards.filter((c) => c.status === filter.status) : cards;
+
+  // 絞り込みはカード単位（WinUI 版と同じ）: 仕入先はどれかの残の行がその仕入先ならカードを丸ごと残す。状態は絞らない数量の状態
+  const q = filter.q.toLowerCase();
+  return cards
+    .filter(
+      (c) =>
+        (!filter.supplierId || c.rs.some((r) => r.partnerId === filter.supplierId)) &&
+        (!filter.status || c.card.status === filter.status) &&
+        (!q || c.names.some((v) => v !== null && v.toLowerCase().includes(q))),
+    )
+    .sort((a, b) => NAME_ORDER.compare(a.sortKey[0], b.sortKey[0]) || NAME_ORDER.compare(a.sortKey[1], b.sortKey[1]))
+    .map((c) => c.card);
 }
 
 export async function getInventoryFilterOptions(db: Db = getDb()): Promise<InventoryFilterOptions> {
-  const [suppliers, categories, itemRows, specRows] = await Promise.all([
+  // 候補は WinUI 版と同じく停止中かどうかだけで選ぶ（在庫 OFF の区分も出る）
+  const [supplierRows, categories, itemRows, specRows] = await Promise.all([
     db
-      .select({ id: partners.id, name: partners.name })
+      .select({ id: partners.id, name: partners.name, isSystemCompany: partners.isSystemCompany })
       .from(partners)
-      .where(eq(partners.isSupplier, true))
-      .orderBy(asc(partners.name), asc(partners.id)),
+      .where(and(or(partners.isSupplier, partners.isSystemCompany), not(partners.isSuspended)))
+      .orderBy(desc(partners.createdAt), asc(partners.name), asc(partners.id)),
     db
       .select({ id: itemCategories.id, name: itemCategories.name })
       .from(itemCategories)
-      .where(eq(itemCategories.tracksInventory, true))
+      .where(not(itemCategories.isSuspended))
       .orderBy(asc(itemCategories.sortOrder), asc(itemCategories.name)),
     db
       .select({ id: items.id, name: items.name, categoryId: items.categoryId })
       .from(items)
-      .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
-      .where(eq(itemCategories.tracksInventory, true))
+      .where(not(items.isSuspended))
       .orderBy(asc(items.sortOrder), asc(items.name)),
     db
       .select({ id: specs.id, name: specs.name, itemId: specs.itemId })
       .from(specs)
       .innerJoin(items, eq(items.id, specs.itemId))
       .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
-      .where(and(eq(itemCategories.tracksInventory, true), visibleSpec))
+      .where(and(visibleSpec, not(specs.isSuspended)))
       .orderBy(asc(specs.sortOrder), asc(specs.name)),
   ]);
-  return { suppliers, categories, items: itemRows, specs: specRows };
+  const option = ({ id, name }: Option) => ({ id, name });
+  return {
+    suppliers: supplierRows.filter((p) => !p.isSystemCompany).map(option),
+    logSuppliers: supplierRows.map(option),
+    categories,
+    items: itemRows,
+    specs: specRows,
+  };
 }

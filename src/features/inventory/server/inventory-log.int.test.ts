@@ -14,6 +14,7 @@ import { seedPartner } from "@/testing/purchase-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import type { InventoryLogQuery } from "../rules/inventory-query";
+import { documentHref } from "../rules/inventory-text";
 import { getInventoryLog, type InventoryLogRow } from "./inventory-log";
 
 const query = (o: Partial<InventoryLogQuery> & { itemId: string }): InventoryLogQuery => ({
@@ -32,7 +33,7 @@ const plain = (r: InventoryLogRow) => ({
   excluded: r.excluded,
   aux: r.auxDelta.map((a) => `${a.name} ${a.quantity.toKey()}${a.unitName}`),
   summary: r.summary,
-  href: r.href,
+  href: documentHref(r),
 });
 
 test("getInventoryLog: 日付の新しい順、同じ日は登録の新しい順。種別「仕入」は収穫も含む。得意先で絞っても上の数量は変わらない", async () => {
@@ -94,6 +95,7 @@ test("getInventoryLog: 日付の新しい順、同じ日は登録の新しい順
       },
     ]);
     expect(log.rows[1]).toMatchObject({ customerName: "得意先ログ", bizDate: "2090-01-11" });
+    expect(log.rows[3].supplierName).toEqual(expect.stringContaining("仕入先T"));
     expect(log.rows[3]).toMatchObject({ memo: "初回", customerName: null, specLabel: "" });
     expect(log.rows[0].bizDate).toBe("2090-01-12");
     expect(log.customers).toEqual([{ id: customer, name: "得意先ログ" }]);
@@ -106,6 +108,13 @@ test("getInventoryLog: 日付の新しい順、同じ日は登録の新しい順
     const byCustomer = (await getInventoryLog(query({ itemId: item.id, customerId: customer }), db))!;
     expect(byCustomer.rows.map((r) => r.kind)).toEqual(["sales"]);
     expect(byCustomer.header.quantity.toKey()).toBe("80");
+
+    // 仕入先を選ぶと、上の棒は閾値でなく割合（|絞った数量|÷|品目全体|）
+    const other = await seedPartner(db);
+    const byA = (await getInventoryLog(query({ itemId: item.id, supplierId: pa }), db))!;
+    expect(byA.header.bar).toEqual({ ratio: 1, lowMark: null });
+    const byOther = (await getInventoryLog(query({ itemId: item.id, supplierId: other }), db))!;
+    expect(byOther.header.bar).toEqual({ ratio: 0, lowMark: null });
   });
 });
 
@@ -135,7 +144,9 @@ test("getInventoryLog: 確定済み・紐づけなしの行は増減 0 と exclu
     ]);
     expect(log.rows[1].summary).toBe(`${pending.documentNumber}（重量未確定）`);
     expect(log.header.quantity.toKey()).toBe("100");
-    expect(log.header.bar).toBeNull();
+    // 上限が無ければ空の溝。仕入先で分けない区分は仕入先の列が空（—）
+    expect(log.header.bar).toEqual({ ratio: 0, lowMark: null });
+    expect(log.rows.map((r) => r.supplierName)).toEqual([null, null, null]);
   });
 });
 
@@ -184,6 +195,10 @@ test("getInventoryLog: 紐づけ 2 つの販売明細の付帯は最初の行に
     // 最初の紐づけの行を仕入先で外すと、付帯はどこにも出ない
     const onlyA = (await getInventoryLog(query({ itemId: item.id, kind: "sales", supplierId: pa }), db))!;
     expect(onlyA.rows.map(plain).map((r) => [r.quantity, r.aux])).toEqual([["-30", []]]);
+    // 割合の棒は品目全体に対する |絞った数量|
+    const share = Math.abs(Number(onlyA.header.quantity.toString())) / Math.abs(Number(log.header.quantity.toString()));
+    expect(onlyA.header.bar.ratio).toBeCloseTo(Math.min(1, share), 10);
+    expect(onlyA.header.bar.lowMark).toBeNull();
   });
 });
 

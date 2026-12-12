@@ -32,7 +32,10 @@ export function InventoryPage({
   log: InventoryLogQuery | null;
   logData: InventoryLog | null;
 }) {
-  const visibleSpecs = new Set(options.specs.map((s) => s.id));
+  const selectable = {
+    suppliers: new Set(options.logSuppliers.map((s) => s.id)),
+    specs: new Set(options.specs.map((s) => s.id)),
+  };
   return (
     <div className="flex flex-col gap-4">
       <nav aria-label="集計" className="inline-flex w-fit self-end rounded-lg border p-0.5">
@@ -55,7 +58,7 @@ export function InventoryPage({
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {cards.map((c) => (
-            <InventoryCard key={c.key} card={c} filter={filter} visibleSpecs={visibleSpecs} />
+            <InventoryCard key={c.key} card={c} filter={filter} selectable={selectable} />
           ))}
         </div>
       )}

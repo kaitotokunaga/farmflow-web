@@ -17,6 +17,8 @@ import {
 } from "../rules/inventory-query";
 import {
   auxDeltaText,
+  auxRemainLine,
+  documentHref,
   EXCLUDED_LABEL,
   MOVEMENT_KIND_LABEL,
   quantityDelta,
@@ -50,12 +52,18 @@ export function InventoryLogDialog({
 }) {
   const href = (next: Partial<InventoryLogQuery>) => inventoryHref(filter, { ...log, ...next });
   const h = data.header;
+  const auxRemain = auxRemainLine(h.aux);
   return (
     <LogDialogFrame closeHref={inventoryHref(filter, null)}>
       <LogFilter filter={filter} log={log} options={options} customers={data.customers} split={h.split} />
       <div className="flex flex-col gap-2 rounded-lg border p-3">
-        <p className="tabular-nums">{quantityLine(h.quantity, h.unitName, h.aux)}</p>
-        {h.bar && <StockMeter bar={h.bar} label={`${h.itemName} の在庫の量`} />}
+        {/* WinUI 版と同じく、数量と付帯残は別の行 */}
+        <p className="tabular-nums">{quantityLine(h.quantity, h.unitName, [])}</p>
+        {auxRemain && <p className="text-sm tabular-nums text-muted-foreground">{auxRemain}</p>}
+        <StockMeter
+          bar={h.bar}
+          label={log.supplierId || log.specId ? `${h.itemName} 全体に対する割合` : `${h.itemName} の在庫の量`}
+        />
       </div>
       <nav aria-label="種別" className="inline-flex w-fit rounded-lg border p-0.5">
         {KINDS.map(([kind, label]) => (
@@ -94,45 +102,51 @@ export function InventoryLogDialog({
                 </TableCell>
               </TableRow>
             )}
-            {data.rows.map((r) => (
-              <TableRow key={r.key}>
-                <TableCell className="tabular-nums">{formatDateSlash(r.bizDate)}</TableCell>
-                <TableCell>{MOVEMENT_KIND_LABEL[r.kind]}</TableCell>
-                <TableCell>{dash(r.supplierName)}</TableCell>
-                <TableCell>{dash(r.customerName)}</TableCell>
-                <TableCell>{dash(r.specLabel)}</TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {/* 数えない動きは元の量を出さない */}
-                  {quantityDelta(r.excluded ? Decimal.ZERO : r.quantity, h.unitName)}
-                </TableCell>
-                <TableCell className="tabular-nums">{auxDeltaText(r.auxDelta)}</TableCell>
-                <TableCell className="min-w-24 whitespace-normal">{dash(r.memo?.trim() || null)}</TableCell>
-                <TableCell>
-                  <span className="flex items-center gap-2">
-                    {r.href ? (
-                      <Link href={r.href} className="underline-offset-4 hover:underline">
-                        {r.summary}
-                      </Link>
-                    ) : (
-                      r.summary
-                    )}
-                    {r.excluded && <Badge variant="outline">{EXCLUDED_LABEL[r.excluded]}</Badge>}
-                  </span>
-                </TableCell>
-              </TableRow>
-            ))}
+            {data.rows.map((r) => {
+              const link = documentHref(r);
+              return (
+                <TableRow key={r.key}>
+                  <TableCell className="tabular-nums">{formatDateSlash(r.bizDate)}</TableCell>
+                  <TableCell>{MOVEMENT_KIND_LABEL[r.kind]}</TableCell>
+                  <TableCell>{dash(r.supplierName)}</TableCell>
+                  <TableCell>{dash(r.customerName)}</TableCell>
+                  <TableCell>{dash(r.specLabel)}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {/* 数えない動きは元の量を出さない */}
+                    {quantityDelta(r.excluded ? Decimal.ZERO : r.quantity, h.unitName)}
+                  </TableCell>
+                  <TableCell className="tabular-nums">{auxDeltaText(r.auxDelta)}</TableCell>
+                  <TableCell className="min-w-24 whitespace-normal">{dash(r.memo?.trim() || null)}</TableCell>
+                  <TableCell>
+                    <span className="flex items-center gap-2">
+                      {link ? (
+                        <Link href={link} className="underline-offset-4 hover:underline">
+                          {r.summary}
+                        </Link>
+                      ) : (
+                        r.summary
+                      )}
+                      {r.excluded && <Badge variant="outline">{EXCLUDED_LABEL[r.excluded]}</Badge>}
+                    </span>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
           </TableBody>
         </Table>
       </div>
-      {data.hasMore && log.limit + LOG_PAGE <= LOG_MAX && (
-        <Button
-          variant="outline"
-          className="w-fit"
-          render={<Link href={href({ limit: log.limit + LOG_PAGE })} scroll={false} />}
-        >
-          さらに表示
-        </Button>
-      )}
+      {data.hasMore &&
+        (log.limit + LOG_PAGE <= LOG_MAX ? (
+          <Button
+            variant="outline"
+            className="w-fit"
+            render={<Link href={href({ limit: log.limit + LOG_PAGE })} scroll={false} />}
+          >
+            さらに表示
+          </Button>
+        ) : (
+          <p className="text-sm text-muted-foreground">{LOG_MAX.toLocaleString("ja-JP")} 件まで表示しています</p>
+        ))}
     </LogDialogFrame>
   );
 }

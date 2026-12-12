@@ -50,7 +50,7 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | SettlementQuery | 5 | 5 | 0 | 0 |  |
 | SettlementTaxService | 21 | 21 | 0 | 1 | Web 版のみ 1 は 0 に丸まる区分の符号 |
 | SettlementTransferDueDate | 7 | 5 | 2 | 1 | HTML 2 件は `it.todo`（印刷段階） |
-| SpecRules | 7 | 7 | 0 | 0 | describe は 3 ファイルに分かれる（`spec-rules`・`spec-rules-display`・`item-spec-display`）。`EnsureBaseSpec`・`EnsureVisibleSpecIfUsesSpecs` の期待値は `features/masters/rules/spec-rules.test.ts`（`planVisibleSpec`）へ移した。`lineComboSpecs`・`hidesDisplayName` などは伝票で移すので legacy に残す |
+| SpecRules | 7 | 7 | 0 | 0 | describe は 3 ファイルに分かれる（`spec-rules`・`spec-rules-display`・`item-spec-display`）。`EnsureBaseSpec`・`EnsureVisibleSpecIfUsesSpecs` の期待値は `features/masters/rules/spec-rules.test.ts`（`planVisibleSpec`）へ移した。`lineComboSpecs`・`hidesDisplayName` などは伝票で移すので legacy に残す。2026-12-12 `spec-rules-display` の `ItemInventoryCard_DisplayTitle_hides_base_name`（`紅はるか　規格1`・基本規格は品目名だけ）を `src/features/inventory/rules/inventory-text.test.ts` の `cardTitle` へ移し、そのテストを消した（`read-models` は通知の legacy が import するので残す） |
 | UnitPriceResolution | 3 | 3 | 0 | 0 | 2026-12-06: 取引先×規格の例外単価をやめ、規格の単価の改定（F-022）にしたため `unit-price-service` と、そのテストを消した。`No_exception_uses_spec_unit_price` は `src/core/unit-price.test.ts` の「改定が無ければ 0」へ。`Latest_effective_exception_wins` は「日付以前で、その側に値がある一番新しい改定を使う」へ。`Resolving_price_does_not_add_exception_history` は規則が無くなったので落とした |
 | **合計** | **349** | **272** | **77** | **39** | |
 
