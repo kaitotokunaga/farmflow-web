@@ -50,6 +50,25 @@ const thresholdFields = { stockLow: z.string(), stockMax: z.string() };
 
 export const StockThreshold = z.object(thresholdFields).transform(normalizeThreshold);
 
+export const THRESHOLD_REQUIRED_MESSAGE = "上限・下限を入力してください。";
+
+/** 閾値のダイアログ（品目・規格）。両方必須。誤りは stockMax に付ける */
+export const StockThresholdInput = z
+  .object({ target: z.enum(["item", "spec"]), id: Id, version: z.number().int().min(1), ...thresholdFields })
+  .transform((v, ctx) => {
+    const fail = (message: string) => {
+      ctx.addIssue({ code: "custom", message, path: ["stockMax"] });
+      return z.NEVER;
+    };
+    if (v.stockMax.trim() === "" || v.stockLow.trim() === "") return fail(THRESHOLD_REQUIRED_MESSAGE);
+    const max = tryParseDecimalInput(v.stockMax);
+    const low = tryParseDecimalInput(v.stockLow);
+    if (max === null || low === null || max.sign() < 0 || low.sign() < 0) return fail(THRESHOLD_FORMAT_MESSAGE);
+    if ([max, low].some((d) => (d.toString().split(".")[1]?.length ?? 0) > 4)) return fail(THRESHOLD_FORMAT_MESSAGE);
+    if (low.compare(max) > 0) return fail(THRESHOLD_ORDER_MESSAGE);
+    return { ...v, stockMax: max.toString(), stockLow: low.toString() };
+  });
+
 export const CreateItemInput = z.object({ name: MasterName, categoryId: Id, unitId: Id });
 export type CreateItemInput = z.infer<typeof CreateItemInput>;
 

@@ -45,7 +45,15 @@ export {
   type ItemDetailData,
   type ItemListItem,
 } from "./server/items";
-export { CreateItemInput, ReorderSpecsInput, SpecRowInput, UpdateItemInput } from "./rules/item-input";
+export {
+  CreateItemInput,
+  ReorderSpecsInput,
+  SpecRowInput,
+  StockThresholdInput,
+  THRESHOLD_ORDER_MESSAGE,
+  THRESHOLD_REQUIRED_MESSAGE,
+  UpdateItemInput,
+} from "./rules/item-input";
 export { BASE_SPEC_NAME, DEFAULT_VISIBLE_SPEC_NAME, NEW_SPEC_NAME } from "./rules/spec-rules";
 export { ReorderInput, SetSuspendedInput } from "./rules/master-input";
 export { CreateUnitInput, UpdateUnitInput } from "./rules/unit-input";

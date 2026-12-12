@@ -6,6 +6,8 @@ import {
   ReorderSpecsInput,
   SpecRowInput,
   StockThreshold,
+  StockThresholdInput,
+  THRESHOLD_REQUIRED_MESSAGE,
   THRESHOLD_ORDER_MESSAGE,
   THRESHOLD_PAIR_MESSAGE,
   UNIT_PRICE_MESSAGE,
@@ -108,5 +110,24 @@ describe("UpdateItemInput / CreateItemInput / ReorderSpecsInput", () => {
   it("並べ替えは 1 件以上", () => {
     expect(ReorderSpecsInput.safeParse({ itemId: id, ids: [] }).success).toBe(false);
     expect(ReorderSpecsInput.safeParse({ itemId: id, ids: [id] }).success).toBe(true);
+  });
+});
+
+describe("StockThresholdInput", () => {
+  const base = { target: "item" as const, id, version: 1 };
+  const msg = (stockMax: string, stockLow: string) => {
+    const r = StockThresholdInput.safeParse({ ...base, stockMax, stockLow });
+    return r.success ? null : r.error.issues[0]!.message;
+  };
+  it("どちらかが空なら入力を求める", () => {
+    expect(msg("", "1")).toBe(THRESHOLD_REQUIRED_MESSAGE);
+    expect(msg("5", "")).toBe(THRESHOLD_REQUIRED_MESSAGE);
+  });
+  it("下限 > 上限は誤り、同じ値は通る", () => {
+    expect(msg("5", "6")).toBe(THRESHOLD_ORDER_MESSAGE);
+    expect(msg("5", "5")).toBeNull();
+  });
+  it("負の数は誤り", () => {
+    expect(msg("5", "-1")).not.toBeNull();
   });
 });
