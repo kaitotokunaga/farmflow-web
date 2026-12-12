@@ -40,6 +40,7 @@ export {
   reorderItems,
   reorderSpecs,
   setItemSuspended,
+  setStockThreshold,
   updateItem,
   type ItemCategoryChoice,
   type ItemDetailData,

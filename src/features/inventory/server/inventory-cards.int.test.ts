@@ -287,3 +287,48 @@ test("getInventoryFilterOptions: 区分・品目・規格は停止中でない�
     expect(ids(o.logSuppliers)).toContain(self);
   });
 });
+
+test("listInventoryCards: 最終棚卸日（JST、理由＝棚卸だけ）は品目は全キー、品目×規格はその規格の最大。閾値は値と品目の版", async () => {
+  await withRollback(async (db) => {
+    const x = await splitSetup(db);
+    await invAdjust(db, {
+      specId: x.s2l,
+      partnerId: x.pa,
+      before: "800",
+      after: "800",
+      occurredAt: "2090-02-01T16:00:00Z",
+      createdAt: T,
+    });
+    await invAdjust(db, {
+      specId: x.sl,
+      partnerId: x.pb,
+      reason: "discard",
+      before: "450",
+      after: "450",
+      occurredAt: "2090-03-01T00:00:00Z",
+      createdAt: T,
+    });
+    const bare = await invItem(db, x.c.id);
+    const bareSpec = await invSpec(db, bare.id);
+    await invPurchase(db, { partnerId: x.pa, date: D, createdAt: T }, [{ specId: bareSpec, quantity: "1" }]);
+
+    const byItem = await listInventoryCards(filter({ categoryId: x.c.id }), db);
+    expect(byItem.map((c) => [c.itemId, c.lastStocktakeDate])).toEqual(
+      expect.arrayContaining([
+        [x.item.id, "2090-02-02"],
+        [bare.id, null],
+      ]),
+    );
+    expect(byItem.find((c) => c.itemId === x.item.id)!.threshold).toEqual({
+      low: "1500.0000",
+      max: "2000.0000",
+      version: 1,
+    });
+
+    const bySpec = await listInventoryCards(filter({ mode: "spec", itemId: x.item.id }), db);
+    expect(bySpec.map((c) => [c.specId, c.lastStocktakeDate, c.threshold])).toEqual([
+      [x.s2l, "2090-02-02", { low: "100.0000", max: "1000.0000", version: 1 }],
+      [x.sl, null, { low: null, max: null, version: 1 }],
+    ]);
+  });
+});

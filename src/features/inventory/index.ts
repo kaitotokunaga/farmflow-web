@@ -1,4 +1,4 @@
-// 責務: inventory 機能の公開面（在庫画面、在庫のカード・絞り込みの候補・変化ログの読み出しと、URL の条件）
+// 責務: inventory 機能の公開面（在庫画面、在庫のカード・絞り込みの候補・変化ログの読み出し、棚卸の読み書きと、URL の条件）
 export { InventoryPage } from "./components/inventory-page";
 export {
   getInventoryFilterOptions,
@@ -9,6 +9,16 @@ export {
   type StockBar,
 } from "./server/inventory-cards";
 export { getInventoryLog, type InventoryLog, type InventoryLogRow } from "./server/inventory-log";
+export {
+  deleteStocktake,
+  getStocktake,
+  getStocktakeBefore,
+  listStocktakeRows,
+  recordStocktakes,
+  updateStocktake,
+  type BulkStocktakeRow,
+  type StocktakeDetail,
+} from "./server/stocktake";
 export {
   parseInventoryQuery,
   toInventoryQuery,

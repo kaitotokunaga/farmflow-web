@@ -47,6 +47,8 @@ export type InventoryLogRow = {
   summary: string;
   /** 伝票へのリンクの材料（rules の documentHref で組む）。棚卸は null */
   documentId: string | null;
+  /** 理由が棚卸の調整だけ（修正のダイアログを開く）。破棄などの調整・伝票の行は null */
+  adjustmentId: string | null;
   categoryId: string;
 };
 
@@ -242,6 +244,7 @@ export async function getInventoryLog(q: InventoryLogQuery, db: Db = getDb()): P
           ? adjustmentSummary(m.reason!, Decimal.parse(m.quantityBefore!), Decimal.parse(m.quantityAfter!))
           : documentSummary(m.documentNumber!, m.settledPending),
       documentId: m.documentId,
+      adjustmentId: m.reason === "stocktake" ? m.adjustmentId : null,
       categoryId: item.categoryId,
     };
   });

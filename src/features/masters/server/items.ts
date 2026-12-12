@@ -9,7 +9,9 @@ import { BusinessError, notFound } from "@/platform/errors";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { bumpVersion } from "@/platform/tx/version";
 
-import type { CreateItemInput, ReorderSpecsInput, UpdateItemInput } from "../rules/item-input";
+import type { z } from "zod";
+
+import type { CreateItemInput, ReorderSpecsInput, StockThresholdInput, UpdateItemInput } from "../rules/item-input";
 import type { SetSuspendedInput } from "../rules/master-input";
 import { BASE_SPEC_NAME } from "../rules/spec-rules";
 import { guardUnique } from "./guard-unique";
@@ -216,5 +218,25 @@ export async function reorderSpecs(userId: string, input: ReorderSpecsInput, db:
         .update(specs)
         .set({ sortOrder: i + 1 })
         .where(eq(specs.id, id));
+  });
+}
+
+/** 閾値のダイアログ（在庫のカード）。規格は version を持たないので、規格の閾値も品目の version で止める（updateItem と同じ） */
+export async function setStockThreshold(
+  userId: string,
+  input: z.output<typeof StockThresholdInput>,
+  db: Db = getDb(),
+): Promise<void> {
+  const values = { stockLow: input.stockLow, stockMax: input.stockMax };
+  await runInTransaction(db, userId, async (tx) => {
+    if (input.target === "item") {
+      await bumpVersion(tx, items, input.id, input.version);
+      await tx.update(items).set(values).where(eq(items.id, input.id));
+      return;
+    }
+    const [spec] = await tx.select({ itemId: specs.itemId }).from(specs).where(eq(specs.id, input.id));
+    if (!spec) throw notFound();
+    await bumpVersion(tx, items, spec.itemId, input.version);
+    await tx.update(specs).set(values).where(eq(specs.id, input.id));
   });
 }

@@ -4,10 +4,11 @@ import { expect, test } from "vitest";
 
 import type { Db } from "@/platform/db/client";
 import { itemCategories, items, priceRevisionLines, priceRevisions, specs, units } from "@/platform/db/schema";
+import { CONFLICT_MESSAGE } from "@/platform/errors";
 import { withRollback } from "@/testing/with-rollback";
 
-import type { UpdateItemInput } from "../rules/item-input";
-import { createItem, getItem, reorderSpecs, updateItem } from "./items";
+import { StockThresholdInput, type UpdateItemInput } from "../rules/item-input";
+import { createItem, getItem, reorderSpecs, setStockThreshold, updateItem } from "./items";
 import { createItemCategory, updateItemCategory } from "./item-categories";
 
 const USER = "00000000-0000-0000-0000-0000000000a1";
@@ -227,5 +228,24 @@ test("2 件の規格の名前を 1 回の保存で入れ替えられる", async 
       [a.id, "B"],
       [b.id, "A"],
     ]);
+  });
+});
+
+test("setStockThreshold: 品目は品目の閾値、規格は規格の閾値を書き、どちらも品目の版を上げる（規格は版を持たない）。古い版は conflict", async () => {
+  await withRollback(async (db) => {
+    const { id, first } = await setup(db);
+    const set = (target: "item" | "spec", targetId: string, version: number, stockMax: string, stockLow: string) =>
+      setStockThreshold(USER, StockThresholdInput.parse({ target, id: targetId, version, stockMax, stockLow }), db);
+
+    await set("item", id, 1, "100", "20");
+    let d = (await getItem(id, db))!;
+    expect([d.stockMax, d.stockLow, d.version]).toEqual(["100.0000", "20.0000", 2]);
+    await expect(set("item", id, 1, "50", "10")).rejects.toThrow(CONFLICT_MESSAGE);
+
+    await set("spec", first!, 2, "30", "5");
+    d = (await getItem(id, db))!;
+    expect(d.version).toBe(3);
+    expect(d.specs.find((s) => s.id === first)).toMatchObject({ stockMax: "30.0000", stockLow: "5.0000" });
+    await expect(set("spec", first!, 2, "31", "5")).rejects.toThrow(CONFLICT_MESSAGE);
   });
 });

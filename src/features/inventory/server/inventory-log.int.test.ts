@@ -237,3 +237,36 @@ test("getInventoryLog: 品目が無い・在庫 OFF の区分の品目は null",
     expect(await getInventoryLog(query({ itemId: crypto.randomUUID() }), db)).toBeNull();
   });
 });
+
+test("getInventoryLog: adjustmentId は理由が棚卸の調整だけ。破棄・仕入は null", async () => {
+  await withRollback(async (db) => {
+    const c = await invCategory(db);
+    const item = await invItem(db, c.id);
+    const spec = await invSpec(db, item.id);
+    const p = await seedPartner(db);
+    await invPurchase(db, { partnerId: p, date: "2090-01-09", createdAt: "2090-01-09T10:00:00+09:00" }, [
+      { specId: spec, quantity: "5" },
+    ]);
+    const st = await invAdjust(db, {
+      specId: spec,
+      before: "5",
+      after: "6",
+      occurredAt: "2090-01-11T10:00:00+09:00",
+      createdAt: "2090-01-11T10:00:00+09:00",
+    });
+    await invAdjust(db, {
+      specId: spec,
+      reason: "discard",
+      before: "6",
+      after: "5",
+      occurredAt: "2090-01-10T10:00:00+09:00",
+      createdAt: "2090-01-10T10:00:00+09:00",
+    });
+    const log = (await getInventoryLog(query({ itemId: item.id }), db))!;
+    expect(log.rows.map((r) => [r.kind, r.adjustmentId])).toEqual([
+      ["stocktake", st],
+      ["stocktake", null],
+      ["purchase", null],
+    ]);
+  });
+});

@@ -4,11 +4,13 @@ import "server-only";
 import { and, asc, desc, eq, not, or, sql, type SQL } from "drizzle-orm";
 
 import { Decimal } from "@/core/decimal";
+import type { DateOnly } from "@/core/primitives";
 import { BASE_SPEC_NAME } from "@/features/masters";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   inventoryBalanceAuxiliaries,
   inventoryBalances,
+  inventoryMovements,
   itemCategories,
   items,
   partners,
@@ -37,6 +39,10 @@ export type InventoryCard = {
   bar: StockBar | null;
   /** 仕入先で分ける区分 */
   split: boolean;
+  /** カードのキーの、理由＝棚卸の調整の最新の日（JST）。無ければ null */
+  lastStocktakeDate: DateOnly | null;
+  /** 品目単位は品目、品目×規格は規格の値。版はどちらも品目の版（規格は版を持たず、品目の版で止める） */
+  threshold: { low: string | null; max: string | null; version: number };
   breakdown: {
     label: string;
     partnerId: string | null;
@@ -73,10 +79,35 @@ function keyWhere(f: InventoryFilter): SQL {
 }
 
 /** 名前の順。null（仕入先なし）が先頭 */
-const byName = (x: string | null, y: string | null) =>
+export const byName = (x: string | null, y: string | null) =>
   x === y ? 0 : x === null ? -1 : y === null ? 1 : NAME_ORDER.compare(x, y);
 
 const keyOf = (specId: string, partnerId: string | null) => `${specId}/${partnerId}`;
+
+/** 在庫のキー（規格×仕入先）ごとの最終棚卸日。理由＝棚卸の調整の最新の日（ビューの biz_date が JST の日付）。where は specs・items・itemCategories を参照してよい */
+export async function lastStocktakeDates(
+  db: Db,
+  where: SQL,
+): Promise<(specId: string, partnerId: string | null) => DateOnly | null> {
+  const rows = await db
+    .select({
+      specId: inventoryMovements.specId,
+      partnerId: inventoryMovements.partnerId,
+      date: sql<DateOnly>`max(${inventoryMovements.bizDate})::text`,
+    })
+    .from(inventoryMovements)
+    .innerJoin(specs, eq(specs.id, inventoryMovements.specId))
+    .innerJoin(items, eq(items.id, specs.itemId))
+    .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
+    .where(and(eq(inventoryMovements.kind, "stocktake"), eq(inventoryMovements.reason, "stocktake"), where))
+    .groupBy(inventoryMovements.specId, inventoryMovements.partnerId);
+  const byKey = new Map(rows.map((r) => [keyOf(r.specId, r.partnerId), r.date]));
+  return (specId, partnerId) => byKey.get(keyOf(specId, partnerId)) ?? null;
+}
+
+/** "YYYY-MM-DD" は文字列の順が日付の順 */
+const maxDate = (dates: (DateOnly | null)[]): DateOnly | null =>
+  dates.reduce<DateOnly | null>((m, d) => (d !== null && (m === null || d > m) ? d : m), null);
 
 /** 付帯数量区分ごとに足す（名前・単位は最初の行） */
 type TypedAux = AuxAmount & { typeId: string };
@@ -92,7 +123,7 @@ function sumAux(list: TypedAux[]): AuxAmount[] {
 }
 
 export async function listInventoryCards(filter: InventoryFilter, db: Db = getDb()): Promise<InventoryCard[]> {
-  const [rows, auxRows] = await Promise.all([
+  const [rows, auxRows, stocktakeDate] = await Promise.all([
     db
       .select({
         specId: inventoryBalances.specId,
@@ -107,6 +138,7 @@ export async function listInventoryCards(filter: InventoryFilter, db: Db = getDb
         itemName: items.name,
         itemLow: items.stockLow,
         itemMax: items.stockMax,
+        itemVersion: items.version,
         unitName: units.name,
         categoryName: itemCategories.name,
         categoryId: itemCategories.id,
@@ -146,6 +178,7 @@ export async function listInventoryCards(filter: InventoryFilter, db: Db = getDb
       .innerJoin(items, eq(items.id, specs.itemId))
       .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
       .where(keyWhere(filter)),
+    lastStocktakeDates(db, keyWhere(filter)),
   ]);
 
   // shortcut: 付帯だけがあって残の行が無いキーは出さない（残の行は動きがあれば必ずできるため）。ずれが見つかったら付帯のキーからもカードを作る
@@ -202,6 +235,11 @@ export async function listInventoryCards(filter: InventoryFilter, db: Db = getDb
       status: stockStatus(quantity, threshold),
       bar: cardBar(mode, quantity, threshold),
       split: head.split,
+      lastStocktakeDate: maxDate(rs.map((r) => stocktakeDate(r.specId, r.partnerId))),
+      threshold:
+        mode === "item"
+          ? { low: head.itemLow, max: head.itemMax, version: head.itemVersion }
+          : { low: head.specLow, max: head.specMax, version: head.itemVersion },
       breakdown,
     };
     // キーワードの当たる名前: 品目・規格・区分・単位と、内訳のラベル・規格名・仕入先名（WinUI 版と同じ）
