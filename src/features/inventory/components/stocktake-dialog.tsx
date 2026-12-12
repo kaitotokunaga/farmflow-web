@@ -1,7 +1,7 @@
 "use client";
 
 // 責務: 1 件ずつの棚卸のダイアログ。カードの［棚卸をする］（記録）と、変化ログの棚卸の摘要（修正・削除）。設計 2026-12-12-inventory-stocktake §5.1・5.2
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import { toast } from "sonner";
 import type { z } from "zod";
 
@@ -13,7 +13,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 import { Decimal, formatN1 } from "@/core/decimal";
+import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import type { ActionResult } from "@/platform/action-result";
 import { NOT_FOUND_MESSAGE, NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
@@ -45,6 +47,8 @@ export type StocktakeDetailView = {
   version: number;
   itemName: string;
   unitName: string;
+  partnerName: string | null;
+  specName: string | null;
   before: string;
   after: string;
   aux: { typeId: string; name: string; unitName: string; before: string; after: string }[];
@@ -92,7 +96,10 @@ function issuesToErrors(issues: z.core.$ZodIssue[], auxAt: (j: number) => string
   return { message, fields };
 }
 
-/** 本体・付帯の棚卸後の欄（記録と修正で同じ） */
+/** WinUI FieldUnitHeader.Format（単位はラベルの括弧へ） */
+const withUnit = (label: string, unit: string) => (unit.trim() ? `${label}(${unit})` : label);
+
+/** 本体の棚卸後 → children（記録のメモ）→ 付帯の棚卸前と棚卸後（WinUI StocktakeDialog の並び。記録と修正で同じ） */
 function AfterFields({
   prefix,
   unitName,
@@ -102,6 +109,7 @@ function AfterFields({
   errors,
   onAfter,
   onAux,
+  children,
 }: {
   prefix: string;
   unitName: string;
@@ -111,21 +119,20 @@ function AfterFields({
   errors: FormErrors;
   onAfter: (v: string) => void;
   onAux: (typeId: string, v: string) => void;
+  children?: ReactNode;
 }) {
   return (
     <>
-      <Field id={`${prefix}-after`} label="棚卸後数量" errors={errors.fields.after}>
-        <div className="flex items-center gap-2">
-          <Input
-            id={`${prefix}-after`}
-            inputMode="decimal"
-            value={after}
-            aria-invalid={!!errors.fields.after}
-            onChange={(e) => onAfter(e.target.value)}
-          />
-          <span className="text-sm text-muted-foreground">{unitName}</span>
-        </div>
+      <Field id={`${prefix}-after`} label={withUnit("棚卸後数量", unitName)} errors={errors.fields.after}>
+        <Input
+          id={`${prefix}-after`}
+          inputMode="decimal"
+          value={after}
+          aria-invalid={!!errors.fields.after}
+          onChange={(e) => onAfter(e.target.value)}
+        />
       </Field>
+      {children}
       {aux.map((a) => {
         const id = `${prefix}-aux-${a.typeId}`;
         const err = errors.fields[`aux-${a.typeId}`];
@@ -135,17 +142,14 @@ function AfterFields({
               現在{a.name}（棚卸前）: {formatN1(Decimal.parse(a.before))}
               {a.unitName}
             </p>
-            <Field id={id} label={`棚卸後${a.name}`} errors={err}>
-              <div className="flex items-center gap-2">
-                <Input
-                  id={id}
-                  inputMode="decimal"
-                  value={auxAfter[a.typeId] ?? ""}
-                  aria-invalid={!!err}
-                  onChange={(e) => onAux(a.typeId, e.target.value)}
-                />
-                <span className="text-sm text-muted-foreground">{a.unitName}</span>
-              </div>
+            <Field id={id} label={withUnit(`棚卸後${a.name}`, a.unitName)} errors={err}>
+              <Input
+                id={id}
+                inputMode="decimal"
+                value={auxAfter[a.typeId] ?? ""}
+                aria-invalid={!!err}
+                onChange={(e) => onAux(a.typeId, e.target.value)}
+              />
             </Field>
           </div>
         );
@@ -153,6 +157,15 @@ function AfterFields({
     </>
   );
 }
+
+const emptyOrZero = (text: string | undefined) => {
+  if (!text?.trim()) return true;
+  return tryParseDecimalInput(text)?.isZero() ?? false;
+};
+
+/** 修正のダイアログの「仕入先: …　規格: …」（WinUI StocktakeDialog.ShowEditAsync。無い方は出さない） */
+const editKeyLine = (d: StocktakeDetailView) =>
+  [d.partnerName && `仕入先: ${d.partnerName}`, d.specName && `規格: ${d.specName}`].filter(Boolean).join("　");
 
 /** 確認の前後の数量行（WinUI UiCopy.StocktakeRecord の FactDetail。改行を保つ） */
 function ConfirmDetail({ text }: { text: string }) {
@@ -167,7 +180,6 @@ export function RecordStocktakeButton({
   suppliers,
   specs,
   baseSpecId,
-  initialSpecId,
   actions,
 }: {
   itemId: string;
@@ -180,8 +192,6 @@ export function RecordStocktakeButton({
   specs: Option[];
   /** 規格を使わない区分の裏の規格（使う区分は null） */
   baseSpecId: string | null;
-  /** 品目×規格のカードの規格 */
-  initialSpecId: string | null;
   actions: StocktakeActions;
 }) {
   const usesSpecs = baseSpecId === null;
@@ -199,15 +209,17 @@ export function RecordStocktakeButton({
   } | null>(null);
   const [pending, startTransition] = useTransition();
 
-  /** 棚卸前を読み直す。keep なら入れた棚卸後を残す（食い違いのとき） */
+  /** 棚卸前を読み直す。棚卸後は空か 0 の欄だけ棚卸前で埋める（WinUI RefreshBefore・RefreshAuxBefore）。keep なら埋めない（食い違いのとき） */
   async function fetchBefore(p: string, s: string, keep: boolean) {
     if ((split && !p) || !s) return setBefore(null);
     const r = await actions.before({ itemId, specId: s, partnerId: split ? p : null });
     if (!r.ok) return setErrors(toFormErrors(r.error));
     setBefore(r.data);
     if (keep) return;
-    setAfter(r.data.quantity);
-    setAuxAfter(Object.fromEntries(r.data.aux.map((a) => [a.typeId, a.quantity])));
+    setAfter((cur) => (emptyOrZero(cur) ? r.data.quantity : cur));
+    setAuxAfter((cur) =>
+      Object.fromEntries(r.data.aux.map((a) => [a.typeId, emptyOrZero(cur[a.typeId]) ? a.quantity : cur[a.typeId]])),
+    );
   }
   const reload = (p: string, s: string) => {
     setErrors(NO_FORM_ERRORS);
@@ -220,14 +232,13 @@ export function RecordStocktakeButton({
       return;
     }
     const p = split ? (suppliers[0]?.id ?? "") : "";
-    const s = usesSpecs
-      ? initialSpecId && specs.some((x) => x.id === initialSpecId)
-        ? initialSpecId
-        : specs[0].id
-      : baseSpecId;
+    // 規格は先頭（WinUI SelectedIndex = 0）
+    const s = usesSpecs ? specs[0].id : baseSpecId;
     setPartnerId(p);
     setSpecId(s);
     setBefore(null);
+    setAfter("");
+    setAuxAfter({});
     setMemo("");
     setOpen(true);
     reload(p, s);
@@ -346,18 +357,25 @@ export function RecordStocktakeButton({
               errors={errors}
               onAfter={setAfter}
               onAux={(t, v) => setAuxAfter((m) => ({ ...m, [t]: v }))}
-            />
+            >
+              <Field id="stocktake-memo" label="メモ" errors={errors.fields.memo}>
+                <Textarea
+                  id="stocktake-memo"
+                  value={memo}
+                  maxLength={500}
+                  placeholder="理由や補足を入力"
+                  onChange={(e) => setMemo(e.target.value)}
+                />
+              </Field>
+            </AfterFields>
           </>
         )}
-        <Field id="stocktake-memo" label="メモ" errors={errors.fields.memo}>
-          <Input id="stocktake-memo" value={memo} maxLength={500} onChange={(e) => setMemo(e.target.value)} />
-        </Field>
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => setOpen(false)}>
             キャンセル
           </Button>
           <Button type="button" disabled={pending} onClick={startRecord}>
-            {STOCKTAKE_RECORD_LABEL}
+            記録
           </Button>
         </DialogFooter>
         <BusyOverlay show={pending} />
@@ -460,6 +478,7 @@ export function StocktakeEditButton({ id, label, actions }: { id: string; label:
           {detail && (
             <>
               <p className="font-semibold break-all">{detail.itemName}</p>
+              {editKeyLine(detail) && <p className="text-sm text-muted-foreground">{editKeyLine(detail)}</p>}
               <FormMessage message={errors.message} />
               <p className="text-sm text-muted-foreground tabular-nums">
                 棚卸前数量: {formatN1(Decimal.parse(detail.before))}
@@ -488,7 +507,7 @@ export function StocktakeEditButton({ id, label, actions }: { id: string; label:
                   キャンセル
                 </Button>
                 <Button type="button" disabled={pending} onClick={startUpdate}>
-                  {STOCKTAKE_UPDATE_LABEL}
+                  更新
                 </Button>
               </DialogFooter>
               <BusyOverlay show={pending} />

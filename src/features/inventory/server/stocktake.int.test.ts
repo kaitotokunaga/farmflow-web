@@ -3,7 +3,12 @@ import { eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
 
 import type { Db } from "@/platform/db/client";
-import { auxiliaryQuantityTypes, inventoryAdjustmentAuxiliaries, inventoryAdjustments } from "@/platform/db/schema";
+import {
+  auxiliaryQuantityTypes,
+  inventoryAdjustmentAuxiliaries,
+  inventoryAdjustments,
+  partners,
+} from "@/platform/db/schema";
 import { BusinessError, CONFLICT_MESSAGE } from "@/platform/errors";
 import {
   invAdjust,
@@ -295,6 +300,8 @@ test("getStocktake: 付帯の種類を停止しても記録した子行が返る
       unitName: expect.any(String),
       specId: x.spec,
       partnerId: null,
+      partnerName: null,
+      specName: null, // 裏の規格は出さない
       before: "10",
       after: "12.5",
       memo: "m",
@@ -314,6 +321,21 @@ test("getStocktake: 付帯の種類を停止しても記録した子行が返る
     });
     expect(await getStocktake(discard, db)).toBeNull();
     expect(await getStocktake(crypto.randomUUID(), db)).toBeNull();
+  });
+});
+
+test("getStocktake: 仕入先で分ける区分は仕入先名、見える規格は規格名（修正のダイアログの「仕入先: …　規格: …」）", async () => {
+  await withRollback(async (db) => {
+    const c = await invCategory(db, { splitInventoryBySupplier: true, usesSpecs: true });
+    const item = await invItem(db, c.id);
+    const spec = await invSpec(db, item.id, { name: "2L", isBase: false });
+    const p = await seedPartner(db);
+    await invPurchase(db, { partnerId: p, date: D, createdAt: T }, [{ specId: spec, quantity: "10" }]);
+    await record(db, [row({ itemId: item.id, specId: spec, partnerId: p, after: "9" })]);
+    const [adj] = await adjustmentsOf(db, [spec]);
+    const d = (await getStocktake(adj.id, db))!;
+    const [partner] = await db.select({ name: partners.name }).from(partners).where(eq(partners.id, p));
+    expect([d.partnerName, d.specName]).toEqual([partner.name, "2L"]);
   });
 });
 

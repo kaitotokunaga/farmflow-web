@@ -23,6 +23,7 @@ export function ThresholdButton({
   version,
   low,
   max,
+  title,
   unitName,
   setThreshold,
 }: {
@@ -31,6 +32,8 @@ export function ThresholdButton({
   version: number;
   low: string | null;
   max: string | null;
+  /** カードの題（WinUI card.DisplayTitle） */
+  title: string;
   unitName: string;
   setThreshold: StocktakeActions["setThreshold"];
 }) {
@@ -55,16 +58,18 @@ export function ThresholdButton({
   }
 
   const field = (key: "stockMax" | "stockLow", label: string) => (
-    <Field id={`threshold-${key}`} label={label} errors={errors.fields[key]}>
-      <div className="flex items-center gap-2">
-        <Input
-          id={`threshold-${key}`}
-          inputMode="decimal"
-          value={values[key]}
-          onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value }))}
-        />
-        <span className="text-sm text-muted-foreground">{unitName}</span>
-      </div>
+    // 単位はラベルの括弧へ（WinUI FieldUnitHeader.Format）
+    <Field
+      id={`threshold-${key}`}
+      label={unitName.trim() ? `${label}(${unitName})` : label}
+      errors={errors.fields[key]}
+    >
+      <Input
+        id={`threshold-${key}`}
+        inputMode="decimal"
+        value={values[key]}
+        onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value }))}
+      />
     </Field>
   );
 
@@ -78,11 +83,16 @@ export function ThresholdButton({
           <DialogHeader>
             <DialogTitle>{THRESHOLD_DIALOG_TITLE}</DialogTitle>
           </DialogHeader>
+          <p className="font-semibold break-all">{title}</p>
+          <p className="text-xs text-muted-foreground">上限を超えると在庫過多、下限未満で在庫小として表示します。</p>
           <FormMessage message={errors.message} />
           {field("stockMax", THRESHOLD_MAX_LABEL)}
           {field("stockLow", THRESHOLD_LOW_LABEL)}
           <BusyOverlay show={pending} />
           <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => changeOpen(false)}>
+              キャンセル
+            </Button>
             <Button type="submit" disabled={pending}>
               保存
             </Button>

@@ -109,6 +109,7 @@ export function InventoryCard({
           version={card.threshold.version}
           low={card.threshold.low}
           max={card.threshold.max}
+          title={card.title}
           unitName={card.unitName}
           setThreshold={actions.setThreshold}
         />
@@ -117,10 +118,10 @@ export function InventoryCard({
           itemName={options.items.find((i) => i.id === card.itemId)?.name ?? card.title}
           unitName={card.unitName}
           split={card.split}
-          suppliers={options.suppliers}
+          // WinUI と同じく仕入先の候補は自社も含む（IsSupplier && !IsSuspended）
+          suppliers={options.logSuppliers}
           specs={options.specs.filter((s) => s.itemId === card.itemId).map(({ id, name }) => ({ id, name }))}
           baseSpecId={options.baseSpecs[card.itemId] ?? null}
-          initialSpecId={card.specId}
           actions={actions}
         />
       </div>

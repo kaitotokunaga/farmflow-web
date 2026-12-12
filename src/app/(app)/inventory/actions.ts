@@ -43,6 +43,8 @@ export async function getStocktakeAction(id: unknown): Promise<ActionResult<Stoc
       version: d.version,
       itemName: d.itemName,
       unitName: d.unitName,
+      partnerName: d.partnerName,
+      specName: d.specName,
       before: d.before.toKey(),
       after: d.after.toKey(),
       aux: d.aux.map((a) => ({

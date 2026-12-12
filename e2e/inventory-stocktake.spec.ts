@@ -75,9 +75,10 @@ test("棚卸: カードから記録 → ログから修正 → 削除、閾値�
   const dialog = page.getByRole("dialog", { name: "棚卸をする" });
   await dialog.getByLabel("規格", { exact: true }).selectOption({ label: "規格1" });
   await expect(dialog.getByText("現在数量（棚卸前）: 10.0kg")).toBeVisible();
-  await expect(dialog.getByLabel("棚卸後数量")).toHaveValue("10");
-  await dialog.getByLabel("棚卸後数量").fill("12.5");
-  await dialog.getByRole("button", { name: "記録する" }).click();
+  await expect(dialog.getByLabel("棚卸後数量(kg)")).toHaveValue("10");
+  await expect(dialog.getByPlaceholder("理由や補足を入力")).toBeVisible();
+  await dialog.getByLabel("棚卸後数量(kg)").fill("12.5");
+  await dialog.getByRole("button", { name: "記録", exact: true }).click();
   const confirm = page.getByRole("alertdialog", { name: "棚卸の記録" });
   await expect(confirm).toContainText("棚卸前：10.0kg");
   await expect(confirm).toContainText("棚卸後：12.5kg");
@@ -91,9 +92,11 @@ test("棚卸: カードから記録 → ログから修正 → 削除、閾値�
   const log = logDialog(page);
   await log.getByRole("button", { name: "棚卸（10.0→12.5）" }).click();
   const edit = page.getByRole("dialog", { name: "棚卸を修正" });
+  await expect(edit.getByText("規格: 規格1")).toBeVisible(); // 仕入先で分けない区分は仕入先を出さない
+  await expect(edit.getByText(/仕入先:/)).toHaveCount(0);
   await expect(edit.getByText("棚卸前数量: 10.0kg")).toBeVisible();
-  await edit.getByLabel("棚卸後数量").fill("11");
-  await edit.getByRole("button", { name: "更新する" }).click();
+  await edit.getByLabel("棚卸後数量(kg)").fill("11");
+  await edit.getByRole("button", { name: "更新", exact: true }).click();
   const update = page.getByRole("alertdialog", { name: "棚卸の更新" });
   await expect(update).toContainText("棚卸後：11.0kg");
   await update.getByRole("button", { name: "更新する" }).click();
@@ -116,10 +119,11 @@ test("棚卸: カードから記録 → ログから修正 → 削除、閾値�
   await expect(itemCard.getByText("適正")).toBeVisible();
   await itemCard.getByRole("button", { name: "閾値を変更" }).click();
   const threshold = page.getByRole("dialog", { name: "閾値を変更" });
-  await threshold.getByLabel("上限（過多の目安）").fill("20");
+  await expect(threshold.getByText("上限を超えると在庫過多、下限未満で在庫小として表示します。")).toBeVisible();
+  await threshold.getByLabel("上限（過多の目安）(kg)").fill("20");
   await threshold.getByRole("button", { name: "保存" }).click();
   await expect(threshold.getByText("上限・下限を入力してください。")).toBeVisible();
-  await threshold.getByLabel("下限（在庫小の目安）").fill("15");
+  await threshold.getByLabel("下限（在庫小の目安）(kg)").fill("15");
   await threshold.getByRole("button", { name: "保存" }).click();
   await expect(threshold).toHaveCount(0);
   await expect(itemCard.getByText("在庫小")).toBeVisible();

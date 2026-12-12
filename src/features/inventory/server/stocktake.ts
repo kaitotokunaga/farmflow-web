@@ -7,6 +7,7 @@ import type { z } from "zod";
 
 import { Decimal } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
+import { BASE_SPEC_NAME } from "@/features/masters";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   auxiliaryQuantityTypes,
@@ -44,6 +45,10 @@ export type StocktakeDetail = {
   unitName: string;
   specId: string;
   partnerId: string | null;
+  /** 修正のダイアログの「仕入先: …」。仕入先なしは null */
+  partnerName: string | null;
+  /** 修正のダイアログの「規格: …」。裏の規格は null（WinUI SpecRules.HidesDisplayName） */
+  specName: string | null;
   before: Decimal;
   after: Decimal;
   memo: string | null;
@@ -227,6 +232,9 @@ async function adjustmentOf(db: Db, id: string) {
       before: inventoryAdjustments.quantityBefore,
       after: inventoryAdjustments.quantityAfter,
       memo: inventoryAdjustments.memo,
+      partnerName: partners.name,
+      specName: specs.name,
+      specIsBase: specs.isBase,
       itemId: items.id,
       itemName: items.name,
       unitName: units.name,
@@ -239,6 +247,7 @@ async function adjustmentOf(db: Db, id: string) {
     .innerJoin(items, eq(items.id, specs.itemId))
     .innerJoin(units, eq(units.id, items.unitId))
     .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
+    .leftJoin(partners, eq(partners.id, inventoryAdjustments.partnerId))
     .where(eq(inventoryAdjustments.id, id));
   return row?.reason === "stocktake" ? row : undefined;
 }
@@ -285,6 +294,8 @@ export async function getStocktake(id: string, db: Db = getDb()): Promise<Stockt
     unitName: adj.unitName,
     specId: adj.specId,
     partnerId: adj.partnerId,
+    partnerName: adj.partnerName,
+    specName: adj.specIsBase || adj.specName === BASE_SPEC_NAME || adj.specName === "" ? null : adj.specName,
     before: Decimal.parse(adj.before),
     after: Decimal.parse(adj.after),
     memo: adj.memo,
