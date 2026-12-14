@@ -39,6 +39,7 @@ export function buildNavItems(categories: readonly { id: string; name: string }[
       label: "お金",
       icon: "money",
       children: [
+        { href: "/closing", label: "締め待ち" },
         { href: "/invoices", label: "請求" },
         { href: "/payments", label: "支払" },
       ],

@@ -10,6 +10,7 @@ import { summaryText, type ListSummary } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
 import { cn } from "@/lib/utils";
 
+import { closingHref } from "../rules/auto-create";
 import type { Side } from "../rules/settlement-close";
 import { partnerLabel, sideLabel, unitNumberLabel } from "../rules/settlement-input";
 import { summaryTrend, toSettlementListQuery, type SettlementListFilter as Filter } from "../rules/settlement-list";
@@ -86,6 +87,9 @@ export function SettlementList({
     <div className="flex flex-col gap-4">
       <div className="flex items-center gap-2">
         <h2 className="flex-1 text-base font-semibold">{sideLabel(side)}一覧</h2>
+        <Button variant="outline" size="sm" render={<Link href={closingHref({ side })} />}>
+          自動作成
+        </Button>
         <Button size="sm" render={<Link href={`${base}/new`} />}>
           <PlusIcon />
           新規

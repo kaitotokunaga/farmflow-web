@@ -1,4 +1,4 @@
-// 責務: settlements 機能の公開面（他の機能・app が使うものだけ: 入力の検証・版のスナップショットの形・締め直し・保存・削除・交付・詳細と一覧の読み取り、画面）。画面の部品は rules/ を直接 import する
+// 責務: settlements 機能の公開面（他の機能・app が使うものだけ: 入力の検証・版のスナップショットの形・締め直し・保存・削除・交付・詳細と一覧の読み取り・締め待ちと自動作成、画面）。画面の部品は rules/ を直接 import する
 export { settlementVersionSnapshot } from "./rules/version-snapshot";
 export {
   DeleteSettlementUnitInput,
@@ -16,3 +16,7 @@ export { parseSettlementListFilter, toSettlementListQuery } from "./rules/settle
 export { getSettlementSummary, listSettlementPartners, listSettlementUnits } from "./server/settlement-list";
 export { SettlementList } from "./components/settlement-list";
 export { SettlementForm } from "./components/settlement-form";
+export { AutoCreateInput, parseClosingQuery } from "./rules/auto-create";
+export { countUnpricedLines, listPendingClose } from "./server/pending-close";
+export { autoCreateSettlementUnits } from "./server/auto-create-settlement-units";
+export { PendingClose } from "./components/pending-close";

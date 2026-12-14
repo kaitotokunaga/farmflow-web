@@ -4,8 +4,12 @@
 import { z } from "zod";
 
 import { refreshOnOk } from "@/app/(app)/refresh-on-ok";
+import { todayJst } from "@/core/date-only";
 import { Id } from "@/core/id";
 import {
+  AutoCreateInput,
+  autoCreateSettlementUnits,
+  countUnpricedLines,
   DeleteSettlementUnitInput,
   listSettlementCandidates,
   SaveSettlementUnitInput,
@@ -41,4 +45,18 @@ export async function deleteSettlementUnitAction(input: unknown): Promise<Action
 export async function listSettlementCandidatesAction(input: unknown): Promise<ActionResult<SourceDocument[]>> {
   await requireUser();
   return handleAction(CandidatesInput, input, (i) => listSettlementCandidates(i));
+}
+
+/** 今日（発行日・番号の年月）はサーバーで決める。画面からは受けない */
+export async function autoCreateSettlementUnitsAction(input: unknown): Promise<ActionResult<{ createdCount: number }>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(
+    await handleAction(AutoCreateInput, input, (i) => autoCreateSettlementUnits(userId, i, todayJst(new Date()))),
+  );
+}
+
+/** 読むだけ（確認に出す単価未入力の数） */
+export async function countUnpricedLinesAction(input: unknown): Promise<ActionResult<number>> {
+  await requireUser();
+  return handleAction(AutoCreateInput, input, (i) => countUnpricedLines(i));
 }
