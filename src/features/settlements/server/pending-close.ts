@@ -73,6 +73,10 @@ export type PendingCloseData = { rows: PendingCloseRow[]; before: { count: numbe
 export async function listPendingClose(q: ClosingQuery, db: Db = getDb()): Promise<PendingCloseData> {
   const t = SIDES[q.side];
   const partnerOldest = sql`min(min(${t.date})) over (partition by ${partners.id})`;
+  // 伝票のどれかの明細（区分を問わない）の清算重量が未確定なら、伝票ごと金額から外して未確定に数える（WinUI の一覧のサマリ・ホームと同じ。設計 §6.2）
+  const docUnconfirmed = sql`exists (select 1 from ${t.line} u where u.document_id = ${t.doc.id} and u.quantity is null)`;
+  const amount = (mode: "exclusive" | "inclusive") =>
+    sql<string>`coalesce(sum(${t.line.lineAmount}) filter (where ${t.line.unitPriceTaxMode} = ${mode} and not ${docUnconfirmed}), 0)`;
   // count・sum は bigint / numeric なので文字列で届く
   const rows = await db
     .select({
@@ -81,9 +85,9 @@ export async function listPendingClose(q: ClosingQuery, db: Db = getDb()): Promi
       categoryId: itemCategories.id,
       categoryName: itemCategories.name,
       documentCount: sql<string>`count(distinct ${t.doc.id})`,
-      taxExcluded: sql<string>`coalesce(sum(${t.line.lineAmount}) filter (where ${t.line.unitPriceTaxMode} = 'exclusive'), 0)`,
-      taxIncluded: sql<string>`coalesce(sum(${t.line.lineAmount}) filter (where ${t.line.unitPriceTaxMode} = 'inclusive'), 0)`,
-      unconfirmedCount: sql<string>`count(distinct ${t.doc.id}) filter (where ${t.line.quantity} is null)`,
+      taxExcluded: amount("exclusive"),
+      taxIncluded: amount("inclusive"),
+      unconfirmedCount: sql<string>`count(distinct ${t.doc.id}) filter (where ${docUnconfirmed})`,
       oldestDate: sql<DateOnly>`min(${t.date})`,
     })
     .from(t.doc)

@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 
 import { savePurchase, saveHarvest } from "@/features/purchases";
 import type { Db } from "@/platform/db/client";
-import { itemCategories, purchaseDocuments, purchaseLines, roundingRules } from "@/platform/db/schema";
+import { itemCategories, purchaseDocuments, purchaseLines, roundingRules, salesLines } from "@/platform/db/schema";
 import {
   harvestForm,
   harvestLine,
@@ -116,7 +116,41 @@ describe("listPendingClose（支払）", () => {
       const [s, u] = of((await listPendingClose(payable, db)).rows, [S, U]);
       expect(s).toMatchObject({ partnerId: S, documentCount: 1, taxExcluded: 0, taxIncluded: 0, unconfirmedCount: 1 });
       expect(pendingRowText("payable", s)).toBe("仕入 1 件 / 外税 0 円（うち未確定 1 件）");
-      expect(u).toMatchObject({ partnerId: U, documentCount: 1, taxExcluded: 5000, unconfirmedCount: 1 });
+      // 未確定の明細を持つ伝票は金額をまるごと外す（WinUI の一覧のサマリ・ホームと同じ）
+      expect(u).toMatchObject({ partnerId: U, documentCount: 1, taxExcluded: 0, unconfirmedCount: 1 });
+      expect(pendingRowText("payable", u)).toBe("仕入 1 件 / 外税 0 円（うち未確定 1 件）");
+    });
+  });
+
+  test("確定の芋の明細と未確定の苗の明細を持つ仕入は、両方の行で未確定・金額 0", async () => {
+    await withRollback(async (db) => {
+      const imo = await seedCategory(db, { sortOrder: 1 });
+      const nae = await seedCategory(db, { pricingMode: "weight_settlement", sortOrder: 2 });
+      const V = await seedPartner(db);
+      const p = await savePurchase(
+        USER,
+        purchaseForm({
+          categoryId: nae.categoryId,
+          partnerId: V,
+          purchaseDate: "2094-03-06",
+          lines: [
+            lineForm({ specId: nae.specId, pricingMode: "weight_settlement", quantity: "50", grossQuantity: "60" }),
+            lineForm({ specId: nae.specId, pricingMode: "weight_settlement", quantity: "", grossQuantity: "100" }),
+          ],
+        }),
+        db,
+      );
+      // 確定の 1 行目を芋の規格に替える（区分の混ざる移行データ）
+      await db
+        .update(purchaseLines)
+        .set({ specId: imo.specId })
+        .where(and(eq(purchaseLines.documentId, p.id), eq(purchaseLines.lineNo, 1)));
+
+      const unconfirmed = { documentCount: 1, taxExcluded: 0, taxIncluded: 0, unconfirmedCount: 1 };
+      expect(of((await listPendingClose(payable, db)).rows, [V])).toMatchObject([
+        { categoryId: imo.categoryId, ...unconfirmed },
+        { categoryId: nae.categoryId, ...unconfirmed },
+      ]);
     });
   });
 });
@@ -133,6 +167,26 @@ describe("listPendingClose（請求）", () => {
       const [r, ...rest] = of((await listPendingClose(receivable, db)).rows, [C]);
       expect(rest).toEqual([]);
       expect(r).toMatchObject({ categoryId: c.categoryId, documentCount: 2, oldestDate: "2094-03-01" });
+    });
+  });
+
+  test("請求に入った販売は出ない（SettlementAutoCreateTests:61-76）", async () => {
+    await withRollback(async (db) => {
+      const c = await seedCategory(db);
+      const C = await customer(db);
+      const [billedLine] = await sale(db, C, "2094-03-10", [line(c.specId, "1")]);
+      const [doc] = await db
+        .select({ id: salesLines.documentId })
+        .from(salesLines)
+        .where(eq(salesLines.id, billedLine));
+      await db.insert(roundingRules).values({ target: "receivable", method: "floor", effectiveFrom: "2094-01-01" });
+      await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "receivable", partnerId: C, issueDate: "2094-03-31", documentIds: [doc.id] }),
+        db,
+      );
+
+      expect(of((await listPendingClose(receivable, db)).rows, [C])).toEqual([]);
     });
   });
 
