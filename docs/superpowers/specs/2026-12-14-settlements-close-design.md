@@ -106,7 +106,7 @@ A を採る（提案者の判断: P2 の冒頭は請求／支払詳細を「触�
 
 ### 6.4 交付ステータス
 
-- 一覧のバッジを押すと遷移先のメニュー（List.xaml.cs:770-812）、詳細は題の右のボタン。確認は `UiCopy.DeliveryStatusChange`（UiCopy.cs:104-121）
+- 一覧のバッジを押すと遷移先のメニュー（List.xaml.cs:770-812）、詳細は題の右のボタン。確認 `UiCopy.DeliveryStatusChange`（UiCopy.cs:104-121）は詳細だけ。一覧のメニューは確認なしで切り替える（List.xaml.cs:785-822）
 - 遷移は 未交付→交付済、交付済→未交付／再交付必要、再交付必要→交付済だけ（`delivery-status-rules.ts:10-22`）。再交付必要→未交付は「変更できません」`UiCopy.CannotUninvoice`
 - 未確定の支払を交付済にしようとしたら「清算重量未確定」`PayableWeightBlocked("交付")` で止める（List.xaml.cs:790-797、UiCopy.cs:164-168）
 - 切り替えは版を 1 つ足す（WinUI は切り替えでリビジョンを上げる。List.xaml.cs:812。版の header が交付ステータスを持つため）
