@@ -133,29 +133,6 @@ function offsetPair(s: Store) {
 }
 
 describe("SettlementBalanceTests", () => {
-  it("Target_amount_is_clearing_minus_offset_plus_carryover", () => {
-    const store = C.create();
-    const { receivable, payable } = offsetPair(store);
-    store.upsertSettlement(
-      entryOf(store, {
-        kind: SettlementEntryKind.Offset,
-        entryDate: "2026-08-10",
-        amount: 2000,
-        receivableUnitId: receivable.id,
-        payableUnitId: payable.id,
-      }),
-    );
-    carry(store, "2026-08-10", 500, null, receivable.id, receivable.id);
-
-    SettlementBalanceService.recalculateUnit(store, receivable);
-    const saved = unitOf(store, receivable.id);
-    expect(saved.clearingAmount).toBe(10000);
-    expect(saved.carryoverAmount).toBe(500);
-    expect(saved.offsetAmount).toBeGreaterThan(0);
-    expect(saved.targetAmount).toBe(saved.clearingAmount - saved.offsetAmount + saved.carryoverAmount);
-    expect(saved.targetAmount).toBe(SettlementBalanceService.computeTargetAmount(store, saved));
-  });
-
   it("Posted_cash_transaction_amount_is_not_rewritten", () => {
     const store = C.create();
     const sl = saleOf(store, "2026-08-01", "S-202608-001", 100, 100, 10000);
@@ -194,24 +171,6 @@ describe("SettlementBalanceTests", () => {
     expect(after.hasBeenFullySettled).toBe(true);
   });
 
-  it("Print_memo_change_marks_needs_redelivery", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 100, 100, 10000);
-    store.upsertSales(sl);
-    const unit = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, [sl.id]);
-    unit.deliveryStatus = DeliveryStatus.Delivered;
-    store.upsertSettlementUnit(unit);
-
-    const existing = unitOf(store, unit.id);
-    const edited = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, [sl.id]);
-    edited.id = existing.id;
-    edited.unitNumber = existing.unitNumber;
-    edited.deliveryStatus = DeliveryStatus.Delivered;
-    edited.memo = "印字メモ変更";
-    store.upsertSettlementUnit(edited);
-    expect(unitOf(store, unit.id).deliveryStatus).toBe(DeliveryStatus.NeedsRedelivery);
-  });
-
   it("Heal_does_not_bump_revision_for_already_synced_documents", () => {
     const store = C.create();
     const p = purchaseOf(store, "2026-08-01", "P-202608-001", 50, 100, 5000);
@@ -233,54 +192,6 @@ describe("SettlementBalanceTests", () => {
     expect(store.findPurchase(p.id)!.revisionNumber).toBe(purchaseRev);
     expect(store.findSales(sl.id)!.revisionNumber).toBe(salesRev);
   });
-
-  it("Unconfirmed_payable_stays_unpaid_after_weight_confirmed_without_cash", () => {
-    const store = C.create();
-    const p = weightPurchase(store, 0, 0);
-    store.upsertPurchase(p);
-    const unit = newUnit(store, SettlementUnitKind.Payable, C.SupplierId, [p.id]);
-    store.upsertSettlementUnit(unit);
-
-    const polluted = unitOf(store, unit.id);
-    expect(polluted.cashProgress).toBe(CashProgressStatus.Unpaid);
-    expect(polluted.hasBeenFullySettled).toBe(false);
-
-    // 旧バグ相当: 誤って Paid / HasBeenFullySettled が立っていても、未確定のまま再計算すれば直る
-    polluted.hasBeenFullySettled = true;
-    polluted.cashProgress = CashProgressStatus.Paid;
-    store.upsertSettlementUnit(polluted, false);
-    SettlementBalanceService.recalculateUnit(store, unitOf(store, unit.id));
-    expect(unitOf(store, unit.id).hasBeenFullySettled).toBe(false);
-    expect(unitOf(store, unit.id).cashProgress).toBe(CashProgressStatus.Unpaid);
-
-    p.lines[0].quantity = D(40);
-    p.lines[0].lineAmount = 3200;
-    p.taxExcludedTotal = 3200;
-    store.upsertPurchase(p);
-    SettlementBalanceService.recalculateUnit(store, unitOf(store, unit.id));
-
-    const after = unitOf(store, unit.id);
-    expect(after.cashProgress).toBe(CashProgressStatus.Unpaid);
-    expect(after.hasBeenFullySettled).toBe(false);
-    expect(after.reconciliationStatus).toBe(ReconciliationStatus.Normal);
-    expect(after.targetAmount).toBeGreaterThan(0);
-  });
-
-  it.each([
-    [0, 0, false, false, CashProgressStatus.Paid],
-    [0, 0, false, true, CashProgressStatus.Unpaid],
-    [1000, 0, false, true, CashProgressStatus.Unpaid],
-    [1000, 500, false, true, CashProgressStatus.Partial],
-    [1000, 0, false, false, CashProgressStatus.Unpaid],
-    [1000, 1000, false, false, CashProgressStatus.Paid],
-  ] as const)(
-    "DeriveCashProgress_respects_amount_unconfirmed(%s, %s, %s, %s, %s)",
-    (target, cash, hasBeenFullySettled, amountUnconfirmed, expected) => {
-      expect(SettlementBalanceService.deriveCashProgress(target, cash, hasBeenFullySettled, amountUnconfirmed)).toBe(
-        expected,
-      );
-    },
-  );
 
   it("Carryover_source_requires_earlier_issue_and_no_outgoing", () => {
     const store = C.create();

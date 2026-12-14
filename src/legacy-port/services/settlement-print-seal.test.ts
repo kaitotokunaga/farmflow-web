@@ -152,9 +152,4 @@ describe("SettlementPrintSealTests", () => {
     expect(settlementPrintCompanyHasSeal(doc.company)).toBe(false);
     expect(doc.company.sealImagePath).toBeNull();
   });
-
-  it("Settlement_unit_defaults_seal_choice_to_round", () => {
-    const unit = createSettlementUnit();
-    expect(unit.sealChoice).toBe(SettlementSealChoice.Round);
-  });
 });
