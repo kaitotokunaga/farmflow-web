@@ -105,7 +105,7 @@ export function SettlementList({
               <TableHead className={cn(head, "text-right")}>{sideLabel(side)}額</TableHead>
               <TableHead className={cn(head, "text-center")}>交付ステータス</TableHead>
               <TableHead className={cn(head, "text-center")}>決済ステータス</TableHead>
-              <TableHead className={cn(head, "right-0 z-20 w-12")} />
+              <TableHead className={cn(head, "right-0 z-20 w-12 text-center")}>操作</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>

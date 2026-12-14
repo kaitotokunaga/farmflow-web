@@ -1,12 +1,11 @@
 "use client";
-// 責務: 一覧の交付ステータスのバッジと、押して開く遷移先のメニュー（WinUI List.xaml.cs InvoiceStatusBadge_Click）。確認は deliveryToggleCopy、未確定の支払の交付は止める（設計 §6.4）
+// 責務: 一覧の交付ステータスのバッジと、押して開く遷移先のメニュー（WinUI List.xaml.cs InvoiceStatusBadge_Click）。WinUI の一覧と同じく確認なしで切り替える（確認は詳細だけ）。未確定の支払の交付は止める（設計 §6.4）
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import { BusyOverlay } from "@/components/form/busy-overlay";
-import { ConfirmDialog } from "@/components/form/confirm-dialog";
 import { badgeVariants } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -14,8 +13,7 @@ import type { ActionResult } from "@/platform/action-result";
 
 import { canTransition, DELIVERY_LABEL, type DeliveryStatus } from "../rules/delivery-status";
 import type { Side } from "../rules/settlement-close";
-import { PAYABLE_WEIGHT_BLOCKED } from "../rules/settlement-input";
-import { deliveryToggleCopy } from "../rules/settlement-text";
+import { CANNOT_UNINVOICE, PAYABLE_WEIGHT_BLOCKED } from "../rules/settlement-input";
 
 export type SetDelivery = (input: {
   id: string;
@@ -45,7 +43,6 @@ export function DeliveryBadgeMenu({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
-  const [confirming, setConfirming] = useState<"undelivered" | "delivered" | null>(null);
 
   function choose(to: "undelivered" | "delivered") {
     setOpen(false);
@@ -55,14 +52,11 @@ export function DeliveryBadgeMenu({
       });
       return;
     }
-    setConfirming(to);
-  }
-
-  function run(to: "undelivered" | "delivered") {
-    setConfirming(null);
     startTransition(async () => {
       const r = await setDelivery({ id, version, to });
-      if (!r.ok) toast.error(r.error.message);
+      if (!r.ok && r.error.message === CANNOT_UNINVOICE.fact)
+        toast.error(CANNOT_UNINVOICE.title, { description: CANNOT_UNINVOICE.fact });
+      else if (!r.ok) toast.error(r.error.message);
       // 競合のときも読み直して最新の版・状態を見せる
       router.refresh();
     });
@@ -99,14 +93,6 @@ export function DeliveryBadgeMenu({
           })}
         </PopoverContent>
       </Popover>
-      {confirming && (
-        <ConfirmDialog
-          open
-          {...deliveryToggleCopy(side, confirming)}
-          onConfirm={() => run(confirming)}
-          onCancel={() => setConfirming(null)}
-        />
-      )}
     </>
   );
 }
