@@ -1,4 +1,4 @@
-// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降・E2E の仕入先の仕入・E2E の品目の収穫・E2E の区分の下書き・E2E の取引先と品目の販売・E2E の規格と仕入先の在庫の調整）を開発用 DB から消す（ADR 012 / F-021）
+// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降・E2E の仕入先の仕入・E2E の品目の収穫・E2E の区分の下書き・E2E の取引先と品目の販売・E2E の取引先の請求／支払・E2E の規格と仕入先の在庫の調整）を開発用 DB から消す（ADR 012 / F-021）
 // 向け先は preview と同じ Hyperdrive の手元の接続。手元（localhost）の、旧データ（postgres）でない DB だけに流す
 import postgres from "postgres";
 
@@ -44,6 +44,12 @@ export default async function globalTeardown() {
       // 棚卸などの調整（付帯は連鎖で消える）。E2E の規格・仕入先を指すので先に消す
       await tx`delete from inventory_adjustments where spec_id in (select id from specs where item_id in (${items}))
         or partner_id in (select id from partners where name like 'E2E%')`;
+      // E2E の取引先の請求／支払（調整行は連鎖で消える。削除したものも行は残るので状態で絞らない）。伝票が指すので伝票の後に消す
+      const units = tx`select id from settlement_units where partner_id in (select id from partners where name like 'E2E%')`;
+      await tx`alter table settlement_unit_versions disable trigger guard_append_only`;
+      await tx`delete from settlement_unit_versions where unit_id in (${units})`;
+      await tx`alter table settlement_unit_versions enable trigger guard_append_only`;
+      await tx`delete from settlement_units where id in (${units})`;
       await tx`delete from partners where name like 'E2E%'`;
       // 単価表の E2E の改定（2099 年以降）と、E2E の規格の単価
       await tx`delete from price_revision_lines where revision_id in (select id from price_revisions where effective_from >= '2099-01-01')
