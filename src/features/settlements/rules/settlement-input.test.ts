@@ -120,6 +120,12 @@ describe("保存の入力の変換（SaveSettlementUnitInput）", () => {
     expect(r.adjustments[0].unitPrice.isZero()).toBe(true);
   });
 
+  it("調整行の id は省けば null（新しい行）、保存済みの行は id を持つ", () => {
+    const id = "00000000-0000-4000-8000-0000000000a1";
+    const r = SaveSettlementUnitInput.parse({ ...filled(), adjustments: [adjustmentRow({}), adjustmentRow({ id })] });
+    expect(r.adjustments.map((a) => a.id)).toEqual([null, id]);
+  });
+
   it("対象取引の重複は選び直しの誤り", () => {
     const r = SaveSettlementUnitInput.safeParse({ ...filled(), documentIds: [DOC, DOC] });
     expect(r.success).toBe(false);

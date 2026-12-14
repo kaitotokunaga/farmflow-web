@@ -111,6 +111,8 @@ export const SaveSettlementUnitInput = z
     documentIds: z.array(Id),
     adjustments: z.array(
       z.object({
+        /** 保存済みの行の id（新しい行は null）。金額を計算し直すかの判定に使う */
+        id: Id.nullable().default(null),
         specId: Id,
         quantity: DecimalText,
         // 空の単価は 0（WinUI と同じ）

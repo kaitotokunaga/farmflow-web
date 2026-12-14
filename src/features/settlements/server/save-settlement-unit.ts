@@ -219,15 +219,21 @@ export async function saveSettlementUnit(
         .where(eq(settlementUnits.id, id));
     }
 
-    // 調整行の金額: 数量と単価が保存済みの行と同じなら保存済みの金額のまま（発行日・端数処理が変わっても。WinUI は
-    // 数量・単価を変えたときだけ計算し直す）。行は id を持たないので、数量と単価の組で保存済みの行に 1 つずつ当てる
-    const stored = existing === null ? [] : await readAdjustments(tx, id);
+    // 調整行の金額: 保存済みの行で、規格・数量・単価を変えていなければ保存済みの金額のまま（発行日・端数処理が変わっても）。
+    // 新しい行と変えた行だけ発行日の端数処理で計算する（WinUI Detail.xaml.cs:722・1758・1840・1848）。別の請求／支払の行 id は見つからない
+    const stored = new Map((existing === null ? [] : await readAdjustments(tx, id)).map((s) => [s.id, s]));
+    const inputIds = input.adjustments.flatMap((a) => (a.id === null ? [] : [a.id]));
+    if (new Set(inputIds).size !== inputIds.length || inputIds.some((x) => !stored.has(x))) throw notFound();
     const method = resolveRoundingMethod(await readRoundingRules(tx, side), side, input.issueDate);
     const lines = input.adjustments.map((a, i) => {
-      const i0 = stored.findIndex(
-        (s) => Decimal.parse(s.quantity).eq(a.quantity) && Decimal.parse(s.unitPrice).eq(a.unitPrice),
-      );
-      const kept = i0 < 0 ? null : stored.splice(i0, 1)[0];
+      const s = a.id === null ? undefined : stored.get(a.id);
+      const kept =
+        s !== undefined &&
+        s.specId === a.specId &&
+        Decimal.parse(s.quantity).eq(a.quantity) &&
+        Decimal.parse(s.unitPrice).eq(a.unitPrice)
+          ? s
+          : null;
       const spec = specOf.get(a.specId)!;
       return {
         unitId: id,

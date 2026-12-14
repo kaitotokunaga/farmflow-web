@@ -9,6 +9,7 @@ import { lineForm, purchaseForm, seedCategory, USER } from "./purchase-fixtures"
 export const STANDARD = "12121212-1212-1212-1212-121212121203";
 
 type AdjustmentForm = {
+  id?: string | null;
   specId: string;
   quantity: string;
   unitPrice: string;

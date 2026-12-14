@@ -15,7 +15,7 @@ import {
   settlementUnitVersions,
   settlementUnits,
 } from "@/platform/db/schema";
-import { CONFLICT_MESSAGE } from "@/platform/errors";
+import { CONFLICT_MESSAGE, NOT_FOUND_MESSAGE } from "@/platform/errors";
 import {
   harvestForm,
   harvestLine,
@@ -185,11 +185,12 @@ describe("saveSettlementUnit", () => {
     });
   });
 
-  test("調整行の金額: 変えていない行は、発行日を端数処理の切替の後にしても保存済みの金額のまま。変えた行と新しい行は新しい端数処理", async () => {
+  test("調整行の金額: 保存済みの行で規格・数量・単価を変えていなければ、発行日を端数処理の切替の後にしても保存済みの金額のまま。新しい行・変えた行は新しい端数処理", async () => {
     await withRollback(async (db) => {
       const s = await setup(db);
       await db.insert(roundingRules).values({ target: "payable", method: "ceiling", effectiveFrom: "2093-01-20" });
       const adj = await seedAdjustmentCategory(db);
+      const adj2 = await seedAdjustmentCategory(db);
       const r = await saveSettlementUnit(
         USER,
         settlementForm({
@@ -199,19 +200,22 @@ describe("saveSettlementUnit", () => {
           adjustments: [
             { specId: adj.specId, quantity: "1.5", unitPrice: "101" },
             { specId: adj.specId, quantity: "1.5", unitPrice: "103" },
+            { specId: adj.specId, quantity: "1.5", unitPrice: "107" },
+            { specId: adj.specId, quantity: "1.5", unitPrice: "109" },
           ],
         }),
         db,
       );
-      const amounts = async () =>
-        (
-          await db
-            .select({ amount: settlementAdjustmentLines.amount })
-            .from(settlementAdjustmentLines)
-            .where(eq(settlementAdjustmentLines.unitId, r.id))
-            .orderBy(asc(settlementAdjustmentLines.lineNo))
-        ).map((l) => l.amount);
-      expect(await amounts()).toEqual([151, 154]);
+      const rows = () =>
+        db
+          .select({ id: settlementAdjustmentLines.id, amount: settlementAdjustmentLines.amount })
+          .from(settlementAdjustmentLines)
+          .where(eq(settlementAdjustmentLines.unitId, r.id))
+          .orderBy(asc(settlementAdjustmentLines.lineNo));
+      const saved = await rows();
+      // 切り捨て: 151.5 → 151、154.5 → 154、160.5 → 160、163.5 → 163
+      expect(saved.map((l) => l.amount)).toEqual([151, 154, 160, 163]);
+      const [a, b, c] = saved.map((l) => l.id);
       await saveSettlementUnit(
         USER,
         settlementForm({
@@ -221,16 +225,36 @@ describe("saveSettlementUnit", () => {
           id: r.id,
           version: 1,
           adjustments: [
-            { specId: adj.specId, quantity: "1.5", unitPrice: "101" },
-            { specId: adj.specId, quantity: "1.5", unitPrice: "105" },
+            { id: a, specId: adj.specId, quantity: "1.5", unitPrice: "101" },
+            { id: b, specId: adj.specId, quantity: "1.5", unitPrice: "105" },
+            { id: c, specId: adj2.specId, quantity: "1.5", unitPrice: "107" },
+            // 4 行目を消して、同じ数量・単価の新しい行を足した
+            { specId: adj.specId, quantity: "1.5", unitPrice: "109" },
             { specId: adj.specId, quantity: "0.5", unitPrice: "103" },
           ],
         }),
         db,
       );
-      // 1 行目は変えていない（151 のまま）、2 行目は単価を変えた（157.5 → 158）、3 行目は新しい（51.5 → 52）
-      expect(await amounts()).toEqual([151, 158, 52]);
-      expect((await unitRow(db, r.id)).adjustmentsTotal).toBe(151 + 158 + 52);
+      // 変えていない行は 151 のまま。単価を変えた行（157.5 → 158）・規格だけ替えた行（160.5 → 161）・
+      // 足し直した行（163.5 → 164）・新しい行（51.5 → 52）は切り上げ
+      expect((await rows()).map((l) => l.amount)).toEqual([151, 158, 161, 164, 52]);
+      expect((await unitRow(db, r.id)).adjustmentsTotal).toBe(151 + 158 + 161 + 164 + 52);
+
+      // 別の請求／支払の行 id は見つからない
+      const other = await saveSettlementUnit(USER, settlementForm({ side: "payable", partnerId: s.partnerId }), db);
+      await expect(
+        saveSettlementUnit(
+          USER,
+          settlementForm({
+            side: "payable",
+            partnerId: s.partnerId,
+            id: other.id,
+            version: 1,
+            adjustments: [{ id: a, specId: adj.specId, quantity: "1.5", unitPrice: "101" }],
+          }),
+          db,
+        ),
+      ).rejects.toThrow(NOT_FOUND_MESSAGE);
     });
   });
 
@@ -254,6 +278,10 @@ describe("saveSettlementUnit", () => {
       expect(same.unitNumber).toBe("PAY-209301-001");
       const moved = await edit({ issueDate: "2093-02-01", version: 2, renumberConfirmed: true });
       expect(moved.unitNumber).toBe("PAY-209302-001");
+      // 前の月へ戻すのも付け直し（確認が要り、その月の次の連番）
+      await expect(edit({ issueDate: "2093-01-20", version: 3 })).rejects.toThrow(RENUMBER_REQUIRED_MESSAGE);
+      const back = await edit({ issueDate: "2093-01-20", version: 3, renumberConfirmed: true });
+      expect(back.unitNumber).toBe("PAY-209301-002");
     });
   });
 
@@ -289,7 +317,7 @@ describe("saveSettlementUnit", () => {
     });
   });
 
-  test("交付の切替の版: 端数処理の世代が変わっても、金額と税は 1 つ前の版の写しで、交付ステータスだけ違う", async () => {
+  test("交付の切替は今の端数処理で締め直す: 世代を足した後に交付済にすると税と金額の列・版は新しい世代の値で、交付済のまま", async () => {
     await withRollback(async (db) => {
       const s = await setup(db);
       // 7 × 143 = 1001 → 税 100.1（切り捨て 100・切り上げ 101）
@@ -301,14 +329,33 @@ describe("saveSettlementUnit", () => {
       );
       await db.insert(roundingRules).values({ target: "payable", method: "ceiling", effectiveFrom: "2093-01-15" });
       const before = await latest(db, r.id);
+      expect(before.taxBuckets[0].taxAmount).toBe(100);
       const t = await setDeliveryStatus(USER, { id: r.id, version: 1, to: "delivered" }, db);
       expect(t.version).toBe(2);
+      expect(await unitRow(db, r.id)).toMatchObject({
+        taxTotal: 101,
+        clearingAmount: 1102,
+        deliveryStatus: "delivered",
+      });
       const after = await latest(db, r.id);
-      expect(after.amounts).toEqual(before.amounts);
-      expect(after.taxBuckets).toEqual(before.taxBuckets);
-      expect(after.taxBuckets[0].taxAmount).toBe(100);
+      expect(after.taxBuckets[0].taxAmount).toBe(101);
+      expect(after.amounts.taxTotal).toBe(101);
       expect(after.header).toEqual({ ...before.header, deliveryStatus: "delivered" });
       expect((await versions(db, r.id)).map((v) => v.change)).toEqual(["created", "updated"]);
+    });
+  });
+
+  test("交付済の支払: 端数処理の世代を足した後に中身を変えずに保存すると、金額は新しい世代で交付済のまま", async () => {
+    await withRollback(async (db) => {
+      const s = await setup(db);
+      const p = await seedPurchase(db, s.c, { partnerId: s.partnerId, quantity: "7", unitPrice: "143" });
+      const form = (version: number | null, id: string | null = null) =>
+        settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [p.id], id, version });
+      const r = await saveSettlementUnit(USER, form(null), db);
+      await setDeliveryStatus(USER, { id: r.id, version: 1, to: "delivered" }, db);
+      await db.insert(roundingRules).values({ target: "payable", method: "ceiling", effectiveFrom: "2093-01-15" });
+      await saveSettlementUnit(USER, form(2, r.id), db);
+      expect(await unitRow(db, r.id)).toMatchObject({ taxTotal: 101, deliveryStatus: "delivered" });
     });
   });
 

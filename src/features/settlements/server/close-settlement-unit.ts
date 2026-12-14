@@ -32,7 +32,13 @@ import { appendVersion, type VersionChange } from "@/platform/tx/version";
 
 import { deliveryAfterClose, printContentChanged, type PrintContent } from "../rules/delivery-status";
 import { pruneLayout } from "../rules/print-layout";
-import { closeSettlement, type RoundingRuleRow, type Side, type TaxCategoryRates } from "../rules/settlement-close";
+import {
+  closeSettlement,
+  type CloseResult,
+  type RoundingRuleRow,
+  type Side,
+  type TaxCategoryRates,
+} from "../rules/settlement-close";
 import { cashLockedMessage, type AdjustmentLine } from "../rules/settlement-input";
 import { buildVersionContent, type SourceDocument, type SourceLine } from "../rules/version-content";
 import {
@@ -211,9 +217,10 @@ export const readRoundingRules = (db: Db, side: Side): Promise<RoundingRuleRow[]
     .where(eq(roundingRules.target, side));
 
 /** 保存済みの調整行（line_no 順） */
-export async function readAdjustments(db: Db, unitId: string): Promise<AdjustmentLine[]> {
+export async function readAdjustments(db: Db, unitId: string): Promise<(AdjustmentLine & { id: string })[]> {
   return db
     .select({
+      id: settlementAdjustmentLines.id,
       specId: settlementAdjustmentLines.specId,
       name: settlementAdjustmentLines.name,
       quantity: settlementAdjustmentLines.quantity,
@@ -266,35 +273,62 @@ export async function guardCashActivity(db: Db, unitId: string, side: Side): Pro
   if (a.allocations || a.offsets || a.carryovers) throw new BusinessError("rule_violation", cashLockedMessage(side));
 }
 
-/** 印字に出る今の中身。無ければ null。締めた金額は列の値 */
+/** 印字に出る今の中身を、今の所属・調整行・端数処理・税率で締め直して出す（列の値は使わない）。WinUI は詳細を開くときに計算し直すので、保存の「前」はこの値（Detail.xaml.cs:389-390）。無ければ null */
 export async function readPrintContent(tx: Db, unitId: string): Promise<PrintContent | null> {
-  const [u] = await tx.select().from(settlementUnits).where(eq(settlementUnits.id, unitId));
-  if (!u) return null;
-  const table = u.side === "receivable" ? salesDocuments : purchaseDocuments;
-  const docs = await tx.select({ id: table.id }).from(table).where(memberOf(u.side, unitId));
-  return {
-    name: u.name,
-    issueDate: u.issueDate,
-    transferDueDate: u.transferDueDate,
-    memo: u.memo,
-    sealChoice: u.sealChoice,
-    partnerId: u.partnerId,
-    documentIds: docs.map((d) => d.id),
-    amounts: {
-      documentsTotal: u.documentsTotal,
-      adjustmentsTotal: u.adjustmentsTotal,
-      taxTotal: u.taxTotal,
-      clearingAmount: u.clearingAmount,
-      offsetAmount: u.offsetAmount,
-      carryoverAmount: u.carryoverAmount,
-      targetAmount: u.targetAmount,
-    },
-    adjustments: await readAdjustments(tx, unitId),
-    printLayout: parseLayout(u.printLayout),
-  };
+  const [found] = await tx
+    .select({ id: settlementUnits.id })
+    .from(settlementUnits)
+    .where(eq(settlementUnits.id, unitId));
+  if (!found) return null;
+  const src = await readCloseSources(tx, unitId);
+  return printContentOf(src, closeOf(src));
 }
 
-/** 最新の版の snapshot を写し、header だけ今の行で差し替える（交付の切替と削除。計算し直さない） */
+type CloseSources = Awaited<ReturnType<typeof readCloseSources>>;
+
+/** 今の端数処理・税率で締める。清算 1 は充当・相殺・繰越が無い（guardCashActivity で確かめる） */
+const closeOf = (src: CloseSources) =>
+  closeSettlement({
+    side: src.unit.side,
+    issueDate: src.unit.issueDate,
+    roundingRules: src.roundingRules,
+    taxCategories: src.taxCategories,
+    documents: src.documents.map((d) => ({ date: d.date, lines: d.lines })),
+    adjustments: src.adjustments,
+    allocations: [],
+    offsets: [],
+    carryovers: [],
+    hasBeenFullySettled: src.unit.hasBeenFullySettled,
+  });
+
+/** 締めた金額の列（未確定の旗は列を持たない。版の amounts にだけ入る） */
+const amountColumns = (a: CloseResult["amounts"]) => ({
+  documentsTotal: a.documentsTotal,
+  adjustmentsTotal: a.adjustmentsTotal,
+  taxTotal: a.taxTotal,
+  clearingAmount: a.clearingAmount,
+  offsetAmount: a.offsetAmount,
+  carryoverAmount: a.carryoverAmount,
+  targetAmount: a.targetAmount,
+});
+
+const printContentOf = (src: CloseSources, close: CloseResult): PrintContent => {
+  const amounts = amountColumns(close.amounts);
+  return {
+    name: src.unit.name,
+    issueDate: src.unit.issueDate,
+    transferDueDate: src.unit.transferDueDate,
+    memo: src.unit.memo,
+    sealChoice: src.unit.sealChoice,
+    partnerId: src.unit.partnerId,
+    documentIds: src.documents.map((d) => d.id),
+    amounts,
+    adjustments: src.adjustments,
+    printLayout: parseLayout(src.unit.printLayout),
+  };
+};
+
+/** 最新の版の snapshot を写し、header だけ今の行で差し替える（削除。WinUI の取消も締め直さず最新の金額を写す） */
 export async function copyLatestSnapshot(tx: Db, unit: UnitRow): Promise<SettlementVersionSnapshot> {
   const [latest] = await tx
     .select({ snapshot: settlementUnitVersions.snapshot })
@@ -331,39 +365,16 @@ export async function closeSettlementUnit(
   const { unit, documents, adjustments } = src;
   await guardCashActivity(tx, unitId, unit.side);
 
-  const close = closeSettlement({
-    side: unit.side,
-    issueDate: unit.issueDate,
-    roundingRules: src.roundingRules,
-    taxCategories: src.taxCategories,
-    documents: documents.map((d) => ({ date: d.date, lines: d.lines })),
-    adjustments,
-    // 清算 1 は充当・相殺・繰越が無い（guardCashActivity で確かめた）
-    allocations: [],
-    offsets: [],
-    carryovers: [],
-    hasBeenFullySettled: unit.hasBeenFullySettled,
-  });
-  const a = close.amounts; // 未確定の旗は列を持たない（版の amounts にだけ入る）
+  const close = closeOf(src);
   const { resetsDelivery, ...state } = close.state;
   await tx
     .update(settlementUnits)
-    .set({
-      documentsTotal: a.documentsTotal,
-      adjustmentsTotal: a.adjustmentsTotal,
-      taxTotal: a.taxTotal,
-      clearingAmount: a.clearingAmount,
-      offsetAmount: a.offsetAmount,
-      carryoverAmount: a.carryoverAmount,
-      targetAmount: a.targetAmount,
-      ...state,
-    })
+    .set({ ...amountColumns(close.amounts), ...state })
     .where(eq(settlementUnits.id, unitId));
 
-  const after = await readPrintContent(tx, unitId);
   const deliveryStatus = deliveryAfterClose(unit.deliveryStatus, {
     reclosedByDocument: change === "reclosed",
-    printChanged: change === "updated" && printContentChanged(opts?.printBefore ?? null, after!),
+    printChanged: change === "updated" && printContentChanged(opts?.printBefore ?? null, printContentOf(src, close)),
     resetsDelivery,
   });
   if (deliveryStatus !== unit.deliveryStatus) {

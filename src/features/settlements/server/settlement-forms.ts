@@ -67,7 +67,8 @@ export type SettlementFormData = {
         cashProgress: CashProgress;
         statusResetWarning: boolean;
         printLayout: PrintLayout;
-        adjustments: AdjustmentLine[];
+        /** id は保存済みの行の id（保存の入力に返すと、変えていない行は保存済みの金額のまま） */
+        adjustments: (AdjustmentLine & { id: string })[];
       });
   partners: { id: string; name: string }[];
   documents: SourceDocument[];
