@@ -26,6 +26,8 @@ export const SAVE_MESSAGES = {
   supplierRequired: "仕入先は必須です。",
   nameRequired: "名称は必須です。",
   adjustmentQuantity: "調整明細の数量は0以外を入力してください。",
+  /** Web で足す。画面は品目の無い新しい行を送らない（WinUI IsCompleteLine）ので、サーバーに直接来たときだけ */
+  adjustmentItemRequired: "調整明細の品目を選んでください。",
   issueDateRequired: "発行日は必須です。",
   transferDueDateRequired: "振込期日は必須です。",
   transferDueBeforeIssue: "振込期日は発行日以降を選んでください。",
@@ -82,7 +84,7 @@ export function adjustmentAmount(
  * 新しい行と変えた行だけ発行日の端数処理で計算する（WinUI Detail.xaml.cs:722・1758・1840・1848）。画面の入力中とサーバーの保存で同じ
  */
 export function editedAdjustmentAmount(
-  row: { specId: string; quantity: Decimal; unitPrice: Decimal },
+  row: { specId: string | null; quantity: Decimal; unitPrice: Decimal },
   stored: {
     specId: string | null;
     quantity: string;
@@ -93,7 +95,8 @@ export function editedAdjustmentAmount(
   method: RoundingMethod,
 ): { sign: "add" | "subtract"; amount: number } {
   return stored !== null &&
-    stored.specId === row.specId &&
+    // 品目の無い行（spec_id NULL・区分を変えて品目が外れた行）は品目を変えていないと見る（WinUI は区分の変更で計算し直さない。Detail.xaml.cs:1731-1736）
+    (!row.specId || stored.specId === row.specId) &&
     Decimal.parse(stored.quantity).eq(row.quantity) &&
     Decimal.parse(stored.unitPrice).eq(row.unitPrice)
     ? { sign: stored.sign, amount: stored.amount }
@@ -136,7 +139,8 @@ export const SaveSettlementUnitInput = z
       z.object({
         /** 保存済みの行の id（新しい行は null）。金額を計算し直すかの判定に使う */
         id: Id.nullable().default(null),
-        specId: Id,
+        /** 品目の無い保存済みの行（旧データ・区分を変えて品目が外れた行）だけ null（WinUI は名前の写しで保存する） */
+        specId: z.preprocess((x) => (x === "" ? null : x), Id.nullable()),
         quantity: DecimalText,
         // 空の単価は 0（WinUI と同じ）
         unitPrice: DecimalText,
@@ -153,6 +157,7 @@ export const SaveSettlementUnitInput = z
       issue(v.side === "receivable" ? SAVE_MESSAGES.customerRequired : SAVE_MESSAGES.supplierRequired, ["partnerId"]);
     if (v.name.trim() === "") issue(SAVE_MESSAGES.nameRequired, ["name"]);
     v.adjustments.forEach((a, i) => {
+      if (a.specId === null && a.id === null) issue(SAVE_MESSAGES.adjustmentItemRequired, ["adjustments", i, "specId"]);
       if (a.quantity === null || a.quantity.isZero())
         issue(SAVE_MESSAGES.adjustmentQuantity, ["adjustments", i, "quantity"]);
     });
@@ -183,6 +188,7 @@ const REQUIRED_MESSAGES: readonly string[] = [
   SAVE_MESSAGES.customerRequired,
   SAVE_MESSAGES.supplierRequired,
   SAVE_MESSAGES.nameRequired,
+  SAVE_MESSAGES.adjustmentItemRequired,
   SAVE_MESSAGES.adjustmentQuantity,
   SAVE_MESSAGES.issueDateRequired,
   SAVE_MESSAGES.transferDueDateRequired,

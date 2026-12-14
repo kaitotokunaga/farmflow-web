@@ -155,7 +155,7 @@ export async function saveSettlementUnit(
         ),
       );
     if (!partner) throw notFound();
-    const specIds = [...new Set(input.adjustments.map((a) => a.specId))];
+    const specIds = [...new Set(input.adjustments.flatMap((a) => (a.specId === null ? [] : [a.specId])))];
     const specRows =
       specIds.length === 0
         ? []
@@ -222,22 +222,35 @@ export async function saveSettlementUnit(
     const stored = new Map((existing === null ? [] : await readAdjustments(tx, id)).map((s) => [s.id, s]));
     const inputIds = input.adjustments.flatMap((a) => (a.id === null ? [] : [a.id]));
     if (new Set(inputIds).size !== inputIds.length || inputIds.some((x) => !stored.has(x))) throw notFound();
+    // 品目の無い保存済みの行（spec_id NULL）は保存済みの名前・単位のまま（WinUI ToDomainLine の SnapshotName）
+    const storedUnits = new Map(
+      (existing === null
+        ? []
+        : await tx
+            .select({ id: settlementAdjustmentLines.id, measureUnitId: settlementAdjustmentLines.measureUnitId })
+            .from(settlementAdjustmentLines)
+            .where(eq(settlementAdjustmentLines.unitId, id))
+      ).map((r) => [r.id, r.measureUnitId]),
+    );
     const method = resolveRoundingMethod(await readRoundingRules(tx, side), side, input.issueDate);
     const lines = input.adjustments.map((a, i) => {
-      const spec = specOf.get(a.specId)!;
+      const s = a.id === null ? undefined : stored.get(a.id);
+      const spec = a.specId === null ? null : specOf.get(a.specId)!;
+      // 品目の無い新しい行は入力の検証で止まるので、ここに来るのは保存済みの行だけ
+      if (spec === null && s === undefined) throw notFound();
       return {
         unitId: id,
         lineNo: i + 1,
         specId: a.specId,
-        name: itemSpecLabel(spec.itemName, spec.specName),
+        name: spec ? itemSpecLabel(spec.itemName, spec.specName) : s!.name,
         quantity: a.quantity.toString(),
-        measureUnitId: spec.measureUnitId,
-        unitName: spec.unitName,
+        measureUnitId: spec ? spec.measureUnitId : (storedUnits.get(a.id!) ?? null),
+        unitName: spec ? spec.unitName : s!.unitName,
         unitPrice: a.unitPrice.toString(),
         unitPriceTaxMode: a.unitPriceTaxMode,
         taxCategoryId: a.taxCategoryId,
         memo: null,
-        ...editedAdjustmentAmount(a, (a.id === null ? undefined : stored.get(a.id)) ?? null, method),
+        ...editedAdjustmentAmount(a, s ?? null, method),
       };
     });
     await tx.delete(settlementAdjustmentLines).where(eq(settlementAdjustmentLines.unitId, id));

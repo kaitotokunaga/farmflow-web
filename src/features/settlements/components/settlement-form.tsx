@@ -18,6 +18,7 @@ import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 import { needsRenumber } from "@/core/document-number";
 import { resolveRoundingMethod } from "@/core/money-rounding";
+import { resolveUnitPrice } from "@/core/unit-price";
 import { REDUCED_TAX_CATEGORY_ID } from "@/core/tax-categories";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
@@ -113,6 +114,7 @@ export function SettlementForm({
       id: a.id,
       categoryName: categoryOf(a.specId),
       specId: a.specId ?? "",
+      snapshotName: a.name,
       quantity: Decimal.parse(a.quantity).toKey(),
       unitPrice: Decimal.parse(a.unitPrice).toKey(),
       unitPriceTaxMode: a.unitPriceTaxMode,
@@ -153,8 +155,8 @@ export function SettlementForm({
     const a = amountOf(r);
     return a === null ? "" : a === "too_large" ? AMOUNT_TOO_LARGE_MESSAGE : adjustmentRowAmountText(a);
   };
-  // 品目か数量が空の新しい行は保存の入力に入れない（WinUI IsCompleteLine に数量の空を足す）。保存済みの行は落とさない（黙って消えるため）
-  const sentRows = rows.filter((r) => r.id !== null || (r.specId !== "" && r.quantity.trim() !== ""));
+  // 品目の無い新しい行は保存の入力に入れない（WinUI IsCompleteLine）。数量が空・0 の行は送り「調整明細の数量は0以外を入力してください。」で止める
+  const sentRows = rows.filter((r) => r.id !== null || r.specId !== "");
 
   const summaryAdjustments = sentRows.flatMap((r) => {
     const a = amountOf(r);
@@ -197,6 +199,24 @@ export function SettlementForm({
     const { category, ratePercent } = rateOn(data.taxCategories, o.id, today);
     return { id: o.id, label: category ? taxRateText(category, ratePercent) : o.name };
   });
+
+  /** 区分を選ぶと品目を外し税率を区分の既定に、品目を選ぶと単価を単価マスタから入れる（WinUI Detail.xaml.cs:1731-1736・1756-1771） */
+  function linePatch(patch: Partial<AdjustmentRow>): Partial<AdjustmentRow> {
+    if (patch.categoryName !== undefined) {
+      const item = data.adjustmentItems.find((i) => i.categoryName === patch.categoryName);
+      return { ...patch, taxCategoryId: item?.categoryDefaultTaxCategoryId ?? REDUCED_TAX_CATEGORY_ID };
+    }
+    if (patch.specId) {
+      const price = resolveUnitPrice(
+        data.prices,
+        patch.specId,
+        issueDate,
+        side === "receivable" ? "sales" : "purchase",
+      );
+      return { ...patch, unitPrice: String(price) };
+    }
+    return patch;
+  }
 
   function selectPartner(partnerId: string) {
     setHeader((h) => ({ ...h, partnerId }));
@@ -419,7 +439,7 @@ export function SettlementForm({
         items={data.adjustmentItems}
         taxOptions={taxOptions}
         amountText={amountText}
-        onChange={(key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)))}
+        onChange={(key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...linePatch(patch) } : r)))}
         onAdd={() =>
           setRows((rs) => [
             ...rs,
@@ -428,7 +448,9 @@ export function SettlementForm({
               id: null,
               categoryName: "",
               specId: "",
-              quantity: "",
+              snapshotName: null,
+              // 数量の既定は 1（WinUI Detail.xaml.cs:103）
+              quantity: "1",
               unitPrice: "",
               unitPriceTaxMode: "exclusive",
               taxCategoryId: REDUCED_TAX_CATEGORY_ID,

@@ -156,6 +156,64 @@ describe("saveSettlementUnit", () => {
     });
   });
 
+  test("品目の無い保存済みの調整行（spec_id NULL）は名前・単位・保存済みの金額のまま保存できる（WinUI の SnapshotName）", async () => {
+    await withRollback(async (db) => {
+      const s = await setup(db);
+      const adj = await seedAdjustmentCategory(db);
+      const r = await saveSettlementUnit(
+        USER,
+        settlementForm({
+          side: "payable",
+          partnerId: s.partnerId,
+          adjustments: [{ specId: adj.specId, quantity: "1.5", unitPrice: "-300" }],
+        }),
+        db,
+      );
+      // 旧データの形にする: 品目なし・金額は今の端数処理と違う値
+      await db
+        .update(settlementAdjustmentLines)
+        .set({ specId: null, amount: 449 })
+        .where(eq(settlementAdjustmentLines.unitId, r.id));
+      const [before] = await db
+        .select()
+        .from(settlementAdjustmentLines)
+        .where(eq(settlementAdjustmentLines.unitId, r.id));
+      await saveSettlementUnit(
+        USER,
+        settlementForm({
+          side: "payable",
+          partnerId: s.partnerId,
+          id: r.id,
+          version: r.version,
+          memo: "直した",
+          adjustments: [{ id: before.id, specId: null, quantity: "1.5", unitPrice: "-300" }],
+        }),
+        db,
+      );
+      const [after] = await db
+        .select()
+        .from(settlementAdjustmentLines)
+        .where(eq(settlementAdjustmentLines.unitId, r.id));
+      expect(after).toMatchObject({
+        specId: null,
+        name: before.name,
+        unitName: before.unitName,
+        measureUnitId: before.measureUnitId,
+        sign: "subtract",
+        amount: 449,
+      });
+      expect((await unitRow(db, r.id)).adjustmentsTotal).toBe(-449);
+      // 品目の無い新しい行は入力の検証で止まる
+      expect(() =>
+        settlementForm({
+          side: "payable",
+          partnerId: s.partnerId,
+          adjustments: [{ specId: null, quantity: "1", unitPrice: "1" }],
+        }),
+      ).toThrow("調整明細の品目を選んでください。");
+    });
+  });
+
   test("調整行: 1.5 × -300 は減算の 450 で、調整額合計は -450。名称は品目名", async () => {
     await withRollback(async (db) => {
       const s = await setup(db);

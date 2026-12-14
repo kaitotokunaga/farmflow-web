@@ -10,7 +10,7 @@ export const STANDARD = "12121212-1212-1212-1212-121212121203";
 
 type AdjustmentForm = {
   id?: string | null;
-  specId: string;
+  specId: string | null;
   quantity: string;
   unitPrice: string;
   unitPriceTaxMode?: "exclusive" | "inclusive";

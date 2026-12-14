@@ -167,3 +167,42 @@ describe("保存の入力の細部", () => {
     });
   });
 });
+
+describe("調整行の品目と数量（WinUI IsCompleteLine・Detail.xaml.cs:3480）", () => {
+  const ROW = "aaaaaaaa-0000-4000-8000-000000000030";
+  it("品目のある行で数量が空なら「調整明細の数量は0以外を入力してください。」で止める", () => {
+    expect(firstSaveIssue({ ...filled(), adjustments: [adjustmentRow({ quantity: "" })] })).toEqual({
+      title: "入力不足",
+      message: "調整明細の数量は0以外を入力してください。",
+    });
+  });
+  it("品目の無い新しい行は日本語の文言で止める（画面は送らない）", () => {
+    expect(firstSaveIssue({ ...filled(), adjustments: [adjustmentRow({ specId: "" })] })).toEqual({
+      title: "入力不足",
+      message: "調整明細の品目を選んでください。",
+    });
+    expect(firstSaveIssue({ ...filled(), adjustments: [adjustmentRow({ specId: null })] })?.message).toBe(
+      "調整明細の品目を選んでください。",
+    );
+  });
+  it("品目の無い保存済みの行（spec_id NULL）は通り、specId は null", () => {
+    const r = SaveSettlementUnitInput.parse({ ...filled(), adjustments: [adjustmentRow({ id: ROW, specId: "" })] });
+    expect(r.adjustments[0].specId).toBeNull();
+  });
+  it("品目の無い保存済みの行は、数量・単価が同じなら保存済みの符号つきの金額のまま（区分を変えて品目が外れても）", () => {
+    const stored = { quantity: "1.0000", unitPrice: "-500.5000", sign: "subtract" as const, amount: 500 };
+    const row = { specId: null, quantity: d("1"), unitPrice: d("-500.5") };
+    expect(editedAdjustmentAmount(row, { ...stored, specId: null }, "floor")).toEqual({
+      sign: "subtract",
+      amount: 500,
+    });
+    expect(editedAdjustmentAmount(row, { ...stored, specId: SPEC }, "floor")).toEqual({
+      sign: "subtract",
+      amount: 500,
+    });
+    expect(editedAdjustmentAmount({ ...row, quantity: d("2") }, { ...stored, specId: null }, "floor")).toEqual({
+      sign: "subtract",
+      amount: 1001,
+    });
+  });
+});

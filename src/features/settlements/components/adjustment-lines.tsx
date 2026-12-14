@@ -16,6 +16,8 @@ export type AdjustmentRow = {
   /** 保存済みの行の id（新しい行は null） */
   id: string | null;
   categoryName: string;
+  /** 保存済みの行の名前（品目の無い行はこれを出す） */
+  snapshotName: string | null;
   specId: string;
   quantity: string;
   unitPrice: string;
@@ -89,7 +91,7 @@ export function AdjustmentLines({
                     value={r.specId}
                     onChange={(e) => onChange(r.key, { specId: e.target.value })}
                   >
-                    <option value="">（選択）</option>
+                    <option value="">{(r.specId === "" && r.snapshotName) || "（選択）"}</option>
                     {items
                       .filter((it) => it.categoryName === r.categoryName)
                       .map((it) => (

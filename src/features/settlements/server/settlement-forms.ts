@@ -4,10 +4,13 @@ import "server-only";
 import { and, asc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { itemSpecLabel } from "@/core/list-query";
+import type { RevisionPrice } from "@/core/unit-price";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   itemCategories,
   items,
+  priceRevisionLines,
+  priceRevisions,
   purchaseDocuments,
   purchaseLines,
   salesDocuments,
@@ -72,7 +75,16 @@ export type SettlementFormData = {
       });
   partners: { id: string; name: string }[];
   documents: SourceDocument[];
-  adjustmentItems: { specId: string; categoryName: string; label: string; unitName: string }[];
+  /** categoryDefaultTaxCategoryId は区分を選んだときの税率の既定（WinUI Detail.xaml.cs:1735-1736） */
+  adjustmentItems: {
+    specId: string;
+    categoryName: string;
+    categoryDefaultTaxCategoryId: string;
+    label: string;
+    unitName: string;
+  }[];
+  /** 調整の品目の単価の改定（品目を選んだときの単価の既定。WinUI ApplyLineDefaultsFromSpec） */
+  prices: RevisionPrice[];
   taxCategories: TaxCategoryRates[];
   taxOptions: { id: string; name: string }[];
   roundingRules: RoundingRuleRow[];
@@ -116,6 +128,7 @@ export async function getSettlementForm(
     .select({
       specId: specs.id,
       categoryName: itemCategories.name,
+      categoryDefaultTaxCategoryId: itemCategories.defaultTaxCategoryId,
       itemName: items.name,
       specName: sql<string | null>`CASE WHEN ${specs.isBase} THEN NULL ELSE ${specs.name} END`,
       unitName: units.name,
@@ -159,6 +172,21 @@ export async function getSettlementForm(
     )
     .orderBy(asc(taxCategories.sortOrder), asc(taxCategories.name));
 
+  const specIds = itemRows.map((r) => r.specId);
+  const prices =
+    specIds.length === 0
+      ? []
+      : await db
+          .select({
+            effectiveFrom: priceRevisions.effectiveFrom,
+            specId: priceRevisionLines.specId,
+            purchaseUnitPrice: priceRevisionLines.purchaseUnitPrice,
+            salesUnitPrice: priceRevisionLines.salesUnitPrice,
+          })
+          .from(priceRevisionLines)
+          .innerJoin(priceRevisions, eq(priceRevisions.id, priceRevisionLines.revisionId))
+          .where(inArray(priceRevisionLines.specId, specIds));
+
   return {
     side,
     unit: unit
@@ -188,9 +216,11 @@ export async function getSettlementForm(
     adjustmentItems: itemRows.map((r) => ({
       specId: r.specId,
       categoryName: r.categoryName,
+      categoryDefaultTaxCategoryId: r.categoryDefaultTaxCategoryId,
       label: itemSpecLabel(r.itemName, r.specName),
       unitName: r.unitName,
     })),
+    prices,
     taxCategories: await readTaxCategories(db),
     taxOptions,
     roundingRules: await readRoundingRules(db, side),
