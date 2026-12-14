@@ -1,4 +1,5 @@
 // 責務: 請求書／支払明細書の印刷用 DTO の組み立てを固定する。WinUI 版 SettlementPrintAssemblerTests（FarmFlow.Domain.Tests/SettlementPrintAssemblerTests.cs）21 件の移植
+// 2026-12-14 凍結の中身のキーを確かめる 8 件（未確定の印・調整行・内税の調整行・金額と締めの一致・並び・規格表示 2・納品日）は src/features/settlements/rules/version-content.test.ts へ移して消した
 // 注: SettlementPrintText／SettlementPrintHtml（FarmFlowPrinting。印刷段階）を呼ぶ検査だけ省いた。省いた箇所には「印刷段階」と書いた。
 import { describe, expect, it } from "vitest";
 import { Decimal } from "@/core/decimal";
@@ -6,28 +7,18 @@ import { createLineAuxiliaryQuantity, createSalesDocument, createSalesLine } fro
 import {
   createSettlementAllocation,
   createSettlementEntry,
-  createSettlementPrintLineSpec,
   createSettlementPrintMergeGroup,
   createSettlementPrintMergeMember,
   createSettlementUnit,
-  createSettlementUnitLine,
 } from "../entities/inventory-and-settlements";
 import { createCompanyProfile, createPartner } from "../entities/masters";
-import {
-  DeliveryStatus,
-  ReconciliationStatus,
-  SettlementEntryKind,
-  SettlementUnitKind,
-  SettlementUnitLineSign,
-  UnitPriceTaxMode,
-} from "../enums/domain-enums";
+import { DeliveryStatus, ReconciliationStatus, SettlementEntryKind, SettlementUnitKind } from "../enums/domain-enums";
 import { SettlementPrintLineKind } from "../models/settlement-print-document";
 import { InMemoryAppDataStore } from "../store/in-memory-app-data-store";
 import { purchase, sale, standardLine, TestCatalog } from "../testing/test-catalog";
 import { WellKnownTaxCategories } from "../well-known-tax-categories";
 import * as SettlementBalanceService from "./settlement-balance-service";
 import * as SettlementPrintAssembler from "./settlement-print-assembler";
-import * as SettlementTaxService from "./settlement-tax-service";
 
 type Store = InMemoryAppDataStore;
 const D = (n: number) => Decimal.fromInt(n);
@@ -359,47 +350,6 @@ describe("SettlementPrintAssemblerTests", () => {
     expect(s.lines[1].quantity.eq(D(5))).toBe(true);
   });
 
-  it("Spec_off_hides_spec_on_unmerged_line", () => {
-    const store = TestCatalog.create();
-    const s = saleOf(store, "2026-08-10", "S-202608-003", 2, 150, 300);
-    store.upsertSales(s, ...NO_CASCADE);
-    const unit = createSettlementUnit({
-      kind: SettlementUnitKind.Receivable,
-      partnerId: C.CustomerId,
-      issueDate: "2026-08-20",
-      documentIds: [s.id],
-      printLineSpecs: [createSettlementPrintLineSpec({ documentId: s.id, lineId: s.lines[0].id, showSpec: false })],
-    });
-
-    const doc = SettlementPrintAssembler.build(store, unit, OUTPUT);
-    expect(doc.lines).toHaveLength(1);
-    expect(doc.lines[0].name).toBe("紅はるか");
-  });
-
-  it("Unmerged_line_follows_category_print_spec_default", () => {
-    const store = TestCatalog.create();
-    const s = saleOf(store, "2026-08-10", "S-202608-011", 2, 150, 300);
-    store.upsertSales(s, ...NO_CASCADE);
-    const unit = createSettlementUnit({
-      kind: SettlementUnitKind.Receivable,
-      partnerId: C.CustomerId,
-      issueDate: "2026-08-20",
-      documentIds: [s.id],
-    });
-
-    const before = SettlementPrintAssembler.build(store, unit, OUTPUT);
-    expect(before.lines).toHaveLength(1);
-    expect(before.lines[0].name).toBe("紅はるか：2L");
-
-    const category = store.findItemCategory(InMemoryAppDataStore.SweetPotatoCategoryId)!;
-    category.printSpecOnDocuments = false;
-    store.upsertItemCategory(category);
-
-    const after = SettlementPrintAssembler.build(store, unit, OUTPUT);
-    expect(after.lines).toHaveLength(1);
-    expect(after.lines[0].name).toBe("紅はるか");
-  });
-
   it("Needs_settlement_still_prints_current_amounts", () => {
     const store = TestCatalog.create();
     const s = saleOf(store, "2026-08-10", "S-202608-004", 10, 150, 1500);
@@ -425,124 +375,6 @@ describe("SettlementPrintAssemblerTests", () => {
     expect(doc.difference).toBeGreaterThan(0);
     expect(doc.reconciliationStatus).toBe(ReconciliationStatus.NeedsSettlement);
     expect(doc.clearingAmount).toBe(latest.clearingAmount);
-  });
-
-  it("Weight_unconfirmed_purchase_marks_line_and_document", () => {
-    const store = TestCatalog.create();
-    const line = lineOf(store, 0, 80, 0, C.WeightSpecId);
-    line.grossQuantity = D(12);
-    line.inboundQuantity = D(12);
-    line.quantity = D(0);
-    const p = purchaseOf(store, "2026-08-05", "P-202608-010", line);
-    store.upsertPurchase(p, ...NO_CASCADE);
-    const unit = createSettlementUnit({
-      kind: SettlementUnitKind.Payable,
-      partnerId: C.SupplierId,
-      issueDate: "2026-08-20",
-      documentIds: [p.id],
-    });
-
-    const doc = SettlementPrintAssembler.build(store, unit, OUTPUT);
-    expect(doc.hasUnconfirmedWeight).toBe(true);
-    expect(doc.documents).toHaveLength(1);
-    expect(doc.documents[0].amountUnconfirmed).toBe(true);
-    expect(doc.lines).toHaveLength(1);
-    expect(doc.lines[0].amountUnconfirmed).toBe(true);
-    expect(doc.lines[0].quantity.eq(D(12))).toBe(true);
-  });
-
-  it("Adjustment_lines_are_appended_separately", () => {
-    const store = TestCatalog.create();
-    const s = saleOf(store, "2026-08-10", "S-202608-005", 1, 150, 150);
-    store.upsertSales(s, ...NO_CASCADE);
-    const unit = createSettlementUnit({
-      kind: SettlementUnitKind.Receivable,
-      partnerId: C.CustomerId,
-      issueDate: "2026-08-20",
-      documentIds: [s.id],
-      lines: [
-        createSettlementUnitLine({
-          name: "運賃",
-          quantity: D(1),
-          unitPrice: D(500),
-          amountExcludingTax: 500,
-          sign: SettlementUnitLineSign.Add,
-          taxCategoryId: WellKnownTaxCategories.Standard,
-          memo: "配送",
-        }),
-      ],
-    });
-
-    const doc = SettlementPrintAssembler.build(store, unit, OUTPUT);
-    expect(doc.adjustmentLines).toHaveLength(1);
-    const adj = doc.adjustmentLines[0];
-    expect(adj.name).toBe("運賃");
-    expect(adj.signLabel).toBe("加算");
-    expect(adj.amountExcludingTax).toBe(500);
-    expect(adj.memo).toBe("配送");
-    expect(adj.taxRatePercent!.eq(D(10))).toBe(true);
-    expect(adj.unitPriceTaxMode).toBe(UnitPriceTaxMode.Exclusive);
-  });
-
-  it("Inclusive_adjustment_line_keeps_tax_mode_on_print", () => {
-    const store = TestCatalog.create();
-    const s = saleOf(store, "2026-08-10", "S-202608-adj-inc", 1, 150, 150);
-    store.upsertSales(s, ...NO_CASCADE);
-    const unit = createSettlementUnit({
-      kind: SettlementUnitKind.Receivable,
-      partnerId: C.CustomerId,
-      issueDate: "2026-08-20",
-      documentIds: [s.id],
-      lines: [
-        createSettlementUnitLine({
-          name: "手数料",
-          quantity: D(1),
-          unitPrice: D(1100),
-          amountExcludingTax: 1100,
-          unitPriceTaxMode: UnitPriceTaxMode.Inclusive,
-          sign: SettlementUnitLineSign.Add,
-          taxCategoryId: WellKnownTaxCategories.Standard,
-          memo: "内税手数料",
-        }),
-      ],
-    });
-
-    const doc = SettlementPrintAssembler.build(store, unit, OUTPUT);
-    expect(doc.adjustmentLines).toHaveLength(1);
-    const adj = doc.adjustmentLines[0];
-    expect(adj.name).toBe("手数料");
-    expect(adj.unitPriceTaxMode).toBe(UnitPriceTaxMode.Inclusive);
-    expect(adj.amountExcludingTax).toBe(1100);
-    expect(adj.taxRatePercent!.eq(D(10))).toBe(true);
-    // 印刷段階: SettlementPrintHtml.Build の「外税」「内税」見出しの検査
-  });
-
-  it("Print_amounts_match_clearing_and_unit_snapshot", () => {
-    const store = TestCatalog.create();
-    const s = saleOf(store, "2026-08-10", "S-202608-006", 10, 150, 1500);
-    s.lines[0].taxCategoryId = WellKnownTaxCategories.Standard;
-    store.upsertSales(s);
-    const unit = createSettlementUnit({
-      id: store.newId(),
-      kind: SettlementUnitKind.Receivable,
-      partnerId: C.CustomerId,
-      issueDate: "2026-08-20",
-      documentIds: [s.id],
-    });
-    store.upsertSettlementUnit(unit);
-    SettlementBalanceService.recalculateUnit(store, store.findSettlementUnit(unit.id)!);
-
-    const latest = store.findSettlementUnit(unit.id)!;
-    const clearing = SettlementTaxService.computeClearing(store, latest);
-    const print = SettlementPrintAssembler.build(store, latest, OUTPUT);
-
-    expect(print.taxTotal).toBe(clearing.taxAmountTotal);
-    expect(print.clearingAmount).toBe(clearing.clearingAmount);
-    expect(print.documentsTotalExcludingTax).toBe(clearing.documentsTaxExcluded);
-    expect(clearing.taxAmountTotal).toBe(latest.taxTotal);
-    expect(clearing.clearingAmount).toBe(latest.clearingAmount);
-    expect(print.targetAmount).toBe(latest.targetAmount);
-    expect(print.documentsTotalExcludingTax).toBe(latest.documentsTotalExcludingTax);
   });
 
   it("Carryover_applied_amount_uses_allocation_date_not_issue_date", () => {
@@ -582,52 +414,6 @@ describe("SettlementPrintAssemblerTests", () => {
 
     expect(doc.receiptCarryoverAppliedAmount).toBe(800);
     expect(doc.disbursementCarryoverAppliedAmount).toBe(0);
-  });
-
-  it("Print_lines_are_sorted_by_date_then_document_number", () => {
-    const store = TestCatalog.create();
-    const later = purchaseOf(store, "2026-08-20", "P-202608-002", lineOf(store, 1, 100, 100));
-    const earlier = purchaseOf(store, "2026-08-05", "P-202608-001", lineOf(store, 2, 100, 200));
-    store.upsertPurchase(later, ...NO_CASCADE);
-    store.upsertPurchase(earlier, ...NO_CASCADE);
-    const unit = createSettlementUnit({
-      kind: SettlementUnitKind.Payable,
-      unitNumber: "PAY-202608-010",
-      name: "並び",
-      partnerId: C.SupplierId,
-      issueDate: "2026-08-25",
-      documentIds: [later.id, earlier.id],
-    });
-
-    const doc = SettlementPrintAssembler.build(store, unit, OUTPUT);
-    expect(doc.lines).toHaveLength(2);
-    expect(doc.lines[0].documentNumber).toBe("P-202608-001");
-    expect(doc.lines[1].documentNumber).toBe("P-202608-002");
-    expect(doc.lines[0].date).toBe("2026-08-05");
-    expect(doc.includeDeliveryDateColumn).toBe(false);
-  });
-
-  it("Payable_delivery_date_column_appears_when_any_purchase_has_date", () => {
-    const store = TestCatalog.create();
-    const withDate = purchaseOf(store, "2026-08-05", "P-202608-011", lineOf(store, 1, 100, 100));
-    withDate.deliveryDate = "2026-08-08";
-    const withoutDate = purchaseOf(store, "2026-08-06", "P-202608-012", lineOf(store, 1, 100, 100));
-    store.upsertPurchase(withDate, ...NO_CASCADE);
-    store.upsertPurchase(withoutDate, ...NO_CASCADE);
-    const unit = createSettlementUnit({
-      kind: SettlementUnitKind.Payable,
-      unitNumber: "PAY-202608-011",
-      name: "納品日混在",
-      partnerId: C.SupplierId,
-      issueDate: "2026-08-25",
-      documentIds: [withDate.id, withoutDate.id],
-    });
-
-    const doc = SettlementPrintAssembler.build(store, unit, OUTPUT);
-    expect(doc.includeDeliveryDateColumn).toBe(true);
-    expect(doc.lines[0].deliveryDate).toBe("2026-08-08");
-    expect(doc.lines[1].deliveryDate).toBeNull();
-    // 印刷段階: SettlementPrintText.FormatDate(null) が「—」を返す検査
   });
 
   const mergedPayable = (deliveryA: string, deliveryB: string, numbers: [string, string], unitNumber: string) => {
