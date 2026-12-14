@@ -116,6 +116,8 @@ describe("fixPurchaseLine / unfixPurchaseLine", () => {
       await rejects(unfixPurchaseLine(USER, key(s.id, s.l1.id, 2), db), FIX_PAID_MESSAGE);
       expect((await linesOf(db, s.id))[0].fixedAt).not.toBeNull();
       expect(await versionsOf(db, s.id)).toHaveLength(2);
+      // 確定は金額を変えないので支払も締め直さない
+      expect((await db.select().from(settlementUnits).where(eq(settlementUnits.id, u.id)))[0].version).toBe(1);
     }));
 
   it("確定した明細: 総重量・清算重量・仕入先の変更、明細の削除、伝票の取消、振り分けは拒む。単価だけの保存は通る", () =>

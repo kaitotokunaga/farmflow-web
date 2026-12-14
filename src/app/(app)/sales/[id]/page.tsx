@@ -5,6 +5,7 @@ import { leavePresenceAction, touchPresenceAction } from "@/app/(app)/presence-a
 import { todayJst } from "@/core/date-only";
 import { Id } from "@/core/id";
 import { EditPresence } from "@/features/masters";
+import { statusResetWarningCopy } from "@/features/settlements";
 import { getSalesForm, parseSalesListFilter, SalesForm, toSalesListQuery } from "@/features/sales";
 import { requireUser } from "@/platform/auth/require-user";
 
@@ -33,6 +34,7 @@ export default async function SalesDetailPage({ params, searchParams }: PageProp
         listCandidates={listAllocationCandidatesAction}
         focusLineId={line.success ? line.data : null}
         listQuery={listQuery}
+        statusResetCopy={data.document.statusResetWarning ? statusResetWarningCopy("receivable") : null}
       />
       <EditPresence
         target={{ targetType: "sales", targetId: id }}

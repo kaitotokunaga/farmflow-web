@@ -8,6 +8,7 @@ import { formatDocumentNumber, needsRenumber, periodOf } from "@/core/document-n
 import { Decimal } from "@/core/decimal";
 import { resolveRoundingMethod, type RoundingMethod } from "@/core/money-rounding";
 import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
+import { closeSettlementUnit } from "@/features/settlements";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   auxiliaryQuantityTypes,
@@ -22,7 +23,6 @@ import {
   salesLineAllocations,
   salesLineAuxiliaries,
   salesLines,
-  settlementUnits,
   specs,
   surchargeTypes,
   taxCategories,
@@ -40,7 +40,6 @@ import {
   ALLOCATION_SPEC_MISMATCH_MESSAGE,
   ALLOCATION_VOIDED_MESSAGE,
   fixedAllocationMessage,
-  invoicedMessage,
   RENUMBER_REQUIRED_MESSAGE,
   SALES_VOIDED_MESSAGE,
   salesLineIssues,
@@ -55,7 +54,7 @@ export { RENUMBER_REQUIRED_MESSAGE, SHORTAGE_CONFIRM_REQUIRED_MESSAGE };
 const orNull = (s: string) => (s.trim() === "" ? null : s);
 const dec = (s: string) => Decimal.parse(s);
 
-/** 版を上げて（行をロックして）から、直してよい販売か見る。取り消し済み・請求に入っているものは拒む */
+/** 版を上げて（行をロックして）から、直してよい販売か見る。取り消し済みは拒む。請求に入っていても通し、所属を返す（呼び手が締め直す） */
 export async function lockEditableSales(tx: Db, id: string, expectedVersion: number) {
   const version = await bumpVersion(tx, salesDocuments, id, expectedVersion);
   const [doc] = await tx
@@ -64,13 +63,11 @@ export async function lockEditableSales(tx: Db, id: string, expectedVersion: num
       roundingMethod: salesDocuments.roundingMethod,
       customerId: salesDocuments.customerId,
       voidedAt: salesDocuments.voidedAt,
-      unitNumber: settlementUnits.unitNumber,
+      settlementUnitId: salesDocuments.settlementUnitId,
     })
     .from(salesDocuments)
-    .leftJoin(settlementUnits, eq(settlementUnits.id, salesDocuments.settlementUnitId))
     .where(eq(salesDocuments.id, id));
   if (doc.voidedAt !== null) throw new BusinessError("rule_violation", SALES_VOIDED_MESSAGE);
-  if (doc.unitNumber !== null) throw new BusinessError("rule_violation", invoicedMessage(doc.unitNumber));
   return { ...doc, version };
 }
 
@@ -549,6 +546,8 @@ export async function saveSales(
 
     const version = existing?.version ?? 1;
     await appendVersion(tx, "sales", id, version, existing ? "updated" : "created", await readSalesSnapshot(tx, id));
+    // 請求に入っていれば同じトランザクションで締め直す（ロックの順の最後。設計 §6.5・§6.8）
+    if (existing?.settlementUnitId) await closeSettlementUnit(tx, existing.settlementUnitId, "reclosed");
     return { id, version, documentNumber };
   });
 }

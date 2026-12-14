@@ -183,9 +183,20 @@ function Purchases({
                     <TableCell className={num}>{flowAmountText(r.lineAmount, r.unitPriceTaxMode)}</TableCell>
                     <TableCell className={edge}>
                       {r.paid ? (
+                        // 支払に入っていても清算重量は入れられる（支払を締め直す）。確定と振り分けは支払前だけ
                         <div className="flex gap-1">
                           {r.fixed && <Badge variant="outline">確定済み</Badge>}
                           <Badge variant="secondary">支払済み</Badge>
+                          {!r.fixed && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={pending}
+                              onClick={() => edit({ lineId: r.lineId, mode: "settle" })}
+                            >
+                              入力
+                            </Button>
+                          )}
                         </div>
                       ) : r.fixed ? (
                         // 縦に積んで列を狭くする（1280px で金額を隠さない）

@@ -1,9 +1,17 @@
 // 責務: 1 明細の確定（清算重量・単価だけ替えて伝票 1 の保存を通す）を実 Postgres で確かめる（ロールバックで後片付け）
-import { asc, eq } from "drizzle-orm";
+import { asc, desc, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
+import { saveSettlementUnit, settlementVersionSnapshot } from "@/features/settlements";
 import type { Db } from "@/platform/db/client";
-import { purchaseDocuments, purchaseDocumentVersions, purchaseLines, settlementUnits } from "@/platform/db/schema";
+import {
+  purchaseDocuments,
+  purchaseDocumentVersions,
+  purchaseLines,
+  roundingRules,
+  settlementUnits,
+  settlementUnitVersions,
+} from "@/platform/db/schema";
 import { CONFLICT_MESSAGE, NOT_FOUND_MESSAGE } from "@/platform/errors";
 import {
   lineForm,
@@ -17,6 +25,7 @@ import {
   seedSpec,
   USER,
 } from "@/testing/purchase-fixtures";
+import { settlementForm, STANDARD } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { VOIDED_MESSAGE } from "../rules/purchase-input";
@@ -113,25 +122,51 @@ describe("settlePurchaseLine", () => {
       expect(await versionCount(db, s.id)).toBe(2);
     }));
 
-  it("支払に入った仕入は伝票 1 と同じ誤りで拒む", () =>
+  it("支払に入った未確定の仕入に清算重量を入れると、支払が締め直されて金額が決まる", () =>
     withRollback(async (db) => {
       const s = await setup(db);
-      const [u] = await db
-        .insert(settlementUnits)
-        .values({
-          side: "payable",
-          unitNumber: "S-T-0920",
+      await db.insert(roundingRules).values({ target: "payable", method: "floor", effectiveFrom: "2090-01-01" });
+      const { id } = await savePurchase(
+        USER,
+        purchaseForm({
+          categoryId: s.categoryId,
           partnerId: s.partnerId,
-          name: "支払T",
-          issueDate: "2090-01-31",
-        })
-        .returning({ id: settlementUnits.id });
-      await db.update(purchaseDocuments).set({ settlementUnitId: u.id }).where(eq(purchaseDocuments.id, s.id));
-      await expect(
-        settlePurchaseLine(USER, input({ documentId: s.id, lineId: s.l1.id, quantity: "98" }), db),
-      ).rejects.toThrow("支払 S-T-0920 に入っているため、支払の画面ができるまで直せません。");
-      const [l1] = await linesOf(db, s.id);
-      expect(l1.quantity).toBeNull();
+          lines: [
+            lineForm({
+              specId: s.specId,
+              pricingMode: "weight_settlement",
+              grossQuantity: "50",
+              quantity: "",
+              unitPrice: "0",
+              taxCategoryId: STANDARD,
+            }),
+          ],
+        }),
+        db,
+      );
+      const [line] = await linesOf(db, id);
+      const u = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [id], issueDate: "2090-01-31" }),
+        db,
+      );
+      const unit = async () => (await db.select().from(settlementUnits).where(eq(settlementUnits.id, u.id)))[0];
+      const latest = async () =>
+        (
+          await db
+            .select()
+            .from(settlementUnitVersions)
+            .where(eq(settlementUnitVersions.unitId, u.id))
+            .orderBy(desc(settlementUnitVersions.version))
+            .limit(1)
+        )[0];
+      expect(settlementVersionSnapshot.parse((await latest()).snapshot).amounts.amountUnconfirmed).toBe(true);
+
+      await settlePurchaseLine(USER, input({ documentId: id, lineId: line.id, quantity: "40", unitPrice: "80" }), db);
+      expect(await unit()).toMatchObject({ documentsTotal: 3200, version: 2 });
+      const v = await latest();
+      expect(v.change).toBe("reclosed");
+      expect(settlementVersionSnapshot.parse(v.snapshot).amounts.amountUnconfirmed).toBe(false);
     }));
 
   it("取り消した仕入は伝票 1 と同じ誤りで拒む", () =>

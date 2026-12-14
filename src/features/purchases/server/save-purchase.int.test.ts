@@ -15,6 +15,7 @@ import {
   purchaseLineAuxiliaries,
   purchaseLines,
   roundingRules,
+  settlementUnitVersions,
   settlementUnits,
   specs,
   taxCategories,
@@ -30,7 +31,9 @@ import {
   seedSpec,
   USER,
 } from "@/testing/purchase-fixtures";
+import { settlementForm, STANDARD } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
+import { getSettlementForm, saveSettlementUnit, setDeliveryStatus } from "@/features/settlements";
 
 import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 import { DRAFT_COMPLETED_MESSAGE } from "../rules/purchase-draft";
@@ -50,6 +53,14 @@ const versionsOf = (db: Db, id: string) =>
     .from(purchaseDocumentVersions)
     .where(eq(purchaseDocumentVersions.documentId, id))
     .orderBy(asc(purchaseDocumentVersions.version));
+const unitOf = async (db: Db, id: string) =>
+  (await db.select().from(settlementUnits).where(eq(settlementUnits.id, id)))[0];
+const unitVersionsOf = (db: Db, id: string) =>
+  db
+    .select()
+    .from(settlementUnitVersions)
+    .where(eq(settlementUnitVersions.unitId, id))
+    .orderBy(asc(settlementUnitVersions.version));
 const stock = async (db: Db, specId: string) =>
   (await db.select().from(inventoryBalances).where(eq(inventoryBalances.specId, specId)))[0]?.quantity ?? null;
 
@@ -265,28 +276,66 @@ describe("savePurchase", () => {
       expect(snap.lines[0].auxiliaries[0]).toMatchObject({ name: "コンテナ", quantity: "3.0000" });
     }));
 
-  it("支払に入っている仕入・取り消した仕入は保存を拒み、何も変わらない", () =>
+  it("支払に入った仕入の保存は通り、同じトランザクションで支払を締め直す（交付済は再交付必要、取引先を変えても外れない）", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const line = (unitPrice: string) =>
+        lineForm({ specId: s.specId, quantity: "10", unitPrice, taxCategoryId: STANDARD });
+      const { id } = await savePurchase(USER, purchaseForm({ ...s, lines: [line("100")] }), db);
+      const u = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [id], issueDate: "2090-01-31" }),
+        db,
+      );
+      expect((await unitOf(db, u.id)).clearingAmount).toBe(1100);
+      await setDeliveryStatus(USER, { id: u.id, version: 1, to: "delivered" }, db);
+
+      const other = await seedPartner(db);
+      await savePurchase(USER, purchaseForm({ ...s, id, version: 1, partnerId: other, lines: [line("120")] }), db);
+      expect(await unitOf(db, u.id)).toMatchObject({
+        clearingAmount: 1320,
+        version: 3,
+        deliveryStatus: "needs_redelivery",
+      });
+      expect((await unitVersionsOf(db, u.id)).map((v) => [v.version, v.change])).toEqual([
+        [1, "created"],
+        [2, "updated"],
+        [3, "reclosed"],
+      ]);
+      expect(await doc(db, id)).toMatchObject({ version: 2, settlementUnitId: u.id, partnerId: other });
+    }));
+
+  it("伝票からの締め直しの後で、支払の詳細を開いたときの版のまま保存すると衝突する", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const line = (unitPrice: string) =>
+        lineForm({ specId: s.specId, quantity: "10", unitPrice, taxCategoryId: STANDARD });
+      const { id } = await savePurchase(USER, purchaseForm({ ...s, lines: [line("100")] }), db);
+      const form = (unitId: string | null, version: number | null) =>
+        settlementForm({
+          side: "payable",
+          partnerId: s.partnerId,
+          documentIds: [id],
+          issueDate: "2090-01-31",
+          id: unitId,
+          version,
+        });
+      const u = await saveSettlementUnit(USER, form(null, null), db);
+      const opened = (await getSettlementForm("payable", u.id, db))!.unit!.version;
+
+      await savePurchase(USER, purchaseForm({ ...s, id, version: 1, lines: [line("120")] }), db);
+      expect((await unitOf(db, u.id)).version).toBe(opened + 1);
+      expect((await unitVersionsOf(db, u.id)).at(-1)?.change).toBe("reclosed");
+
+      await expect(saveSettlementUnit(USER, form(u.id, opened), db)).rejects.toThrow(CONFLICT_MESSAGE);
+      expect((await unitOf(db, u.id)).version).toBe(opened + 1);
+    }));
+
+  it("取り消した仕入は保存を拒み、何も変わらない", () =>
     withRollback(async (db) => {
       const s = await setup(db);
       const lines = [lineForm({ specId: s.specId })];
       const { id } = await savePurchase(USER, purchaseForm({ ...s, lines }), db);
-      const [u] = await db
-        .insert(settlementUnits)
-        .values({
-          side: "payable",
-          unitNumber: "S-T-001",
-          partnerId: s.partnerId,
-          name: "支払T",
-          issueDate: "2090-01-31",
-        })
-        .returning({ id: settlementUnits.id });
-      await db.update(purchaseDocuments).set({ settlementUnitId: u.id }).where(eq(purchaseDocuments.id, id));
-      await expect(savePurchase(USER, purchaseForm({ ...s, id, version: 1, memo: "x", lines }), db)).rejects.toThrow(
-        "支払 S-T-001 に入っているため、支払の画面ができるまで直せません。",
-      );
-      expect(await doc(db, id)).toMatchObject({ version: 1, memo: null });
-
-      await db.update(purchaseDocuments).set({ settlementUnitId: null }).where(eq(purchaseDocuments.id, id));
       await deletePurchase(USER, { id, version: 1 }, db);
       await expect(savePurchase(USER, purchaseForm({ ...s, id, version: 2, lines }), db)).rejects.toThrow(
         "この仕入は削除されています。",

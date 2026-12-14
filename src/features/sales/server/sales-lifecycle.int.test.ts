@@ -1,11 +1,21 @@
-// 責務: 販売の出荷の切替・請求に入っている販売の拒否・最小の一覧・詳細の読み出しを実 Postgres で確かめる（ロールバックで後片付け）
-import { asc, eq } from "drizzle-orm";
+// 責務: 販売の出荷の切替・請求に入っている販売の締め直し・最小の一覧・詳細の読み出しを実 Postgres で確かめる（ロールバックで後片付け）
+import { asc, desc, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
-import { salesDocuments, salesDocumentVersions, settlementUnits } from "@/platform/db/schema";
+import { saveSettlementUnit, setDeliveryStatus } from "@/features/settlements";
+import type { Db } from "@/platform/db/client";
+import {
+  cashAllocations,
+  cashEntries,
+  salesDocuments,
+  salesDocumentVersions,
+  settlementUnits,
+  settlementUnitVersions,
+} from "@/platform/db/schema";
 import { CONFLICT_MESSAGE } from "@/platform/errors";
 import { USER } from "@/testing/purchase-fixtures";
 import { salesForm, salesLine, seedPurchaseLine, setupSales } from "@/testing/sales-fixtures";
+import { settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { defaultSalesListFilter } from "../rules/sales-list";
@@ -70,25 +80,79 @@ describe("setShippingStatus", () => {
 });
 
 describe("請求に入っている販売", () => {
-  it("保存・取消・出荷の切替を拒み、何も変わらない", () =>
+  /** 販売（外税 50,000・軽減 8%）を請求に入れて交付済にする。請求の版は 2 */
+  async function invoiced(db: Db) {
+    const x = await saved(db);
+    const u = await saveSettlementUnit(
+      USER,
+      settlementForm({ side: "receivable", partnerId: x.s.customerId, documentIds: [x.r.id], issueDate: "2090-01-31" }),
+      db,
+    );
+    await setDeliveryStatus(USER, { id: u.id, version: 1, to: "delivered" }, db);
+    const unit = async () => (await db.select().from(settlementUnits).where(eq(settlementUnits.id, u.id)))[0];
+    const lastChange = async () =>
+      (
+        await db
+          .select()
+          .from(settlementUnitVersions)
+          .where(eq(settlementUnitVersions.unitId, u.id))
+          .orderBy(desc(settlementUnitVersions.version))
+          .limit(1)
+      )[0].change;
+    expect(await unit()).toMatchObject({ clearingAmount: 54000, version: 2, deliveryStatus: "delivered" });
+    return { ...x, unitId: u.id, unit, lastChange };
+  }
+  const salesRow = async (db: Db, id: string) =>
+    (await db.select().from(salesDocuments).where(eq(salesDocuments.id, id)))[0];
+
+  it("保存は通り、請求を締め直して再交付必要にする。詳細は要精算の確認を出す", () =>
     withRollback(async (db) => {
-      const { s, r, lines } = await saved(db);
-      await invoice(db, r.id, s.customerId);
-      const message = "請求 I-T-001 に入っているため、請求の画面ができるまで直せません。";
-      await expect(
-        saveSales(
-          USER,
-          salesForm({ customerId: s.customerId, id: r.id, version: 1, lines: lines.map((l) => ({ ...l })) }),
-          db,
-        ),
-      ).rejects.toThrow(message);
-      await expect(deleteSales(USER, { id: r.id, version: 1 }, db)).rejects.toThrow(message);
-      await expect(setShippingStatus(USER, { id: r.id, version: 1, status: "shipped" }, db)).rejects.toThrow(message);
-      expect((await db.select().from(salesDocuments).where(eq(salesDocuments.id, r.id)))[0]).toMatchObject({
-        version: 1,
-        voidedAt: null,
-        shippingStatus: "pending",
+      const x = await invoiced(db);
+      expect((await getSalesForm(x.r.id, db))?.document?.statusResetWarning).toBe(true);
+      const lines = x.lines.map((l) => ({ ...l, unitPrice: "120" }));
+      await saveSales(USER, salesForm({ customerId: x.s.customerId, id: x.r.id, version: 1, lines }), db);
+      expect(await x.unit()).toMatchObject({ clearingAmount: 64800, version: 3, deliveryStatus: "needs_redelivery" });
+      expect(await x.lastChange()).toBe("reclosed");
+      expect((await salesRow(db, x.r.id)).settlementUnitId).toBe(x.unitId);
+    }));
+
+  it("取消は所属を外し、請求を残り（0 件）で締め直す", () =>
+    withRollback(async (db) => {
+      const x = await invoiced(db);
+      await deleteSales(USER, { id: x.r.id, version: 1 }, db);
+      expect(await salesRow(db, x.r.id)).toMatchObject({ settlementUnitId: null, version: 2 });
+      expect(await x.unit()).toMatchObject({ clearingAmount: 0, version: 3, deliveryStatus: "needs_redelivery" });
+      expect(await x.lastChange()).toBe("reclosed");
+    }));
+
+  it("出荷の切替は金額が同じでも請求を締め直して再交付必要にする", () =>
+    withRollback(async (db) => {
+      const x = await invoiced(db);
+      await setShippingStatus(USER, { id: x.r.id, version: 1, status: "shipped" }, db);
+      expect(await x.unit()).toMatchObject({ clearingAmount: 54000, version: 3, deliveryStatus: "needs_redelivery" });
+      expect(await x.lastChange()).toBe("reclosed");
+    }));
+
+  it("入金の充当がある請求に入った販売は保存を拒み、販売も請求も変わらない", () =>
+    withRollback(async (db) => {
+      const x = await invoiced(db);
+      const [entry] = await db
+        .insert(cashEntries)
+        .values({ side: "receivable", partnerId: x.s.customerId, entryDate: "2090-02-01", amount: 500 })
+        .returning({ id: cashEntries.id });
+      await db.insert(cashAllocations).values({
+        side: "receivable",
+        cashEntryId: entry.id,
+        settlementUnitId: x.unitId,
+        amount: 500,
+        allocationDate: "2090-02-01",
       });
+      const before = await x.unit();
+      await expect(
+        saveSales(USER, salesForm({ customerId: x.s.customerId, id: x.r.id, version: 1, lines: x.lines }), db),
+      ).rejects.toThrow("入出金・相殺・繰越のある請求は、まだ直せません。");
+      expect((await salesRow(db, x.r.id)).version).toBe(1);
+      expect(await x.unit()).toEqual(before);
     }));
 });
 

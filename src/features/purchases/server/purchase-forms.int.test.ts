@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
-import { itemCategories, partners, priceRevisionLines, priceRevisions } from "@/platform/db/schema";
+import { saveSettlementUnit, setDeliveryStatus } from "@/features/settlements";
+import { itemCategories, partners, priceRevisionLines, priceRevisions, roundingRules } from "@/platform/db/schema";
 import {
   lineForm,
   purchaseForm,
@@ -14,6 +15,7 @@ import {
   seedSpec,
   USER,
 } from "@/testing/purchase-fixtures";
+import { settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { getPurchaseForm, listPurchaseCategories } from "./purchase-forms";
@@ -101,6 +103,7 @@ describe("getPurchaseForm", () => {
         partnerId,
         voided: false,
         settlementUnitNumber: null,
+        statusResetWarning: false,
         roundingMethod: "floor",
       });
       expect(f.document!.lines[0]).toMatchObject({
@@ -111,5 +114,31 @@ describe("getPurchaseForm", () => {
         lineAmount: 7,
       });
       expect(await getPurchaseForm(other.categoryId, id, db)).toBeNull();
+    }));
+
+  it("要精算の確認: 支払は交付を見ず、交付済でも未決済なら出さない。決済済み（取引 0 円）なら出す", () =>
+    withRollback(async (db) => {
+      const c = await seedCategory(db);
+      const partnerId = await seedPartner(db);
+      await db.insert(roundingRules).values({ target: "payable", method: "floor", effectiveFrom: "2090-01-01" });
+      const inUnit = async (unitPrice: string) => {
+        const { id } = await savePurchase(
+          USER,
+          purchaseForm({ ...c, partnerId, lines: [lineForm({ specId: c.specId, unitPrice })] }),
+          db,
+        );
+        const u = await saveSettlementUnit(
+          USER,
+          settlementForm({ side: "payable", partnerId, documentIds: [id], issueDate: "2090-01-31" }),
+          db,
+        );
+        return { id, unitId: u.id };
+      };
+      const unpaid = await inUnit("100");
+      await setDeliveryStatus(USER, { id: unpaid.unitId, version: 1, to: "delivered" }, db);
+      expect((await getPurchaseForm(c.categoryId, unpaid.id, db))!.document!.statusResetWarning).toBe(false);
+
+      const zero = await inUnit("0");
+      expect((await getPurchaseForm(c.categoryId, zero.id, db))!.document!.statusResetWarning).toBe(true);
     }));
 });

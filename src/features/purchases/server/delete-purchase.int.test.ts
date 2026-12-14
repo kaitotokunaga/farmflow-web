@@ -2,9 +2,18 @@
 import { asc, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
-import { inventoryBalances, purchaseDocuments, purchaseDocumentVersions, settlementUnits } from "@/platform/db/schema";
+import { saveSettlementUnit } from "@/features/settlements";
+import {
+  inventoryBalances,
+  purchaseDocuments,
+  purchaseDocumentVersions,
+  roundingRules,
+  settlementUnits,
+  settlementUnitVersions,
+} from "@/platform/db/schema";
 import { CONFLICT_MESSAGE } from "@/platform/errors";
 import { lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
+import { settlementForm, STANDARD } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { defaultListFilter } from "../rules/purchase-list";
@@ -46,24 +55,38 @@ describe("deletePurchase", () => {
       await expect(deletePurchase(USER, { id, version: 2 }, db)).rejects.toThrow("この仕入は削除されています。");
     }));
 
-  it("支払に入っている仕入は拒み、何も変わらない", () =>
+  it("支払に入った仕入を削除すると所属が外れ、支払は残りの仕入で締め直され、そのあとも保存できる", () =>
     withRollback(async (db) => {
       const c = await seedCategory(db);
       const partnerId = await seedPartner(db);
-      const { id } = await savePurchase(
-        USER,
-        purchaseForm({ ...c, partnerId, lines: [lineForm({ specId: c.specId })] }),
-        db,
-      );
-      const [u] = await db
-        .insert(settlementUnits)
-        .values({ side: "payable", unitNumber: "S-T-002", partnerId, name: "支払T", issueDate: "2090-01-31" })
-        .returning({ id: settlementUnits.id });
-      await db.update(purchaseDocuments).set({ settlementUnitId: u.id }).where(eq(purchaseDocuments.id, id));
-      await expect(deletePurchase(USER, { id, version: 1 }, db)).rejects.toThrow(
-        "支払 S-T-002 に入っているため、支払の画面ができるまで直せません。",
-      );
-      const [d] = await db.select().from(purchaseDocuments).where(eq(purchaseDocuments.id, id));
-      expect(d).toMatchObject({ voidedAt: null, version: 1 });
+      await db.insert(roundingRules).values({ target: "payable", method: "floor", effectiveFrom: "2090-01-01" });
+      const purchase = (quantity: string) =>
+        savePurchase(
+          USER,
+          purchaseForm({ ...c, partnerId, lines: [lineForm({ specId: c.specId, quantity, taxCategoryId: STANDARD })] }),
+          db,
+        );
+      const gone = await purchase("10");
+      const kept = await purchase("20");
+      const form = (documentIds: string[], id: string | null = null, version: number | null = null) =>
+        settlementForm({ side: "payable", partnerId, documentIds, issueDate: "2090-01-31", id, version });
+      const u = await saveSettlementUnit(USER, form([gone.id, kept.id]), db);
+      const unit = async () => (await db.select().from(settlementUnits).where(eq(settlementUnits.id, u.id)))[0];
+      expect((await unit()).clearingAmount).toBe(3300);
+
+      await deletePurchase(USER, { id: gone.id, version: 1 }, db);
+      const [d] = await db.select().from(purchaseDocuments).where(eq(purchaseDocuments.id, gone.id));
+      expect(d).toMatchObject({ settlementUnitId: null, version: 2 });
+      expect(d.voidedAt).not.toBeNull();
+      expect(await unit()).toMatchObject({ clearingAmount: 2200, version: 2 });
+      const vs = await db
+        .select()
+        .from(settlementUnitVersions)
+        .where(eq(settlementUnitVersions.unitId, u.id))
+        .orderBy(asc(settlementUnitVersions.version));
+      expect(vs.map((v) => v.change)).toEqual(["created", "reclosed"]);
+
+      await saveSettlementUnit(USER, form([kept.id], u.id, 2), db);
+      expect((await unit()).version).toBe(3);
     }));
 });

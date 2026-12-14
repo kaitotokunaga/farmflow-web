@@ -26,14 +26,11 @@ export function ShippingSelect({
   id,
   version,
   status,
-  disabled,
   setShipping,
 }: {
   id: string;
   version: number;
   status: ShippingStatus;
-  /** 請求に入っている販売は変えられない */
-  disabled: boolean;
   setShipping: (input: {
     id: string;
     version: number;
@@ -43,7 +40,6 @@ export function ShippingSelect({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
-  if (disabled) return <ShippingBadge status={status} />;
 
   function choose(next: ShippingStatus) {
     setOpen(false);

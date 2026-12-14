@@ -7,6 +7,7 @@ import { Decimal } from "@/core/decimal";
 import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
 import type { RoundingMethod } from "@/core/money-rounding";
 import type { RevisionPrice } from "@/core/unit-price";
+import { readStatusResetWarning } from "@/features/settlements";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   auxiliaryQuantityTypes,
@@ -63,7 +64,13 @@ export type PurchaseFormDocument = Pick<
   | "memo"
   | "internalMemo"
   | "roundingMethod"
-> & { voided: boolean; settlementUnitNumber: string | null; lines: PurchaseFormLine[] };
+> & {
+  voided: boolean;
+  settlementUnitNumber: string | null;
+  /** 保存・削除の前に要精算の確認を出すか（所属する支払の交付・決済・入出金。設計 §6.5） */
+  statusResetWarning: boolean;
+  lines: PurchaseFormLine[];
+};
 
 export type PurchaseFormData = {
   /** 一覧の区分（新しい明細の区分） */
@@ -148,6 +155,7 @@ export async function readDocument(
     roundingMethod: d.roundingMethod,
     voided: d.voidedAt !== null,
     settlementUnitNumber: doc.settlementUnitNumber,
+    statusResetWarning: await readStatusResetWarning(db, d.settlementUnitId),
     lines: lines.map(({ line: l, categoryId }) => ({
       id: l.id,
       lineNo: l.lineNo,

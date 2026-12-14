@@ -25,7 +25,6 @@ import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors
 
 import { salesLineAmount } from "../rules/sales-amounts";
 import {
-  invoicedMessage,
   RENUMBER_REQUIRED_MESSAGE,
   SALES_VOIDED_MESSAGE,
   SaveSalesInput,
@@ -41,7 +40,7 @@ import { ShippingBadge } from "./shipping-badge";
 
 /** 送る前の入力（数量は文字列）。検証と変換はサーバーでもう一度する */
 type RawSaveInput = z.input<typeof SaveSalesInput>;
-type Dialog = "renumber" | "save" | "shortage" | "delete" | "cancel" | null;
+type Dialog = "statusReset" | "renumber" | "save" | "shortage" | "delete" | "cancel" | null;
 
 const HIGHLIGHT_MS = 3000;
 
@@ -75,6 +74,7 @@ export function SalesForm({
   listCandidates,
   focusLineId = null,
   listQuery = "",
+  statusResetCopy = null,
 }: {
   data: SalesFormData;
   today: string;
@@ -93,15 +93,13 @@ export function SalesForm({
   focusLineId?: string | null;
   /** 一覧の条件（検証済み）。戻る・削除のあとに一覧へ渡して条件を残す */
   listQuery?: string;
+  /** 要精算の確認の文言（請求が交付済・決済・入金のどれかに当たるときだけ。ページが settlements から渡す） */
+  statusResetCopy?: { fact: string; caption: string; prompt: string } | null;
 }) {
   const router = useRouter();
   const listHref = listQuery ? `/sales?${listQuery}` : "/sales";
   const doc = data.document;
-  const readOnlyMessage = doc?.voided
-    ? SALES_VOIDED_MESSAGE
-    : doc?.settlementUnitNumber
-      ? invoicedMessage(doc.settlementUnitNumber)
-      : null;
+  const readOnlyMessage = doc?.voided ? SALES_VOIDED_MESSAGE : null;
   const readOnly = readOnlyMessage !== null;
   const categories = new Map(data.categories.map((c) => [c.id, c]));
   const categoryOf = (l: LineState) => categories.get(l.categoryId);
@@ -387,9 +385,12 @@ export function SalesForm({
     if (!v) return;
     setErrors(NO_FORM_ERRORS);
     setPendingInput(v);
-    // 番号の付け直しの確認が先、在庫不足の確認はサーバーが不足を返したとき（仕入と同じ順）
-    setDialog(doc && needsRenumber(doc.documentNumber, header.salesDate) ? "renumber" : "save");
+    // 要精算の確認 → 番号の付け直し → 保存の確認。在庫不足の確認はサーバーが不足を返したとき（WinUI SalesDetailPage の順）
+    setDialog(statusResetCopy ? "statusReset" : renumberOrSave());
   }
+
+  const renumberOrSave = (): Dialog =>
+    doc && needsRenumber(doc.documentNumber, header.salesDate) ? "renumber" : "save";
 
   function runSave(p = pendingInput!) {
     setDialog(null);
@@ -626,6 +627,18 @@ export function SalesForm({
         </section>
       </div>
 
+      {statusResetCopy && (
+        <ConfirmDialog
+          open={dialog === "statusReset"}
+          title="要精算の確認"
+          {...statusResetCopy}
+          confirmLabel="続行して保存"
+          cancelLabel="キャンセル"
+          warning
+          onConfirm={() => setDialog(renumberOrSave())}
+          onCancel={() => setDialog(null)}
+        />
+      )}
       <ConfirmDialog
         open={dialog === "renumber"}
         title="番号の付け直し"
@@ -670,7 +683,7 @@ export function SalesForm({
         open={dialog === "delete"}
         title="削除の確認"
         fact="この販売取引を削除します。"
-        caption="一覧に表示されなくなります。紐づけた仕入の残りに戻ります。"
+        caption={`一覧に表示されなくなります。紐づけた仕入の残りに戻ります。${statusResetCopy?.caption ?? ""}`}
         prompt="この内容で削除しますか？"
         confirmLabel="削除する"
         cancelLabel="戻る"

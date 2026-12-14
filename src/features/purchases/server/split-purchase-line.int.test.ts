@@ -6,7 +6,6 @@ import type { Db } from "@/platform/db/client";
 import {
   inventoryBalanceAuxiliaries,
   inventoryBalances,
-  purchaseDocuments,
   purchaseDocumentVersions,
   purchaseLineAuxiliaries,
   purchaseLines,
@@ -15,8 +14,11 @@ import {
   salesLineAllocations,
   salesLineAuxiliaries,
   salesLines,
+  roundingRules,
   settlementUnits,
+  settlementUnitVersions,
 } from "@/platform/db/schema";
+import { saveSettlementUnit } from "@/features/settlements";
 import { BusinessError, CONFLICT_MESSAGE } from "@/platform/errors";
 import {
   insertSale,
@@ -27,6 +29,7 @@ import {
   seedPartner,
   USER,
 } from "@/testing/purchase-fixtures";
+import { settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { SPLIT_AUXILIARY_MESSAGE, SPLIT_GROSS_MESSAGE, SplitLineInput } from "../rules/line-split";
@@ -203,24 +206,23 @@ describe("splitPurchaseLine", () => {
       expect(e.fieldErrors).toEqual({ grossQuantity: [SPLIT_GROSS_MESSAGE] });
     }));
 
-  it("支払に入った仕入は伝票 1 と同じ誤りで拒む", () =>
+  it("支払に入った仕入も振り分けられ、支払は締め直さない（version・版・交付ステータスはそのまま）", () =>
     withRollback(async (db) => {
       const s = await setup(db);
-      const [u] = await db
-        .insert(settlementUnits)
-        .values({
-          side: "payable",
-          unitNumber: "S-T-0921",
-          partnerId: s.partnerId,
-          name: "支払T",
-          issueDate: "2090-01-31",
-        })
-        .returning({ id: settlementUnits.id });
-      await db.update(purchaseDocuments).set({ settlementUnitId: u.id }).where(eq(purchaseDocuments.id, s.id));
-      await expect(splitPurchaseLine(USER, input({ documentId: s.id, lineId: s.l1.id }), db)).rejects.toThrow(
-        "支払 S-T-0921 に入っているため、支払の画面ができるまで直せません。",
+      await db.insert(roundingRules).values({ target: "payable", method: "floor", effectiveFrom: "2090-01-01" });
+      const u = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [s.id], issueDate: "2090-01-31" }),
+        db,
       );
-      expect(await linesOf(db, s.id)).toHaveLength(1);
+      const unit = async () => (await db.select().from(settlementUnits).where(eq(settlementUnits.id, u.id)))[0];
+      const before = await unit();
+      await splitPurchaseLine(USER, input({ documentId: s.id, lineId: s.l1.id }), db);
+      expect(await linesOf(db, s.id)).toHaveLength(2);
+      expect(await unit()).toEqual(before);
+      expect(
+        await db.select().from(settlementUnitVersions).where(eq(settlementUnitVersions.unitId, u.id)),
+      ).toHaveLength(1);
     }));
 });
 
@@ -365,6 +367,8 @@ describe("splitPurchaseLine（付帯数量と紐づけ。設計 2026-12-11 §4.5
       );
       const [, b] = await linesOf(db, s.id);
       expect(await allocationsOf(db, b.id)).toEqual([s.s1.allocationId]);
+      // 金額は変わらないので請求は締め直さない
+      expect((await db.select().from(settlementUnits).where(eq(settlementUnits.id, u.id)))[0].version).toBe(1);
     }));
 
   it("別の明細の紐づけは移せない（画面が古い）", () =>

@@ -20,7 +20,6 @@ export const SALES_VOIDED_MESSAGE = "この販売は削除されています。"
 /** 保存で確認が要るときのサーバーの文言。画面はこの文言で確認のダイアログを出して送り直す */
 export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要ります";
 export const SHORTAGE_CONFIRM_REQUIRED_MESSAGE = "在庫不足の確認が要ります";
-export const invoicedMessage = (n: string) => `請求 ${n} に入っているため、請求の画面ができるまで直せません。`;
 
 export const ALLOCATION_REQUIRED_MESSAGE = "仕入を選ぶか、［紐づけない］にしてください。";
 export const allocationTotalMessage = (total: string, quantity: string, unit: string) =>

@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 
 import { resolveRoundingMethod } from "@/core/money-rounding";
 import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
+import { closeSettlementUnit } from "@/features/settlements";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   auxiliaryQuantityTypes,
@@ -16,7 +17,6 @@ import {
   purchaseLineAuxiliaries,
   purchaseLines,
   roundingRules,
-  settlementUnits,
   specs,
   taxCategories,
   units,
@@ -31,7 +31,7 @@ import { normalizeQuantities } from "../rules/purchase-amounts";
 import { DRAFT_COMPLETED_MESSAGE } from "../rules/purchase-draft";
 import { Decimal } from "@/core/decimal";
 import { DECIMAL_MESSAGE } from "@/core/decimal-text";
-import { lineQuantityError, settledMessage, VOIDED_MESSAGE, type SavePurchaseInput } from "../rules/purchase-input";
+import { lineQuantityError, VOIDED_MESSAGE, type SavePurchaseInput } from "../rules/purchase-input";
 import { formatDocumentNumber, needsRenumber, periodOf } from "@/core/document-number";
 import { fixedLinesRefusal } from "../rules/line-fix";
 import { PurchaseSnapshot } from "../rules/version-snapshot";
@@ -53,7 +53,7 @@ export function yenLineAmount(...args: Parameters<typeof lineAmount>): number | 
   }
 }
 
-/** 版を上げて（行をロックして）から、直してよい伝票か見る。別の種別（仕入と収穫）は見つからない扱い、取り消し済み・支払に入っているものは拒む */
+/** 版を上げて（行をロックして）から、直してよい伝票か見る。別の種別（仕入と収穫）は見つからない扱い、取り消し済みは拒む。支払に入っていても通し、所属を返す（呼び手が締め直す） */
 export async function lockEditablePurchase(
   tx: Db,
   id: string,
@@ -68,14 +68,12 @@ export async function lockEditablePurchase(
       roundingMethod: purchaseDocuments.roundingMethod,
       partnerId: purchaseDocuments.partnerId,
       voidedAt: purchaseDocuments.voidedAt,
-      unitNumber: settlementUnits.unitNumber,
+      settlementUnitId: purchaseDocuments.settlementUnitId,
     })
     .from(purchaseDocuments)
-    .leftJoin(settlementUnits, eq(settlementUnits.id, purchaseDocuments.settlementUnitId))
     .where(eq(purchaseDocuments.id, id));
   if (doc.kind !== kind) throw notFound();
   if (doc.voidedAt !== null) throw new BusinessError("rule_violation", VOIDED_MESSAGE);
-  if (doc.unitNumber !== null) throw new BusinessError("rule_violation", settledMessage(doc.unitNumber));
   return { ...doc, version };
 }
 
@@ -282,10 +280,12 @@ export async function replaceLines(
   }
 }
 
+/** reclose: false は振り分けだけ（印字の金額が変わらないので支払を締め直さない。設計 §6.5） */
 export async function savePurchase(
   userId: string,
   input: SavePurchaseInput,
   db: Db = getDb(),
+  opts: { reclose?: boolean } = {},
 ): Promise<{ id: string; documentNumber: string }> {
   return runInTransaction(db, userId, async (tx) => {
     // 下書きは新規の仕入にだけ、同じ区分で。先にロックし、同時に仕上げた 2 つ目はここで止まる
@@ -450,6 +450,9 @@ export async function savePurchase(
       existing ? "updated" : "created",
       await readPurchaseSnapshot(tx, id),
     );
+    // 支払に入っていれば同じトランザクションで締め直す（ロックの順の最後。設計 §6.5・§6.8）
+    if (existing?.settlementUnitId && opts.reclose !== false)
+      await closeSettlementUnit(tx, existing.settlementUnitId, "reclosed");
     if (draft) {
       await tx
         .update(purchaseDrafts)

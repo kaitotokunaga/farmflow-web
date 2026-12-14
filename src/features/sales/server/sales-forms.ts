@@ -7,6 +7,7 @@ import { Decimal } from "@/core/decimal";
 import type { RoundingMethod } from "@/core/money-rounding";
 import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
 import type { RevisionPrice } from "@/core/unit-price";
+import { readStatusResetWarning } from "@/features/settlements";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   auxiliaryQuantityTypes,
@@ -94,7 +95,13 @@ export type SalesFormDocument = Pick<
   | "shippingStatus"
   | "memo"
   | "internalMemo"
-> & { voided: boolean; settlementUnitNumber: string | null; lines: SalesFormLine[] };
+> & {
+  voided: boolean;
+  settlementUnitNumber: string | null;
+  /** 保存・削除の前に要精算の確認を出すか（所属する請求の交付・決済・入出金。設計 §6.5） */
+  statusResetWarning: boolean;
+  lines: SalesFormLine[];
+};
 
 export type SalesFormData = {
   /** 販売に出す区分（利用停止と調整項目を除く。今の販売の明細の区分は含める） */
@@ -191,6 +198,7 @@ async function readDocument(db: Db, id: string): Promise<SalesFormDocument | nul
     internalMemo: d.internalMemo,
     voided: d.voidedAt !== null,
     settlementUnitNumber: row.settlementUnitNumber,
+    statusResetWarning: await readStatusResetWarning(db, d.settlementUnitId),
     lines: lines.map(({ line: l, categoryId }) => ({
       id: l.id,
       lineNo: l.lineNo,

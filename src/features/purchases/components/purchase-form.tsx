@@ -30,7 +30,7 @@ import {
 } from "@/core/document-amounts";
 import { settledQuantity, weightStatus } from "../rules/purchase-amounts";
 import { quickToPurchaseLine, type QuickValues } from "../rules/purchase-draft";
-import { SavePurchaseInput, settledMessage, VOIDED_MESSAGE } from "../rules/purchase-input";
+import { SavePurchaseInput, VOIDED_MESSAGE } from "../rules/purchase-input";
 import { needsRenumber } from "@/core/document-number";
 import { defaultTaxCategoryId } from "../rules/tax-default";
 import type { PurchaseFormData, PurchaseFormLine } from "../server/purchase-forms";
@@ -40,7 +40,7 @@ import { PurchaseLineCard, type LineState } from "./purchase-line-card";
 /** 送る前の入力（数量は文字列）。検証と変換はサーバーでもう一度する */
 type RawSaveInput = z.input<typeof SavePurchaseInput>;
 
-type Dialog = "renumber" | "save" | "delete" | "cancel" | null;
+type Dialog = "statusReset" | "renumber" | "save" | "delete" | "cancel" | null;
 
 const fromLine = (l: PurchaseFormLine): LineState => ({
   key: l.id,
@@ -67,6 +67,7 @@ export function PurchaseForm({
   listQuery = "",
   draft = null,
   notices = [],
+  statusResetCopy = null,
 }: {
   data: PurchaseFormData;
   today: string;
@@ -79,16 +80,14 @@ export function PurchaseForm({
   draft?: (QuickValues & { id: string }) | null;
   /** 下書きの停止された値を外したときの文言（F-030） */
   notices?: string[];
+  /** 要精算の確認の文言（支払が交付・決済・出金のどれかに当たるときだけ。ページが settlements から渡す） */
+  statusResetCopy?: { fact: string; caption: string; prompt: string } | null;
 }) {
   const router = useRouter();
   const doc = data.document;
   const base = `/purchases/${data.category.id}`;
   const listHref = listQuery ? `${base}?${listQuery}` : base;
-  const readOnlyMessage = doc?.voided
-    ? VOIDED_MESSAGE
-    : doc?.settlementUnitNumber
-      ? settledMessage(doc.settlementUnitNumber)
-      : null;
+  const readOnlyMessage = doc?.voided ? VOIDED_MESSAGE : null;
   const readOnly = readOnlyMessage !== null;
   const categories = new Map([data.category, ...data.otherCategories].map((c) => [c.id, c]));
 
@@ -264,8 +263,12 @@ export function PurchaseForm({
     if (!input) return;
     setErrors(NO_FORM_ERRORS);
     setPendingInput(input);
-    setDialog(doc && needsRenumber(doc.documentNumber, header.purchaseDate) ? "renumber" : "save");
+    // 要精算の確認 → 番号の付け直し → 保存の確認（WinUI PurchaseDetailPage の順）
+    setDialog(statusResetCopy ? "statusReset" : renumberOrSave());
   }
+
+  const renumberOrSave = (): Dialog =>
+    doc && needsRenumber(doc.documentNumber, header.purchaseDate) ? "renumber" : "save";
 
   function runSave() {
     const input = pendingInput!;
@@ -461,6 +464,18 @@ export function PurchaseForm({
         </section>
       </div>
 
+      {statusResetCopy && (
+        <ConfirmDialog
+          open={dialog === "statusReset"}
+          title="要精算の確認"
+          {...statusResetCopy}
+          confirmLabel="続行して保存"
+          cancelLabel="キャンセル"
+          warning
+          onConfirm={() => setDialog(renumberOrSave())}
+          onCancel={() => setDialog(null)}
+        />
+      )}
       <ConfirmDialog
         open={dialog === "renumber"}
         title="番号の付け直し"
@@ -490,7 +505,7 @@ export function PurchaseForm({
         open={dialog === "delete"}
         title="削除の確認"
         fact="この仕入取引を削除します。"
-        caption="一覧に表示されなくなります。"
+        caption={`一覧に表示されなくなります。${statusResetCopy?.caption ?? ""}`}
         prompt="この内容で削除しますか？"
         confirmLabel="削除する"
         cancelLabel="戻る"

@@ -104,7 +104,6 @@ function LineTable({
                   id={r.documentId}
                   version={r.version}
                   status={r.shippingStatus}
-                  disabled={r.invoiced}
                   setShipping={setShipping}
                 />
                 <InvoicedBadge invoiced={r.invoiced} />
@@ -165,13 +164,7 @@ function DocumentTable({
               ))}
             </TableCell>
             <TableCell>
-              <ShippingSelect
-                id={r.id}
-                version={r.version}
-                status={r.shippingStatus}
-                disabled={r.invoiced}
-                setShipping={setShipping}
-              />
+              <ShippingSelect id={r.id} version={r.version} status={r.shippingStatus} setShipping={setShipping} />
             </TableCell>
             <TableCell>
               <InvoicedBadge invoiced={r.invoiced} />

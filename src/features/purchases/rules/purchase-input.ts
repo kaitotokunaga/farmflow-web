@@ -14,8 +14,6 @@ export const GROSS_QUANTITY_MESSAGE = "重量清算の明細には総重量（0�
 export const QUANTITY_MESSAGE = "明細に数量（0以外）を入力してください。";
 /** 読むだけの仕入の文言（画面に出し、サーバーは保存・削除を拒む） */
 export const VOIDED_MESSAGE = "この仕入は削除されています。";
-export const settledMessage = (unitNumber: string) =>
-  `支払 ${unitNumber} に入っているため、支払の画面ができるまで直せません。`;
 
 /** 販売に紐づいている仕入の明細を直せないときの文言。action は「消せません」「規格を変えられません」「仕入を削除できません」 */
 export const allocatedLineMessage = (action: string, salesNumbers: readonly string[]) =>

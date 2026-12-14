@@ -110,7 +110,7 @@ export async function splitPurchaseLine(
         auxiliaries: aux.part,
       },
     );
-    await savePurchase(userId, save, tx);
+    await savePurchase(userId, save, tx, { reclose: false });
 
     if (moveIds.length > 0) {
       const [added] = await tx
