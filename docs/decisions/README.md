@@ -26,3 +26,4 @@
 | [018](018-ci-integration-and-small-conventions.md) | CI で結合テストを回す・テストに責務コメントは要らない・eslint-config-prettier と末尾の符号は見送り | 採用（2026-12） |
 | [019](019-sales-1-shortage-color-and-void-race.md) | 販売の在庫不足は明細ごと・紐づけの「合っている」は白黒のまま・取消と紐づけの競合は販売 3 で | 採用（2026-12） |
 | [020](020-purchase-fix-and-inbound-removal.md) | 重量清算の明細は人が［確定］する・入庫重量をなくす（販売 3） | 採用（2026-12） |
+| [021](021-inventory-stocktake.md) | 棚卸は 1 件ずつをカードのダイアログ、まとめてを専用のページで・WinUI に無い 4 点を入れる（在庫 2） | 採用（2026-12） |
