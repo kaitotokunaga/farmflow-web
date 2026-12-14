@@ -26,12 +26,10 @@ async function createPartner(page: Page, name: string, customer: boolean) {
   }
 }
 
-/** 標準の区分・品目・仕入先・得意先。どれも E2E で始まる名前（後片付けが消す） */
-async function seed(page: Page) {
+/** E2E の区分と、その区分の品目（規格は品目と一緒にできる「規格1」）を作る */
+async function createCategoryAndItem(page: Page) {
   const category = unique("E2E清算区分");
   const item = unique("E2E清算品目");
-  const supplier = unique("E2E清算仕入先");
-  const customer = unique("E2E清算得意先");
 
   await page.getByRole("link", { name: "区分", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/item-categories$/);
@@ -49,16 +47,29 @@ async function seed(page: Page) {
   await iDialog.getByLabel("区分").selectOption({ label: category });
   await iDialog.getByRole("button", { name: "保存" }).click();
   await expect(page).toHaveURL(new RegExp(`/settings/items/${UUID}`), { timeout: 30_000 });
+  return { category, spec: `${item}：規格1` };
+}
 
+/** 標準の区分・品目・仕入先・得意先。どれも E2E で始まる名前（後片付けが消す） */
+async function seed(page: Page) {
+  const supplier = unique("E2E清算仕入先");
+  const customer = unique("E2E清算得意先");
+  const c = await createCategoryAndItem(page);
   await createPartner(page, supplier, false);
   await createPartner(page, customer, true);
-  return { category, spec: `${item}：規格1`, supplier, customer };
+  return { ...c, supplier, customer };
 }
 
 type Seed = Awaited<ReturnType<typeof seed>>;
 
 /** 標準税率・外税・数量 1 の仕入を作り、仕入番号と詳細の URL を返す。仕入先がインボイス未登録ならその場で登録する（未登録は非課税） */
-async function createPurchase(page: Page, s: Seed, unitPrice: string) {
+async function createPurchase(
+  page: Page,
+  seeded: Seed,
+  unitPrice: string,
+  other: { category?: string; spec?: string; supplier?: string } = {},
+) {
+  const s = { ...seeded, ...other };
   await page.goto("/");
   await page.getByRole("link", { name: s.category, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/purchases/${UUID}$`));
@@ -85,9 +96,13 @@ async function createPurchase(page: Page, s: Seed, unitPrice: string) {
   return { number: await page.getByLabel("仕入番号").inputValue(), url: page.url() };
 }
 
-/** 数量 1・単価 1,000 の販売を作り、詳細の URL を返す */
-async function createSales(page: Page, s: Seed) {
+/** 数量 1・単価 1,000 の販売を作り、詳細の URL を返す。販売日は既定で今日 */
+async function createSales(page: Page, s: Seed, { date }: { date?: string } = {}) {
   await page.goto("/sales/new");
+  if (date) {
+    await page.getByLabel("販売日").fill(date);
+    await expect(page.getByLabel("販売日")).toHaveValue(date);
+  }
   await page.getByLabel("得意先").selectOption({ label: s.customer });
   const card = line(page, 1);
   await card.getByLabel("区分", { exact: true }).selectOption({ label: s.category });
@@ -272,4 +287,137 @@ test("スマホの幅: 対象取引の選択は画面いっぱいで、伝票の
   await apply.click();
   await expect(picker).toHaveCount(0);
   await expect(page.getByRole("region", { name: "対象取引" })).toContainText(p.number);
+});
+
+/** 今日（JST）の yyyy-MM-dd。画面の今日・発行日と同じ日付 */
+const todayJst = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Tokyo" });
+
+/** 締め待ちの表で、その取引先たちの行のチェック（まとめのチェックは含まない） */
+const pendingRows = (page: Page, partners: string[]) =>
+  page.getByRole("checkbox", { name: new RegExp(`^(${partners.join("|")}) .+ を選ぶ$`) });
+
+/** 締め待ちで自分の取引先だけを選ぶ（開発用 DB にはほかの spec の未算入も出るので、すべて解除してからまとめのチェックを入れる） */
+async function selectOnly(page: Page, partner: string) {
+  const group = page.getByRole("checkbox", { name: `${partner} をまとめて選ぶ` });
+  await expect(group).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "すべて解除" }).click();
+  await group.click();
+}
+
+/** ［自動作成］→ 確認の文言を見て［実行］→ 結果のトースト */
+async function runAutoCreate(page: Page, title: string, fact: string, result: string, caption?: string) {
+  await page.getByRole("button", { name: "自動作成", exact: true }).click();
+  const confirm = page.getByRole("alertdialog", { name: title });
+  await expect(confirm.getByText(fact)).toBeVisible();
+  if (caption) await expect(confirm.getByText(caption)).toBeVisible();
+  await confirm.getByRole("button", { name: "実行" }).click();
+  await expect(page.getByText(result)).toBeVisible({ timeout: 30_000 });
+}
+
+test("締め待ち（支払）: 仕入先 2 つ・3 行から 1 つの仕入先のまとめだけ作る → その行が消える → 一覧に名称と番号 → 詳細に 2 区分の仕入", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await logIn(page);
+  const s = await seed(page);
+  const a = s.supplier;
+  const y = await createCategoryAndItem(page);
+  const b = unique("E2E清算仕入先");
+  await createPartner(page, b, false);
+  const ax = await createPurchase(page, s, "1000");
+  const ay = await createPurchase(page, s, "2000", y);
+  await createPurchase(page, s, "3000", { supplier: b });
+
+  await page.goto("/payments");
+  await page.getByRole("link", { name: "自動作成", exact: true }).click();
+  await expect(page).toHaveURL(/\/closing\?side=payable/);
+  await expect(pendingRows(page, [a, b])).toHaveCount(3);
+  await selectOnly(page, a);
+  await expect(page.getByText("仕入先 1 件を選んでいます")).toBeVisible();
+  await runAutoCreate(page, "支払の自動作成", "仕入先 1 件に支払を作成します。", "1 件の支払を作成しました。");
+  await expect(pendingRows(page, [a])).toHaveCount(0);
+  await expect(pendingRows(page, [b])).toHaveCount(1);
+
+  await page.getByRole("button", { name: "支払一覧を開く" }).click();
+  await expect(page).toHaveURL(/\/payments$/);
+  await page.goto(`/payments?q=${encodeURIComponent(a)}`);
+  const row = page.getByRole("row").filter({ hasText: `${a} ${Number(todayJst().slice(5, 7))}月分支払` });
+  await expect(row).toHaveCount(1);
+  const unitNumber = (await row.getByRole("cell").first().textContent()) ?? "";
+  expect(unitNumber).toMatch(/^PAY-\d{6}-\d{3}$/);
+  await row.getByRole("link", { name: `${unitNumber} を編集` }).click();
+  const documents = page.getByRole("region", { name: "対象取引" });
+  await expect(documents).toContainText(ax.number);
+  await expect(documents).toContainText(ay.number);
+});
+
+test("締め待ち（請求）: ナビから請求側 → ［先月］→ 先月の販売の得意先で作る → 名称の月は先月、番号の月は今月", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await logIn(page);
+  const s = await seed(page);
+  const today = todayJst();
+  const [y, m] = today.split("-").map(Number);
+  const lastMonth = new Date(Date.UTC(y, m - 2, 15)).toISOString().slice(0, 10);
+  await createSales(page, s, { date: lastMonth });
+
+  await page.getByRole("link", { name: "締め待ち", exact: true }).click();
+  await expect(page).toHaveURL(/\/closing$/);
+  await expect(page.getByRole("link", { name: "請求側" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "先月", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`from=${lastMonth.slice(0, 8)}01`));
+  await selectOnly(page, s.customer);
+  await runAutoCreate(page, "請求の自動作成", "得意先 1 件に請求を作成します。", "1 件の請求を作成しました。");
+
+  await page.goto(`/invoices?q=${encodeURIComponent(s.customer)}`);
+  const row = page.getByRole("row").filter({ hasText: `${s.customer} ${Number(lastMonth.slice(5, 7))}月分請求` });
+  await expect(row).toHaveCount(1);
+  await expect(row.getByRole("cell").first()).toHaveText(
+    new RegExp(`^INV-${today.slice(0, 4)}${today.slice(5, 7)}-\\d{3}$`),
+  );
+});
+
+test("締め待ち（支払）: 単価 0 の仕入を含むと確認に単価未入力の件数が出て、続けて作れる", async ({ page }) => {
+  test.setTimeout(300_000);
+  await logIn(page);
+  const s = await seed(page);
+  await createPurchase(page, s, "0");
+
+  await page.goto("/closing?side=payable");
+  await selectOnly(page, s.supplier);
+  await runAutoCreate(
+    page,
+    "支払の自動作成",
+    "仕入先 1 件に支払を作成します。",
+    "1 件の支払を作成しました。",
+    "単価未入力が 1 件あります",
+  );
+  await expect(pendingRows(page, [s.supplier])).toHaveCount(0);
+});
+
+test("締め待ち スマホの幅: 取引先のカードで出て、下に固定の［自動作成］が見えて押せる", async ({ page }) => {
+  test.setTimeout(300_000);
+  await logIn(page);
+  const s = await seed(page);
+  await createPurchase(page, s, "1000");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/closing?side=payable");
+  const cards = page.getByRole("list", { name: "仕入先" });
+  await expect(cards).toBeVisible();
+  await expect(page.getByRole("table")).toBeHidden();
+  const card = cards.getByRole("listitem").filter({ hasText: s.supplier });
+  await page.getByRole("button", { name: "すべて解除" }).click();
+  await card.getByRole("checkbox").first().click();
+  await expect(page.getByText("仕入先 1 件を選んでいます")).toBeVisible();
+
+  const run = page.getByRole("button", { name: "自動作成", exact: true });
+  await expect(run).toBeInViewport();
+  await expect(run).toBeEnabled();
+  await run.click();
+  const confirm = page.getByRole("alertdialog", { name: "支払の自動作成" });
+  await expect(confirm.getByText("仕入先 1 件に支払を作成します。")).toBeVisible();
+  await confirm.getByRole("button", { name: "キャンセル" }).click();
+  await expect(confirm).toHaveCount(0);
 });
