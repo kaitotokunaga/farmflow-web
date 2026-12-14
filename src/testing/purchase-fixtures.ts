@@ -181,7 +181,14 @@ export const harvestForm = (o: {
 export async function insertSale(
   db: Db,
   d: { documentNumber: string; salesDate: string; customerId: string; voided?: boolean },
-  lines: { specId: string; sourcePartnerId: string | null; quantity: string; unitPrice?: string }[],
+  lines: {
+    specId: string;
+    sourcePartnerId: string | null;
+    quantity: string;
+    unitPrice?: string;
+    unitPriceTaxMode?: "exclusive" | "inclusive";
+    taxCategoryId?: string;
+  }[],
 ): Promise<string[]> {
   const [doc] = await db
     .insert(salesDocuments)
@@ -197,8 +204,8 @@ export async function insertSale(
         sourcePartnerId: l.sourcePartnerId,
         quantity: l.quantity,
         unitPrice: l.unitPrice ?? "100",
-        unitPriceTaxMode: "exclusive" as const,
-        taxCategoryId: REDUCED,
+        unitPriceTaxMode: l.unitPriceTaxMode ?? "exclusive",
+        taxCategoryId: l.taxCategoryId ?? REDUCED,
         lineAmount: Math.floor(Number(l.quantity) * Number(l.unitPrice ?? "100")),
       })),
     )
