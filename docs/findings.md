@@ -155,10 +155,18 @@
 ### F-056 清算 1 の規約の候補
 - 状態: 未検討
 - 起票: 2026-12-14
-- 今: 清算 1 の最後の規約レビューで、規約に無いが揃えたいものが 4 つ出た。(1) 複数のルートで共有する Server Action を `src/app/(app)/<名前>-actions.ts` に置いている（`presence-actions.ts`・`settlement-actions.ts` の 2 例）。(2) 機能の `index.ts` の出し過ぎ（他から使われない関数・`export *`）を見つける検査が無い（F11 は文章だけ。settlements は手で絞った）。(3) `src/migration` から `features/settlements/rules/version-snapshot` を import する例外が eslint のコメントにだけ書いてある。(4) 開閉・メニュー項目で shadcn の `Button` でなく素の `<button>` を使う（`delivery-badge-menu.tsx`・`settlement-summary.tsx`。1 回目。A5 は素の select しか禁じていない）
+- 今: 清算 1 の最後の規約レビューで、規約に無いが揃えたいものが 4 つ出た。(1) 複数のルートで共有する Server Action を `src/app/(app)/<名前>-actions.ts` に置いている（`presence-actions.ts`・`settlement-actions.ts` の 2 例）。(2) 機能の `index.ts` の出し過ぎ（他から使われない関数・`export *`）を見つける検査が無い（F11 は文章だけ。settlements は手で絞った）。(3) `src/migration` から `features/settlements/rules/version-snapshot` を import する例外が eslint のコメントにだけ書いてある。(4) 開閉・メニュー項目で shadcn の `Button` でなく素の `<button>` を使う（`delivery-badge-menu.tsx`・`settlement-summary.tsx`。1 回目。A5 は素の select しか禁じていない）。清算 2 の最終の規約レビューで足したもの: (5) 側（receivable／payable）ごとの表の対応を server のファイルごとに持つ（`SIDES` は 1 つにしたが、`save-settlement-unit.ts` の `side === "receivable" ? salesDocuments : purchaseDocuments` が別の書き方で残る。1 回目）。(6) テスト名に C# のテスト名を添える（`Auto_create_…: 振る舞い`。台帳の移し先の追跡には役立つが C3 に無い。「Review Focus N」の出現と近い）。(7) 読むだけの Server Action（refresh しない。`listSettlementCandidatesAction`・`countUnpricedLinesAction`）の形が A1 に無い。(8) app の `todayJst(new Date())` は出現の記録に 22 か所で記録済み（昇格の決めが要る）
 - ずれ: 規約（`docs/conventions/`）に書く場所が無い
-- 案: (1) app.md に「複数ルートで共有する Action は `(app)/<名前>-actions.ts`」と書く（2 例目なので昇格の目安）。(2) 未使用の export の検査（knip など）を入れるか、`harness:gc` に任せる。(3) features.md F1 か移行中の節に「切替後に消す例外」として 1 行足す。(4) 出現の記録に残し、2 回目で A5 に足す
+- 案: (5) 出現の記録に残し、2 回目で features.md に足す。(6) C3 に「C# 名を添えてよい」と書くか、添えないか決める。(7) A1 に「読むだけの Action は refresh しない」と 1 行足す。(1) app.md に「複数ルートで共有する Action は `(app)/<名前>-actions.ts`」と書く（2 例目なので昇格の目安）。(2) 未使用の export の検査（knip など）を入れるか、`harness:gc` に任せる。(3) features.md F1 か移行中の節に「切替後に消す例外」として 1 行足す。(4) 出現の記録に残し、2 回目で A5 に足す
 - 決めるのに要ること: どれを規約にするか
+
+### F-058 切替: 明細が 0 行の未算入の販売が無いことを確かめる
+- 状態: 未検討
+- 起票: 2026-12-15
+- 今: Web の自動作成は、明細が 0 行の販売を束ねない（区分が無いため）。Web では明細 0 行の販売を作れない（保存は明細 1 行以上が要る）。手元の旧 DB にも無い
+- ずれ: WinUI の請求の自動作成は区分を見ないので、明細 0 行の販売も入れる（SettlementAutoCreateService.cs:32-36）。`src/migration/precheck.ts` も `docs/runbooks/cutover.md` も、旧データにそれがあるか確かめない
+- 案: A 切替のチェックに件数を足す（0 件を確かめる）、B 今のまま
+- 決めるのに要ること: 本番の旧データでの件数
 
 ## 出現の記録
 
@@ -198,7 +206,7 @@
 | 「開けるか」の判断（仕上げ済み・区分の停止で一覧へ戻す）が app のページに 2 か所書かれている | 1 | 2026-12-09 | 下書きの harness-reviewer | |
 | E2E の `waitForResponse` が在席の通知（同じ URL への POST）でも解け、保存を待たずに進む（purchases.spec・item-categories.spec。units.spec の利用停止も 1 回落ちた） | 2 | 2026-12-09 | ADR 015 の実装と harness-reviewer | F-040 で規約に（解消） |
 | 「取り返しのつかない操作」（確認の約 3 秒の待ち）の範囲。番号の付け直しは「元に戻せない」と出すが待たない | 1 | 2026-12-09 | ADR 015 の harness-reviewer | |
-| app のページが `todayJst(new Date())` を呼ぶ（harvests・仕入先ごとの流れ）。A2「core は表示の整形だけ」に収まるか曖昧 | 1 | 2026-12-09 | 仕入先ごとの流れの harness-reviewer | |
+| app のページが `todayJst(new Date())` を呼ぶ（harvests・仕入先ごとの流れ・販売・請求／支払・設定・締め待ち・settlement-actions など src/app で 22 か所）。A2「core は表示の整形だけ」に収まるか曖昧 | 22 | 2026-12-14 | 清算 2 の最終の harness-reviewer | 台帳に載せて依頼者に聞く（今の置き場を決める） |
 | 同じ小さな変換（`decOrNull`）が server の 3 ファイルに写されていた（最終の直しで 1 つに） | 1 | 2026-12-09 | 仕入先ごとの流れの harness-reviewer | 解消 |
 | server で非 null 断定（`!`）を使う場面の決めが無い（zod の refine が型を絞らない。`split-purchase-line.ts`・`settle-purchase-line.ts`） | 1 | 2026-12-10 | 振り分けの harness-reviewer | |
 | 伝票を入力に組み直す共有の関数 `readLineEditInput` が `settle-purchase-line.ts` にあり、振り分けがそのファイルを import する。共有の置き場の決めが無い | 1 | 2026-12-10 | 振り分けの harness-reviewer | |
@@ -212,19 +220,17 @@
 - 状態: 仮決定
 - 起票: 2026-12-14
 - 今: [清算 2 の設計](superpowers/specs/2026-12-14-settlements-pending-design.md) を自走で採った（依頼者「推奨で進めて」）。入口は締め待ちのページ 1 つ（`/closing`）、一覧の［自動作成］はそこへのリンク。［実行］は全部か無しかの 1 トランザクション。作りながら自走で決めた細部（設計に書いていないもの）:
-  - 詳細で取引先を変えないときに役割を見ないので、`getSettlementForm` の取引先の候補に今の取引先を（役割が合わなくても）先頭に足す。足さないと選択の欄にその取引先が無く、保存で別の取引先に変わる
+  - 詳細の保存で取引先を変えないときは取引先の役割を見ない。`getSettlementForm` の取引先の候補に今の取引先を（役割が合わなくても）先頭に足す。足さないと選択の欄にその取引先が無く、保存で別の取引先に変わる
   - 「自動作成しています…」を出すため、共通の `BusyOverlay` に任意の `label` を足した（今の画面は変わらない）
   - 同じ取引先を 2 回送る細工した入力は、誤りにせず区分を和集合にして 1 つにまとめる（画面からは起きない）
-  - 未算入の列の「未確定」は、その区分の明細が未確定の伝票の数（同じ伝票のほかの区分の未確定は数えない）
-  - 未確定の明細を 1 つでも持つ伝票は、締め待ちの行の金額にまるごと入れず、未確定の件数に数える（WinUI の一覧のサマリと同じ）
+  - 未確定の明細を 1 つでも持つ伝票（どの区分でも）は、金額にまるごと入れず、現れるすべての行で未確定の件数に数える（WinUI の一覧のサマリと同じ）
   - 選択の数の文言はスマホでも「{得意先} {n} 件を選んでいます」（設計のスマホの絵の「得意先 2 件」は略記）
   - 最古の取引に「（n か月前）」は添えない（設計 §9.1 の任意。画面の今日と比べる規則が増えるため）
   - 自動作成の失敗・入力の誤りはトーストで出す（WinUI はモーダル。結果のトーストと同じ考え）
   - 作った後の読み直しでは、残った行で外した印を保ち、新しく出た行は入りで出す（側・期間を変えたら全部入りに戻す）
   - 期間の欄は、欄を離れたとき・Enter・正しい日付を入れて少し（約 600 ms）待ったときに確定する。表示している期間が確定するまで［自動作成］は押せない
-  - 明細の無い販売は Web では束ねない（WinUI は入れる）。旧データにしか無いので、切替のチェックで 0 件を確かめる
-  - 詳細の保存で取引先を変えないときは取引先の役割を見ない。`getSettlementForm` は役割の無い今の取引先も候補に出す
-  - 自動作成の Action は `todayJst(new Date())` を app で呼ぶ（出現の記録の「app のページが todayJst を呼ぶ」の 2 例目。昇格するかは区切りの見直しで）
+  - 明細の無い販売は Web では束ねない（WinUI は入れる）。扱いは F-058
+  - 自動作成の Action は `todayJst(new Date())` を app で呼ぶ（出現の記録の「app のページが todayJst を呼ぶ」。src/app で 22 か所になった。昇格するかは区切りの見直しで）
 - ずれ: WinUI と違うのは、確認のダイアログを足す・結果をトーストで出す・1 トランザクション（WinUI は取引先ごとに保存）・作る順を決める・停止した区分も行に出す・詳細の保存で取引先を変えないときは役割を見ない（設計 §10 の 1〜12）
 - 案: 採った案 = 設計 §3 の C（締め待ちのページ＋一覧からのリンク）。他の案 = A 一覧の［自動作成］とダイアログだけ（WinUI のまま）／B 締め待ちのページだけ
 - 決めるのに要ること: 設計 §10「依頼者に聞くこと」の 7 点（期間を開始日〜終了日にするか、画面を見た後に増えた伝票を黙って入れるか、チェックの既定、請求側の単価未入力の注、WinUI との突き合わせを切替のリハーサルで頼むか、ヘッダの仕入先が空の仕入の件数を出すか、候補を取引先の役割で絞るか）
