@@ -261,6 +261,11 @@ export function SettlementForm({
       toast.error(issue.title, { description: `${issue.message}${INPUT_ERROR_CAPTION}` });
       return;
     }
+    // 金額が円の範囲を越える間は送らない（サーバーも同じ文言で止める）
+    if (close === null || sentRows.some((r) => amountOf(r) === "too_large")) {
+      toast.error("入力エラー", { description: `${AMOUNT_TOO_LARGE_MESSAGE}${INPUT_ERROR_CAPTION}` });
+      return;
+    }
     setErrors(NO_FORM_ERRORS);
     setPendingInput(input);
     // 番号の付け直し → 要精算の確認（あれば保存の確認の代わり）／保存の確認（WinUI Detail.xaml.cs:3468-3503 の後）

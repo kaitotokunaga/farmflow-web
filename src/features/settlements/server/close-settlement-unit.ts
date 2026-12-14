@@ -4,6 +4,7 @@ import "server-only";
 
 import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 
+import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 import type { Db } from "@/platform/db/client";
 import {
   carryovers,
@@ -286,20 +287,32 @@ export async function readPrintContent(tx: Db, unitId: string): Promise<PrintCon
 
 type CloseSources = Awaited<ReturnType<typeof readCloseSources>>;
 
+/** 円の整数（int32）を越える金額は入力の誤りにする（仕入の yenLineAmount と同じ） */
+export function withinYen<T>(f: () => T): T {
+  try {
+    return f();
+  } catch (e) {
+    if (e instanceof RangeError) throw new BusinessError("invalid_input", AMOUNT_TOO_LARGE_MESSAGE);
+    throw e;
+  }
+}
+
 /** 今の端数処理・税率で締める。清算 1 は充当・相殺・繰越が無い（guardCashActivity で確かめる） */
 const closeOf = (src: CloseSources) =>
-  closeSettlement({
-    side: src.unit.side,
-    issueDate: src.unit.issueDate,
-    roundingRules: src.roundingRules,
-    taxCategories: src.taxCategories,
-    documents: src.documents.map((d) => ({ date: d.date, lines: d.lines })),
-    adjustments: src.adjustments,
-    allocations: [],
-    offsets: [],
-    carryovers: [],
-    hasBeenFullySettled: src.unit.hasBeenFullySettled,
-  });
+  withinYen(() =>
+    closeSettlement({
+      side: src.unit.side,
+      issueDate: src.unit.issueDate,
+      roundingRules: src.roundingRules,
+      taxCategories: src.taxCategories,
+      documents: src.documents.map((d) => ({ date: d.date, lines: d.lines })),
+      adjustments: src.adjustments,
+      allocations: [],
+      offsets: [],
+      carryovers: [],
+      hasBeenFullySettled: src.unit.hasBeenFullySettled,
+    }),
+  );
 
 /** 締めた金額の列（未確定の旗は列を持たない。版の amounts にだけ入る） */
 const amountColumns = (a: CloseResult["amounts"]) => ({
@@ -367,9 +380,14 @@ export async function closeSettlementUnit(
 
   const close = closeOf(src);
   const { resetsDelivery, ...state } = close.state;
+  // 列の印刷調整も外れた伝票の分を落とす（WinUI は版を書くたびに prune したものを保存する。EfAppDataStore.cs:1852）
+  const layout = pruneLayout(
+    parseLayout(unit.printLayout),
+    documents.map((d) => d.id),
+  );
   await tx
     .update(settlementUnits)
-    .set({ ...amountColumns(close.amounts), ...state })
+    .set({ ...amountColumns(close.amounts), ...state, printLayout: layout })
     .where(eq(settlementUnits.id, unitId));
 
   const deliveryStatus = deliveryAfterClose(unit.deliveryStatus, {
@@ -387,10 +405,7 @@ export async function closeSettlementUnit(
     documents,
     adjustments,
     taxCategories: src.taxCategories,
-    printLayout: pruneLayout(
-      parseLayout(unit.printLayout),
-      documents.map((d) => d.id),
-    ),
+    printLayout: layout,
   });
   await appendVersion(tx, "settlementUnit", unitId, version, change, snapshot);
   return { version };

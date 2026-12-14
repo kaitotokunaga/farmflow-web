@@ -3,6 +3,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
 import { Decimal } from "@/core/decimal";
+import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 import { deletePurchase, saveHarvest } from "@/features/purchases";
 import type { Db } from "@/platform/db/client";
 import {
@@ -240,6 +241,33 @@ describe("saveSettlementUnit", () => {
       expect(Decimal.parse(line.unitPrice).eq(Decimal.parse("-300"))).toBe(true);
       expect(line.name).toBe(item!.name);
       expect(line.unitId).toBe(r.id);
+    });
+  });
+
+  test("調整行の金額が円の範囲を越えると（行の金額でも締めた合計でも）「金額が大きすぎます」で止め、何も書かない", async () => {
+    await withRollback(async (db) => {
+      const s = await setup(db);
+      const adj = await seedAdjustmentCategory(db);
+      // 行の金額が越える／行は収まるが税込の合計（2,200,000,000）が越える
+      for (const [quantity, unitPrice] of [
+        ["99999999999999", "100"],
+        ["1", "2000000000"],
+      ]) {
+        await expect(
+          saveSettlementUnit(
+            USER,
+            settlementForm({
+              side: "payable",
+              partnerId: s.partnerId,
+              documentIds: [s.p1],
+              adjustments: [{ specId: adj.specId, quantity, unitPrice }],
+            }),
+            db,
+          ),
+        ).rejects.toMatchObject({ code: "invalid_input", message: AMOUNT_TOO_LARGE_MESSAGE });
+      }
+      expect(await db.select().from(settlementUnits).where(eq(settlementUnits.partnerId, s.partnerId))).toEqual([]);
+      expect((await purchaseRows(db, [s.p1]))[0].unitId).toBeNull();
     });
   });
 

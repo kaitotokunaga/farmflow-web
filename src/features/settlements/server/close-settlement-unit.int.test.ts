@@ -2,8 +2,9 @@
 import { asc, eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
+import { deletePurchase } from "@/features/purchases";
 import type { Db } from "@/platform/db/client";
-import { roundingRules, settlementUnitVersions, settlementUnits } from "@/platform/db/schema";
+import { purchaseLines, roundingRules, settlementUnitVersions, settlementUnits } from "@/platform/db/schema";
 import { seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
 import { seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
@@ -93,6 +94,36 @@ describe("closeSettlementUnit", () => {
       await closeSettlementUnit(db, r.id, "reclosed");
       expect((await unitRow(db, r.id)).taxTotal).toBe(101);
       expect(await taxOfLatest()).toBe(101);
+    });
+  });
+
+  test("伝票を消して締め直すと列の印刷調整も外れた伝票の分を落とす。交付済にして何も変えずに保存しても交付済のまま", async () => {
+    await withRollback(async (db) => {
+      const s = await setup(db);
+      const p = await seedPurchase(db, s.c, { partnerId: s.partnerId });
+      const q = await seedPurchase(db, s.c, { partnerId: s.partnerId });
+      const r = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [p.id, q.id] }),
+        db,
+      );
+      const [line] = await db
+        .select({ id: purchaseLines.id })
+        .from(purchaseLines)
+        .where(eq(purchaseLines.documentId, p.id));
+      await db
+        .update(settlementUnits)
+        .set({ printLayout: { mergeGroups: [], lineSpecs: [{ documentId: p.id, lineId: line.id, showSpec: true }] } })
+        .where(eq(settlementUnits.id, r.id));
+      await deletePurchase(USER, { id: p.id, version: 1 }, db);
+      expect((await unitRow(db, r.id)).printLayout).toEqual({ mergeGroups: [], lineSpecs: [] });
+      await setDeliveryStatus(USER, { id: r.id, version: 2, to: "delivered" }, db);
+      await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [q.id], id: r.id, version: 3 }),
+        db,
+      );
+      expect(await unitRow(db, r.id)).toMatchObject({ version: 4, deliveryStatus: "delivered" });
     });
   });
 

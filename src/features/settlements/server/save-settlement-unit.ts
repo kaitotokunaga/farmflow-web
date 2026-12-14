@@ -41,6 +41,7 @@ import {
   readAdjustments,
   readPrintContent,
   readRoundingRules,
+  withinYen,
 } from "./close-settlement-unit";
 
 /** 今の所属の伝票 ID */
@@ -250,7 +251,7 @@ export async function saveSettlementUnit(
         unitPriceTaxMode: a.unitPriceTaxMode,
         taxCategoryId: a.taxCategoryId,
         memo: null,
-        ...editedAdjustmentAmount(a, s ?? null, method),
+        ...withinYen(() => editedAdjustmentAmount(a, s ?? null, method)),
       };
     });
     await tx.delete(settlementAdjustmentLines).where(eq(settlementAdjustmentLines.unitId, id));
