@@ -103,12 +103,12 @@ async function purchasesWithLinePartner(tx: Db, ids: readonly string[], partnerI
 }
 
 /** 次の番号（発行日の年月で採番）。ロックの順は伝票の後・新しい請求／支払の前 */
-export async function nextUnitNumber(tx: Db, side: Side, issueDate: DateOnly): Promise<string> {
+async function nextUnitNumber(tx: Db, side: Side, issueDate: DateOnly): Promise<string> {
   const sequence = await allocateSequence(tx, side === "receivable" ? "invoice" : "payment", periodOf(issueDate));
   return formatUnitNumber(side, issueDate, sequence);
 }
 
-export type UnitHeader = {
+type UnitHeader = {
   partnerId: string;
   name: string;
   issueDate: DateOnly;

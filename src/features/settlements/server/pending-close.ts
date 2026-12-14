@@ -19,7 +19,7 @@ import {
 import type { AutoCreateInput, ClosingQuery } from "../rules/auto-create";
 import type { Side } from "../rules/settlement-close";
 
-const SIDES = {
+export const SIDES = {
   receivable: {
     doc: salesDocuments,
     line: salesLines,

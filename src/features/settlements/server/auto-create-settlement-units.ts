@@ -5,38 +5,15 @@ import { asc, eq, inArray } from "drizzle-orm";
 
 import type { DateOnly } from "@/core/primitives";
 import { getDb, type Db } from "@/platform/db/client";
-import {
-  items,
-  partners,
-  purchaseDocuments,
-  purchaseLines,
-  salesDocuments,
-  salesLines,
-  specs,
-} from "@/platform/db/schema";
+import { items, partners, specs } from "@/platform/db/schema";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 
 import { autoCreateName, bundleForAutoCreate, type AutoCreateInput, type PendingDocument } from "../rules/auto-create";
 import { DEFAULT_SEAL_CHOICE, normalizeTransferDueDate } from "../rules/settlement-input";
 
 import { closeSettlementUnit } from "./close-settlement-unit";
-import { pendingDocumentsWhere } from "./pending-close";
+import { pendingDocumentsWhere, SIDES } from "./pending-close";
 import { insertSettlementUnit } from "./save-settlement-unit";
-
-const SIDES = {
-  receivable: {
-    doc: salesDocuments,
-    line: salesLines,
-    date: salesDocuments.salesDate,
-    partnerId: salesDocuments.customerId,
-  },
-  payable: {
-    doc: purchaseDocuments,
-    line: purchaseLines,
-    date: purchaseDocuments.purchaseDate,
-    partnerId: purchaseDocuments.partnerId,
-  },
-};
 
 export async function autoCreateSettlementUnits(
   userId: string,
