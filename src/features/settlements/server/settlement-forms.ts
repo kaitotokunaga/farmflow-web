@@ -1,0 +1,250 @@
+// 責務: 請求／支払の詳細の読み取り（画面の値・対象取引の候補・要精算の確認）。設計 §6.3
+import "server-only";
+
+import { and, asc, desc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
+
+import { itemSpecLabel } from "@/core/list-query";
+import { getDb, type Db } from "@/platform/db/client";
+import {
+  itemCategories,
+  items,
+  partners,
+  purchaseDocuments,
+  purchaseLines,
+  salesDocuments,
+  settlementUnits,
+  specs,
+  taxCategories,
+  units,
+} from "@/platform/db/schema";
+
+import type { DeliveryStatus } from "../rules/delivery-status";
+import {
+  needsStatusResetWarning,
+  type CashProgress,
+  type RoundingRuleRow,
+  type Side,
+  type TaxCategoryRates,
+} from "../rules/settlement-close";
+import type { AdjustmentLine } from "../rules/settlement-input";
+import type { SourceDocument } from "../rules/version-content";
+import type { PrintLayout } from "../rules/version-snapshot";
+
+import {
+  memberOf,
+  parseLayout,
+  readAdjustments,
+  readCashActivity,
+  readRoundingRules,
+  readSourceDocuments,
+  readTaxCategories,
+} from "./close-settlement-unit";
+
+type UnitRow = typeof settlementUnits.$inferSelect;
+
+export type SettlementFormData = {
+  side: Side;
+  unit:
+    | null
+    | (Pick<
+        UnitRow,
+        | "id"
+        | "version"
+        | "unitNumber"
+        | "partnerId"
+        | "name"
+        | "issueDate"
+        | "transferDueDate"
+        | "sealChoice"
+        | "memo"
+        | "internalMemo"
+        | "needsSettlement"
+        | "hasBeenFullySettled"
+        | "allocatedTotal"
+      > & {
+        deliveryStatus: DeliveryStatus;
+        /** 詳細のバッジは detailCashLabel(cashProgress) */
+        cashProgress: CashProgress;
+        statusResetWarning: boolean;
+        printLayout: PrintLayout;
+        adjustments: AdjustmentLine[];
+      });
+  partners: { id: string; name: string }[];
+  documents: SourceDocument[];
+  adjustmentItems: { specId: string; categoryName: string; label: string; unitName: string }[];
+  taxCategories: TaxCategoryRates[];
+  taxOptions: { id: string; name: string }[];
+  roundingRules: RoundingRuleRow[];
+};
+
+/** 要精算の確認が要るか（交付済か再交付必要の請求・決済済み・入出金か相殺がある）。null（新規）は false */
+export async function readStatusResetWarning(db: Db, unitId: string | null): Promise<boolean> {
+  if (unitId === null) return false;
+  const [u] = await db
+    .select({
+      side: settlementUnits.side,
+      deliveryStatus: settlementUnits.deliveryStatus,
+      cashProgress: settlementUnits.cashProgress,
+    })
+    .from(settlementUnits)
+    .where(eq(settlementUnits.id, unitId));
+  if (!u) return false;
+  const a = await readCashActivity(db, unitId);
+  return needsStatusResetWarning({ ...u, hasCashOrOffset: a.allocations || a.offsets });
+}
+
+/** 詳細の値。side が違う・取り消した請求／支払は null。id が null なら新規（unit null） */
+export async function getSettlementForm(
+  side: Side,
+  id: string | null,
+  db: Db = getDb(),
+): Promise<SettlementFormData | null> {
+  let unit: UnitRow | undefined;
+  if (id !== null) {
+    [unit] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, id));
+    if (!unit || unit.side !== side || unit.voidedAt !== null) return null;
+  }
+  const adjustments = unit ? await readAdjustments(db, unit.id) : [];
+  const storedSpecIds = adjustments.flatMap((a) => (a.specId === null ? [] : [a.specId]));
+  const storedTaxIds = adjustments.map((a) => a.taxCategoryId);
+
+  // 自組織を除く得意先／仕入先。登録の新しい順 → 名前（WinUI LoadPartners と同じく停止中も除かない）
+  const partnerRows = await db
+    .select({ id: partners.id, name: partners.name })
+    .from(partners)
+    .where(
+      and(
+        eq(partners.isSystemCompany, false),
+        side === "receivable" ? eq(partners.isCustomer, true) : eq(partners.isSupplier, true),
+      ),
+    )
+    .orderBy(desc(partners.createdAt), asc(partners.name));
+
+  // 調整の品目: 「調整項目として利用する」区分の停止していない品目と画面に出す規格（保存済みの規格は停止していても残す）
+  const itemRows = await db
+    .select({
+      specId: specs.id,
+      categoryName: itemCategories.name,
+      itemName: items.name,
+      specName: sql<string | null>`CASE WHEN ${specs.isBase} THEN NULL ELSE ${specs.name} END`,
+      unitName: units.name,
+    })
+    .from(specs)
+    .innerJoin(items, eq(items.id, specs.itemId))
+    .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
+    .innerJoin(units, eq(units.id, items.unitId))
+    .where(
+      and(
+        eq(itemCategories.allowsSettlementAdjustment, true),
+        or(
+          and(
+            eq(itemCategories.isSuspended, false),
+            eq(items.isSuspended, false),
+            eq(specs.isSuspended, false),
+            sql`${specs.isBase} <> ${itemCategories.usesSpecs}`,
+          ),
+          storedSpecIds.length === 0 ? sql`false` : inArray(specs.id, storedSpecIds),
+        ),
+      ),
+    )
+    .orderBy(
+      asc(itemCategories.sortOrder),
+      asc(itemCategories.name),
+      asc(items.sortOrder),
+      asc(items.name),
+      asc(specs.sortOrder),
+      asc(specs.name),
+    );
+
+  // 税率の選択肢: 停止していない区分と、この請求／支払の調整行が使う区分（WinUI TaxCategoryUi.ActiveChoices）
+  const taxOptions = await db
+    .select({ id: taxCategories.id, name: taxCategories.name })
+    .from(taxCategories)
+    .where(
+      or(
+        eq(taxCategories.isSuspended, false),
+        storedTaxIds.length === 0 ? sql`false` : inArray(taxCategories.id, storedTaxIds),
+      ),
+    )
+    .orderBy(asc(taxCategories.sortOrder), asc(taxCategories.name));
+
+  return {
+    side,
+    unit: unit
+      ? {
+          id: unit.id,
+          version: unit.version,
+          unitNumber: unit.unitNumber,
+          partnerId: unit.partnerId,
+          name: unit.name,
+          issueDate: unit.issueDate,
+          transferDueDate: unit.transferDueDate,
+          sealChoice: unit.sealChoice,
+          memo: unit.memo,
+          internalMemo: unit.internalMemo,
+          deliveryStatus: unit.deliveryStatus,
+          cashProgress: unit.cashProgress,
+          needsSettlement: unit.needsSettlement,
+          hasBeenFullySettled: unit.hasBeenFullySettled,
+          allocatedTotal: unit.allocatedTotal,
+          statusResetWarning: await readStatusResetWarning(db, unit.id),
+          printLayout: parseLayout(unit.printLayout),
+          adjustments,
+        }
+      : null,
+    partners: partnerRows,
+    documents: unit ? await readSourceDocuments(db, side, memberOf(side, unit.id)) : [],
+    adjustmentItems: itemRows.map((r) => ({
+      specId: r.specId,
+      categoryName: r.categoryName,
+      label: itemSpecLabel(r.itemName, r.specName),
+      unitName: r.unitName,
+    })),
+    taxCategories: await readTaxCategories(db),
+    taxOptions,
+    roundingRules: await readRoundingRules(db, side),
+  };
+}
+
+/**
+ * 対象取引の候補: 取り消していない伝票で、未所属か unitId のもの。請求は得意先が一致する販売、
+ * 支払は種別が仕入で、伝票の仕入先か明細のどれかの仕入先が一致するもの。日付の降順 → 番号の降順
+ */
+export async function listSettlementCandidates(
+  input: { side: Side; partnerId: string; unitId: string | null },
+  db: Db = getDb(),
+): Promise<SourceDocument[]> {
+  const { side, partnerId, unitId } = input;
+  if (side === "receivable") {
+    return readSourceDocuments(
+      db,
+      side,
+      and(
+        isNull(salesDocuments.voidedAt),
+        eq(salesDocuments.customerId, partnerId),
+        unitId === null
+          ? isNull(salesDocuments.settlementUnitId)
+          : or(isNull(salesDocuments.settlementUnitId), eq(salesDocuments.settlementUnitId, unitId)),
+      ),
+    );
+  }
+  return readSourceDocuments(
+    db,
+    side,
+    and(
+      isNull(purchaseDocuments.voidedAt),
+      unitId === null
+        ? isNull(purchaseDocuments.settlementUnitId)
+        : or(isNull(purchaseDocuments.settlementUnitId), eq(purchaseDocuments.settlementUnitId, unitId)),
+      or(
+        eq(purchaseDocuments.partnerId, partnerId),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(purchaseLines)
+            .where(and(eq(purchaseLines.documentId, purchaseDocuments.id), eq(purchaseLines.partnerId, partnerId))),
+        ),
+      ),
+    ),
+  );
+}

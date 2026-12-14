@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Decimal } from "@/core/decimal";
-import { PurchaseKind, SettlementUnitKind } from "../enums/domain-enums";
-import { createSettlementUnit } from "../entities/inventory-and-settlements";
+import { PurchaseKind } from "../enums/domain-enums";
 import { needsRenumber } from "../services/document-number-rules";
 import { SystemPartners } from "../system-partners";
 import { purchase, sale, standardLine, TestCatalog } from "../testing/test-catalog";
@@ -92,22 +91,6 @@ describe("DocumentNumberingTests", () => {
     expect(harvest.documentNumber).toBe("H-202608-001");
   });
 
-  it("Settlement_upsert_assigns_number_when_empty", () => {
-    const store = TestCatalog.create();
-    const unit = createSettlementUnit({
-      id: store.newId(),
-      kind: SettlementUnitKind.Receivable,
-      partnerId: TestCatalog.CustomerId,
-      name: "テスト",
-      issueDate: "2026-08-15",
-      unitNumber: "",
-    });
-
-    store.upsertSettlementUnit(unit);
-
-    expect(unit.unitNumber).toBe("INV-202608-001");
-  });
-
   it.each([
     ["P-202608-003", "2026-08-20", false],
     ["P-202608-003", "2026-09-05", true],
@@ -180,26 +163,6 @@ describe("DocumentNumberingTests", () => {
 
     expect(document.documentNumber).toBe("S-202609-001");
   });
-
-  it("Settlement_is_renumbered_when_issue_month_changes", () => {
-    const store = TestCatalog.create();
-    const unit = createSettlementUnit({
-      id: store.newId(),
-      kind: SettlementUnitKind.Receivable,
-      partnerId: TestCatalog.CustomerId,
-      name: "テスト",
-      issueDate: "2026-08-15",
-      unitNumber: "",
-    });
-    store.upsertSettlementUnit(unit);
-    expect(unit.unitNumber).toBe("INV-202608-001");
-
-    unit.issueDate = "2026-09-15";
-    store.upsertSettlementUnit(unit);
-
-    expect(unit.unitNumber).toBe("INV-202609-001");
-  });
-
   // ---- Web 版のみ ----
 
   it("allocate_sequence_receives_scope_and_period", () => {

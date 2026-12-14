@@ -1,0 +1,152 @@
+// 責務: 請求／支払の詳細の読み取り（候補・詳細のデータ・要精算の確認）の結合テスト（設計 §6.3）。日付は 2093 年
+import { eq } from "drizzle-orm";
+import { describe, expect, test } from "vitest";
+
+import { deletePurchase, saveHarvest } from "@/features/purchases";
+import { partners, purchaseDocuments, salesDocuments } from "@/platform/db/schema";
+import {
+  harvestForm,
+  harvestLine,
+  insertSale,
+  seedCategory,
+  seedHarvestCategory,
+  seedPartner,
+  USER,
+} from "@/testing/purchase-fixtures";
+import { seedPurchaseLine } from "@/testing/sales-fixtures";
+import { seedAdjustmentCategory, seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
+import { withRollback } from "@/testing/with-rollback";
+
+import { saveSettlementUnit } from "./save-settlement-unit";
+import { setDeliveryStatus } from "./set-delivery-status";
+import { getSettlementForm, listSettlementCandidates, readStatusResetWarning } from "./settlement-forms";
+
+describe("listSettlementCandidates", () => {
+  test("支払: 未所属かこの支払の仕入だけ、取り消しと収穫と別の支払の仕入は出ない、日付の降順", async () => {
+    await withRollback(async (db) => {
+      const c = await seedCategory(db);
+      const partnerId = await seedPartner(db);
+      const older = await seedPurchase(db, c, { partnerId, date: "2093-01-05" });
+      const newer = await seedPurchase(db, c, { partnerId, date: "2093-01-20" });
+      // 明細の仕入先だけが一致する仕入（伝票の仕入先は別）も候補
+      const lineOnly = await seedPurchase(db, c, { partnerId, date: "2093-01-25" });
+      await db
+        .update(purchaseDocuments)
+        .set({ partnerId: await seedPartner(db) })
+        .where(eq(purchaseDocuments.id, lineOnly.id));
+      const mine = await seedPurchase(db, c, { partnerId, date: "2093-01-10" });
+      const elsewhere = await seedPurchase(db, c, { partnerId, date: "2093-01-11" });
+      const voided = await seedPurchase(db, c, { partnerId, date: "2093-01-12" });
+      await deletePurchase(USER, { id: voided.id, version: 1 }, db);
+      const hc = await seedHarvestCategory(db);
+      await saveHarvest(
+        USER,
+        harvestForm({ purchaseDate: "2093-01-13", lines: [harvestLine({ specId: hc.specId })] }),
+        db,
+      );
+      await saveSettlementUnit(USER, settlementForm({ side: "payable", partnerId, documentIds: [elsewhere.id] }), db);
+      const unit = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId, documentIds: [mine.id] }),
+        db,
+      );
+
+      const ids = async (unitId: string | null) =>
+        (await listSettlementCandidates({ side: "payable", partnerId, unitId }, db)).map((d) => d.id);
+      expect(await ids(unit.id)).toEqual([lineOnly.id, newer.id, mine.id, older.id]);
+      expect(await ids(null)).toEqual([lineOnly.id, newer.id, older.id]);
+    });
+  });
+
+  test("請求: 得意先の販売だけ（取り消しは出ない）", async () => {
+    await withRollback(async (db) => {
+      const c = await seedCategory(db);
+      const customerId = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      const otherCustomer = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      const sale = (documentNumber: string, customer: string, voided = false) =>
+        insertSale(db, { documentNumber, salesDate: "2093-01-05", customerId: customer, voided }, [
+          { specId: c.specId, sourcePartnerId: null, quantity: "1" },
+        ]);
+      await sale("S-209301-T11", customerId);
+      await sale("S-209301-T12", customerId, true);
+      await sale("S-209301-T13", otherCustomer);
+      const docs = await listSettlementCandidates({ side: "receivable", partnerId: customerId, unitId: null }, db);
+      expect(docs.map((d) => d.documentNumber)).toEqual(["S-209301-T11"]);
+      expect(docs[0].lines).toHaveLength(1);
+      expect(docs[0].lines[0]).toMatchObject({ quantity: "1.0000", lineAmount: 100, surchargeUnitPrice: null });
+    });
+  });
+});
+
+describe("getSettlementForm", () => {
+  test("対象取引は今の所属で、清算重量が未確定の明細は数量が null。取引先の候補は自組織を含まない", async () => {
+    await withRollback(async (db) => {
+      const c = await seedCategory(db, { pricingMode: "weight_settlement" });
+      const partnerId = await seedPartner(db);
+      const unconfirmed = await seedPurchaseLine(db, c, { gross: "100", date: "2093-01-12", partnerId });
+      const adj = await seedAdjustmentCategory(db);
+      const r = await saveSettlementUnit(
+        USER,
+        settlementForm({
+          side: "payable",
+          partnerId,
+          documentIds: [unconfirmed.purchaseDocumentId],
+          adjustments: [{ specId: adj.specId, quantity: "2", unitPrice: "50" }],
+        }),
+        db,
+      );
+      const form = await getSettlementForm("payable", r.id, db);
+      expect(form).not.toBeNull();
+      expect(form!.documents.map((d) => d.id)).toEqual([unconfirmed.purchaseDocumentId]);
+      expect(form!.documents[0].lines[0]).toMatchObject({
+        quantity: null,
+        lineAmount: null,
+        grossQuantity: "100.0000",
+      });
+      expect(form!.unit).toMatchObject({
+        id: r.id,
+        version: 1,
+        partnerId,
+        cashProgress: "unpaid",
+        statusResetWarning: false,
+      });
+      expect(form!.unit!.adjustments).toMatchObject([{ specId: adj.specId, sign: "add", amount: 100 }]);
+      expect(form!.adjustmentItems.some((i) => i.specId === adj.specId)).toBe(true);
+      expect(form!.partners.some((p) => p.id === partnerId)).toBe(true);
+
+      const system = await db.select({ id: partners.id }).from(partners).where(eq(partners.isSystemCompany, true));
+      expect(system.length).toBeGreaterThan(0);
+      expect(form!.partners.some((p) => system.some((s) => s.id === p.id))).toBe(false);
+
+      // side が違えば null、新規は unit が null
+      expect(await getSettlementForm("receivable", r.id, db)).toBeNull();
+      const blank = await getSettlementForm("payable", null, db);
+      expect(blank).toMatchObject({ side: "payable", unit: null, documents: [] });
+    });
+  });
+});
+
+describe("readStatusResetWarning", () => {
+  test("交付済の請求で true、未交付・未決済の請求で false、null で false", async () => {
+    await withRollback(async (db) => {
+      const c = await seedCategory(db);
+      const customerId = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      await insertSale(db, { documentNumber: "S-209301-T21", salesDate: "2093-01-05", customerId }, [
+        { specId: c.specId, sourcePartnerId: null, quantity: "1" },
+      ]);
+      const [sale] = await db
+        .select({ id: salesDocuments.id })
+        .from(salesDocuments)
+        .where(eq(salesDocuments.documentNumber, "S-209301-T21"));
+      const r = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "receivable", partnerId: customerId, documentIds: [sale.id] }),
+        db,
+      );
+      expect(await readStatusResetWarning(db, r.id)).toBe(false);
+      await setDeliveryStatus(USER, { id: r.id, version: 1, to: "delivered" }, db);
+      expect(await readStatusResetWarning(db, r.id)).toBe(true);
+      expect(await readStatusResetWarning(db, null)).toBe(false);
+    });
+  });
+});

@@ -1208,24 +1208,6 @@ describe("SettlementBalanceTests", () => {
       ]);
     });
 
-    it("cascade_records_touched_settlement_unit", () => {
-      // 清算単位に入った仕入を直すと、単位のリビジョンが上がり、単位も記録に入る
-      const store = C.create();
-      const p = purchaseOf(store, "2026-08-01", "P-202608-001", 50, 100, 5000);
-      store.upsertPurchase(p);
-      const u = newUnit(store, SettlementUnitKind.Payable, C.SupplierId, [p.id]);
-      store.upsertSettlementUnit(u);
-      expect(p.settlementUnitId).toBe(u.id);
-      const rev = u.revisionNumber;
-      store.clearChanges();
-
-      p.lines[0].quantity = D(20);
-      store.upsertPurchase(p);
-
-      expect(unitOf(store, u.id).revisionNumber).toBe(rev + 1);
-      expect(store.changes().upserted.get("settlementUnits")).toContain(store.findSettlementUnit(u.id));
-    });
-
     it("fk_linked_documents_follow_ef_rule", () => {
       // 前の状態が rev 1・DocumentIds [p1]、DB の紐づきは [p1, p2]
       const setup = () => {
