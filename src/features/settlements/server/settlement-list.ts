@@ -1,0 +1,162 @@
+// 責務: 請求／支払の一覧の読み出し（絞り込み・ページ送りは SQL で）とサマリ、絞り込みの取引先の候補。設計 §6.2
+import "server-only";
+
+import { and, asc, desc, eq, exists, gte, ilike, isNull, lte, ne, not, or, sql, type SQL } from "drizzle-orm";
+
+import { addDays, addMonths } from "@/core/date-only";
+import { escapeLike, type ListSummary } from "@/core/list-query";
+import type { DateOnly } from "@/core/primitives";
+import { getDb, type Db } from "@/platform/db/client";
+import { partners, purchaseDocuments, purchaseLines, settlementUnits } from "@/platform/db/schema";
+
+import type { DeliveryStatus } from "../rules/delivery-status";
+import type { Side } from "../rules/settlement-close";
+import type { SettlementListFilter } from "../rules/settlement-list";
+
+export const PAGE_SIZE = 50;
+
+export type SettlementListRow = {
+  id: string;
+  version: number;
+  unitNumber: string;
+  issueDate: string;
+  name: string;
+  partnerName: string;
+  memo: string | null;
+  targetAmount: number;
+  difference: number;
+  amountUnconfirmed: boolean;
+  deliveryStatus: DeliveryStatus;
+  needsSettlement: boolean;
+};
+
+/** 金額が未確定: 支払で、所属の仕入に清算重量が未確定（数量 NULL）の明細がある（WinUI QueryWeightUnconfirmedPurchaseIds） */
+function unconfirmed(db: Db): SQL {
+  return and(
+    eq(settlementUnits.side, "payable"),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(purchaseDocuments)
+        .innerJoin(purchaseLines, eq(purchaseLines.documentId, purchaseDocuments.id))
+        .where(and(eq(purchaseDocuments.settlementUnitId, settlementUnits.id), isNull(purchaseLines.quantity))),
+    ),
+  )!;
+}
+
+function statusClause(db: Db, status: SettlementListFilter["status"]): SQL[] {
+  switch (status) {
+    case null:
+      return [];
+    // 決済の表示（cashDisplayLabel）と同じ条件
+    case "open":
+      return [or(unconfirmed(db), ne(settlementUnits.difference, 0))!];
+    case "paid":
+      return [not(unconfirmed(db)), eq(settlementUnits.difference, 0)];
+    case "needs_settlement":
+      return [eq(settlementUnits.needsSettlement, true)];
+    default:
+      return [eq(settlementUnits.deliveryStatus, status)];
+  }
+}
+
+export async function listSettlementUnits(
+  side: Side,
+  f: SettlementListFilter,
+  db: Db = getDb(),
+): Promise<{ rows: SettlementListRow[]; hasNext: boolean }> {
+  const pattern = `%${escapeLike(f.q)}%`;
+  const rows = await db
+    .select({
+      id: settlementUnits.id,
+      version: settlementUnits.version,
+      unitNumber: settlementUnits.unitNumber,
+      issueDate: settlementUnits.issueDate,
+      name: settlementUnits.name,
+      partnerName: partners.name,
+      memo: settlementUnits.memo,
+      targetAmount: settlementUnits.targetAmount,
+      difference: settlementUnits.difference,
+      amountUnconfirmed: sql<boolean>`${unconfirmed(db)}`,
+      deliveryStatus: settlementUnits.deliveryStatus,
+      needsSettlement: settlementUnits.needsSettlement,
+    })
+    .from(settlementUnits)
+    .innerJoin(partners, eq(partners.id, settlementUnits.partnerId))
+    .where(
+      and(
+        eq(settlementUnits.side, side),
+        isNull(settlementUnits.voidedAt),
+        gte(settlementUnits.issueDate, f.from),
+        lte(settlementUnits.issueDate, f.to),
+        ...(f.partnerId ? [eq(settlementUnits.partnerId, f.partnerId)] : []),
+        ...statusClause(db, f.status),
+        ...(f.q
+          ? [
+              or(
+                ilike(settlementUnits.unitNumber, pattern),
+                ilike(settlementUnits.name, pattern),
+                ilike(partners.name, pattern),
+                ilike(settlementUnits.memo, pattern),
+                ilike(settlementUnits.internalMemo, pattern),
+              )!,
+            ]
+          : []),
+      ),
+    )
+    .orderBy(desc(settlementUnits.issueDate), desc(settlementUnits.unitNumber))
+    .limit(PAGE_SIZE + 1)
+    .offset((f.page - 1) * PAGE_SIZE);
+  return { rows: rows.slice(0, PAGE_SIZE), hasNext: rows.length > PAGE_SIZE };
+}
+
+/**
+ * サマリ（WinUI List.xaml.cs ReloadSummaryAsync）。当月・前月は発行日がその月、未決済は cash_progress が paid でないもの。
+ * 金額は未確定でない対象額の和、未確定は件数だけ。絞り込みとは独立
+ */
+export async function getSettlementSummary(
+  side: Side,
+  today: DateOnly,
+  db: Db = getDb(),
+): Promise<{ month: ListSummary; prevMonth: ListSummary; open: ListSummary }> {
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const prevStart = addMonths(monthStart, -1);
+  const monthEnd = addDays(addMonths(monthStart, 1), -1);
+  const isUnconfirmed = unconfirmed(db);
+  const inRange = (from: string, to: string) => sql`${settlementUnits.issueDate} between ${from} and ${to}`;
+  // count・sum は bigint / numeric なので文字列で届く
+  const agg = (cond: SQL) => ({
+    count: sql<string>`count(*) filter (where ${cond})`,
+    unconfirmedCount: sql<string>`count(*) filter (where ${cond} and ${isUnconfirmed})`,
+    taxExcluded: sql<string>`coalesce(sum(${settlementUnits.targetAmount}) filter (where ${cond} and not ${isUnconfirmed}), 0)`,
+  });
+  const [r] = await db
+    .select({
+      month: agg(inRange(monthStart, monthEnd)),
+      prevMonth: agg(inRange(prevStart, addDays(monthStart, -1))),
+      open: agg(sql`${settlementUnits.cashProgress} <> 'paid'`),
+    })
+    .from(settlementUnits)
+    .where(and(eq(settlementUnits.side, side), isNull(settlementUnits.voidedAt)));
+  const toSummary = (s: { count: string; unconfirmedCount: string; taxExcluded: string }): ListSummary => ({
+    count: Number(s.count),
+    unconfirmedCount: Number(s.unconfirmedCount),
+    taxExcluded: Number(s.taxExcluded),
+    taxIncluded: 0,
+  });
+  return { month: toSummary(r.month), prevMonth: toSummary(r.prevMonth), open: toSummary(r.open) };
+}
+
+/** 絞り込み・詳細の取引先の候補: 自組織を除く得意先／仕入先。登録の新しい順 → 名前（WinUI LoadPartners と同じく停止中も除かない） */
+export async function listSettlementPartners(side: Side, db: Db = getDb()): Promise<{ id: string; name: string }[]> {
+  return db
+    .select({ id: partners.id, name: partners.name })
+    .from(partners)
+    .where(
+      and(
+        eq(partners.isSystemCompany, false),
+        side === "receivable" ? eq(partners.isCustomer, true) : eq(partners.isSupplier, true),
+      ),
+    )
+    .orderBy(desc(partners.createdAt), asc(partners.name));
+}

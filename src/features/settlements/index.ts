@@ -1,4 +1,4 @@
-// 責務: settlements 機能の公開面（入力の検証・締めの計算・文言と見せ方・版のスナップショットの形と、締め直し・保存・削除・交付・詳細の読み取り）
+// 責務: settlements 機能の公開面（入力の検証・締めの計算・文言と見せ方・版のスナップショットの形と、締め直し・保存・削除・交付・詳細と一覧の読み取り、一覧の画面）。画面の部品は rules/ を直接 import する
 export {
   printLayout,
   settlementVersionSnapshot,
@@ -52,3 +52,6 @@ export { closeSettlementUnit, readCloseSources, readPrintContent } from "./serve
 export { saveSettlementUnit } from "./server/save-settlement-unit";
 export { voidSettlementUnit } from "./server/void-settlement-unit";
 export { setDeliveryStatus } from "./server/set-delivery-status";
+export { parseSettlementListFilter } from "./rules/settlement-list";
+export { getSettlementSummary, listSettlementPartners, listSettlementUnits } from "./server/settlement-list";
+export { SettlementList } from "./components/settlement-list";

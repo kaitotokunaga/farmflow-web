@@ -1,14 +1,13 @@
 // 責務: 請求／支払の詳細の読み取り（画面の値・対象取引の候補・要精算の確認）。設計 §6.3
 import "server-only";
 
-import { and, asc, desc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { itemSpecLabel } from "@/core/list-query";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   itemCategories,
   items,
-  partners,
   purchaseDocuments,
   purchaseLines,
   salesDocuments,
@@ -39,6 +38,7 @@ import {
   readSourceDocuments,
   readTaxCategories,
 } from "./close-settlement-unit";
+import { listSettlementPartners } from "./settlement-list";
 
 type UnitRow = typeof settlementUnits.$inferSelect;
 
@@ -109,17 +109,7 @@ export async function getSettlementForm(
   const storedSpecIds = adjustments.flatMap((a) => (a.specId === null ? [] : [a.specId]));
   const storedTaxIds = adjustments.map((a) => a.taxCategoryId);
 
-  // 自組織を除く得意先／仕入先。登録の新しい順 → 名前（WinUI LoadPartners と同じく停止中も除かない）
-  const partnerRows = await db
-    .select({ id: partners.id, name: partners.name })
-    .from(partners)
-    .where(
-      and(
-        eq(partners.isSystemCompany, false),
-        side === "receivable" ? eq(partners.isCustomer, true) : eq(partners.isSupplier, true),
-      ),
-    )
-    .orderBy(desc(partners.createdAt), asc(partners.name));
+  const partnerRows = await listSettlementPartners(side, db);
 
   // 調整の品目: 「調整項目として利用する」区分の停止していない品目と画面に出す規格（保存済みの規格は停止していても残す）
   const itemRows = await db

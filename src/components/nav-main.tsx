@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  BanknoteIcon,
   HandCoinsIcon,
   HouseIcon,
   Settings2Icon,
@@ -23,7 +24,7 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 
-export type NavIcon = "home" | "purchase" | "sales" | "inventory" | "settings";
+export type NavIcon = "home" | "purchase" | "sales" | "inventory" | "money" | "settings";
 export type NavChild = { href: string; label: string; /** 件数（下書きの未完了など）。0 は出さない */ count?: number };
 export type NavItem = { href?: string; label: string; icon: NavIcon; children?: NavChild[] };
 
@@ -33,6 +34,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   purchase: ShoppingCartIcon,
   sales: HandCoinsIcon,
   inventory: WarehouseIcon,
+  money: BanknoteIcon,
   settings: Settings2Icon,
 };
 
