@@ -1,6 +1,6 @@
 "use client";
 // 責務: 締め待ち（未算入の伝票がある取引先 × 区分を選んで請求／支払を自動作成。WinUI SettlementUnitListPage の自動作成、設計 §6）。条件の正は URL、選択は画面の state（外した行のキーの集合）
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { InfoIcon } from "lucide-react";
@@ -63,10 +63,43 @@ const PRESETS = [
 
 const listPath = (side: Side) => (side === "receivable" ? "/invoices" : "/payments");
 
+/** 確定してよい日付: yyyy-MM-dd で年が 4 桁・2000 年以降（年を 1 桁ずつ打っている途中の 0002 などは送らない） */
+const committable = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && s >= "2000-01-01";
+const COMMIT_DELAY_MS = 600;
+
 export function PendingClose({ query, today, data, autoCreate, countUnpriced }: Props) {
   const { side, from, to } = query;
   const router = useRouter();
-  const go = (q: Partial<ClosingQuery>) => router.push(closingHref({ side, from, to, ...q }));
+  const [navigating, startNav] = useTransition();
+  const go = (q: Partial<ClosingQuery>) => startNav(() => router.push(closingHref({ side, from, to, ...q })));
+  // 欄の値。URL が変わったら（確定・Chip・期間に含める・戻る）URL の値に戻す
+  const [draft, setDraft] = useState({ from, to });
+  const [shown, setShown] = useState({ from, to });
+  if (shown.from !== from || shown.to !== to) {
+    setShown({ from, to });
+    setDraft({ from, to });
+  }
+  const next = {
+    from: committable(draft.from) ? draft.from : from,
+    to: committable(draft.to) ? draft.to : to,
+  };
+  const commit = () => {
+    // 形でない値（空・打ちかけ）は確定せず、URL の値に戻す
+    setDraft(next);
+    if (next.from !== from || next.to !== to) go(next);
+  };
+  // カレンダーで選んだときはフォーカスが欄に残るので、正しい日付が続けば少し待って確定する
+  useEffect(() => {
+    if (navigating || (next.from === from && next.to === to)) return;
+    const timer = setTimeout(
+      () => startNav(() => router.push(closingHref({ side, from: next.from, to: next.to }))),
+      COMMIT_DELAY_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [navigating, next.from, next.to, side, from, to, router]);
+  // 欄が URL と違う・移り中は、作る期間が画面とずれるので［自動作成］を押せない（WinUI は押したときの欄の値で作る）
+  const locked = navigating || draft.from !== from || draft.to !== to;
+  const before = data.before;
   return (
     <div className="flex flex-col gap-4">
       <h2 className="text-base font-semibold">締め待ち</h2>
@@ -84,15 +117,20 @@ export function PendingClose({ query, today, data, autoCreate, countUnpriced }: 
         ))}
       </div>
       <div className="flex flex-wrap items-end gap-3">
-        {/* URL が変わったら（Chip・期間に含める・戻る）欄を URL の値に戻す */}
         <DateField
-          key={`from:${from}`}
           id="closing-from"
           label="開始日"
-          value={from}
-          onCommit={(v) => go({ from: v })}
+          value={draft.from}
+          onChange={(v) => setDraft((d) => ({ ...d, from: v }))}
+          onCommit={commit}
         />
-        <DateField key={`to:${to}`} id="closing-to" label="終了日" value={to} onCommit={(v) => go({ to: v })} />
+        <DateField
+          id="closing-to"
+          label="終了日"
+          value={draft.to}
+          onChange={(v) => setDraft((d) => ({ ...d, to: v }))}
+          onCommit={commit}
+        />
         <div className="flex gap-1">
           {PRESETS.map(([label, back]) => (
             <Button key={label} type="button" variant="outline" size="sm" onClick={() => go(periodPreset(today, back))}>
@@ -102,11 +140,11 @@ export function PendingClose({ query, today, data, autoCreate, countUnpriced }: 
         </div>
       </div>
       <p className="text-sm text-muted-foreground">{pendingDescription(side)}</p>
-      {data.before && (
+      {before && (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-notice-border bg-notice px-4 py-2 text-sm text-notice-foreground">
           <InfoIcon className="size-4 shrink-0" aria-hidden />
-          <span className="flex-1">{beforePeriodText(side, data.before.count, data.before.oldestDate)}</span>
-          <Button type="button" variant="outline" size="sm" onClick={() => go({ from: data.before!.oldestDate })}>
+          <span className="flex-1">{beforePeriodText(side, before.count, before.oldestDate)}</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => go({ from: before.oldestDate })}>
             {INCLUDE_BEFORE_LABEL}
           </Button>
         </div>
@@ -116,6 +154,7 @@ export function PendingClose({ query, today, data, autoCreate, countUnpriced }: 
         key={`${side}:${from}:${to}`}
         query={query}
         rows={data.rows}
+        locked={locked}
         autoCreate={autoCreate}
         countUnpriced={countUnpriced}
       />
@@ -123,31 +162,30 @@ export function PendingClose({ query, today, data, autoCreate, countUnpriced }: 
   );
 }
 
-/** 日付の欄。打っている途中（年の桁など）で URL を変えないよう、離れたとき・Enter で確定する */
+/** 日付の欄。離れたとき・Enter ですぐ確定する（打っている途中は親の待ちで確定する） */
 function DateField({
   id,
   label,
   value,
+  onChange,
   onCommit,
 }: {
   id: string;
   label: string;
-  value: DateOnly;
-  onCommit: (v: DateOnly) => void;
+  value: string;
+  onChange: (v: string) => void;
+  onCommit: () => void;
 }) {
-  const [v, setV] = useState<string>(value);
-  // 年が 5 桁以上などの形でない値は送らない
-  const commit = () => /^\d{4}-\d{2}-\d{2}$/.test(v) && v !== value && onCommit(v as DateOnly);
   return (
     <Field id={id} label={label}>
       <Input
         id={id}
         type="date"
         className="w-40"
-        value={v}
-        onChange={(e) => setV(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => e.key === "Enter" && commit()}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={onCommit}
+        onKeyDown={(e) => e.key === "Enter" && onCommit()}
       />
     </Field>
   );
@@ -169,11 +207,14 @@ function groupByPartner(rows: readonly PendingCloseRow[]): PartnerGroup[] {
 function Selection({
   query,
   rows,
+  locked,
   autoCreate,
   countUnpriced,
 }: {
   query: ClosingQuery;
   rows: PendingCloseRow[];
+  /** 欄が URL と違う・移り中 */
+  locked: boolean;
   autoCreate: AutoCreate;
   countUnpriced: CountUnpriced;
 }) {
@@ -310,7 +351,7 @@ function Selection({
       {/* 取引先が多くても押せるよう、下に固定する */}
       <div className="sticky bottom-0 flex items-center justify-end gap-3 border-t bg-background py-3">
         <span className="text-sm tabular-nums">{selectedCountText(side, selections.length)}</span>
-        <Button type="button" disabled={selections.length === 0 || counting || creating} onClick={start}>
+        <Button type="button" disabled={locked || selections.length === 0 || counting || creating} onClick={start}>
           自動作成
         </Button>
       </div>
