@@ -4,10 +4,12 @@ import { Decimal } from "@/core/decimal";
 import { formatLineAmount } from "@/core/document-amounts";
 import { NON_TAXABLE_TAX_CATEGORY_ID, REDUCED_TAX_CATEGORY_ID } from "@/core/tax-categories";
 
-import type { CloseResult, TaxCategoryRates } from "./settlement-close";
+import { closeSettlement, type CloseResult, type TaxCategoryRates } from "./settlement-close";
+import type { AdjustmentLine } from "./settlement-input";
 import {
   adjustmentRowAmountText,
   cashDisplayLabel,
+  detailCashLabel,
   documentLineRow,
   listAmountText,
   pickerDocumentText,
@@ -66,40 +68,42 @@ const doc = (lines: SourceLine[], date = "2026-08-05"): SourceDocument => ({
   lines,
 });
 
-const bucket = (taxCategoryId: string, name: string, rate: string, taxExcluded: number, taxAmount: number) => ({
-  taxCategoryId,
-  name,
-  ratePercent: d(rate),
-  taxExcluded,
-  taxAmount,
-  taxIncluded: taxExcluded + taxAmount,
+const OLD = "00000000-0000-4000-8000-000000000099";
+const categories: TaxCategoryRates[] = [
+  ...taxCategories,
+  { id: OLD, name: "旧標準", isZeroRate: false, rates: [{ effectiveFrom: "2019-10-01", ratePercent: "10" }] },
+];
+const adjustment = (over: Partial<AdjustmentLine>): AdjustmentLine => ({
+  specId: null,
+  name: "調整",
+  quantity: "1",
+  unitName: "",
+  unitPrice: "0",
+  unitPriceTaxMode: "exclusive",
+  sign: "add",
+  amount: 0,
+  taxCategoryId: STD,
+  memo: null,
+  ...over,
 });
-const close = (
-  over: Partial<CloseResult["amounts"]>,
-  taxBuckets: CloseResult["taxBuckets"],
-  difference = 0,
-): CloseResult => ({
-  amounts: {
-    documentsTotal: 0,
-    adjustmentsTotal: 0,
-    taxTotal: 0,
-    clearingAmount: 0,
-    offsetAmount: 0,
-    carryoverAmount: 0,
-    targetAmount: 0,
-    amountUnconfirmed: false,
-    ...over,
-  },
-  taxBuckets,
-  state: {
-    allocatedTotal: 0,
-    difference,
-    cashProgress: "unpaid",
-    needsSettlement: false,
+// 端数は切捨（legacy の TestCatalog と同じ）
+const closeOf = (
+  side: "receivable" | "payable",
+  documents: SourceDocument[],
+  adjustments: AdjustmentLine[] = [],
+): CloseResult =>
+  closeSettlement({
+    side,
+    issueDate: "2026-08-20",
+    roundingRules: [{ target: side, effectiveFrom: "2000-01-01", method: "floor" }],
+    taxCategories: categories,
+    documents,
+    adjustments,
+    allocations: [],
+    offsets: [],
+    carryovers: [],
     hasBeenFullySettled: false,
-    resetsDelivery: false,
-  },
-});
+  });
 
 describe("taxRateText", () => {
   it("区分名と率（0.#）。0% の区分は名前だけ", () => {
@@ -176,10 +180,13 @@ describe("pickerDocumentText / pickerTotalText", () => {
 });
 
 describe("金額の書式", () => {
-  it("調整行は符号つき N0、サマリの絶対値は N0 円（0 は 0 円）", () => {
+  it("調整行の金額は符号つき N0（減算は負）", () => {
     expect(adjustmentRowAmountText({ sign: "add", amount: 1500 })).toBe("1,500");
     expect(adjustmentRowAmountText({ sign: "subtract", amount: 1500 })).toBe("-1,500");
     expect(adjustmentRowAmountText({ sign: "subtract", amount: 0 })).toBe("0");
+  });
+
+  it("summaryYen は絶対値の N0 円（0 は 0 円）", () => {
     expect(summaryYen(-1200)).toBe("1,200 円");
     expect(summaryYen(0)).toBe("0 円");
   });
@@ -196,20 +203,19 @@ describe("金額の書式", () => {
 });
 
 describe("summaryLines", () => {
-  it("小計は取引 + 調整の税抜相当。率ごとの行は同じ率を足し、0 円を除き、率の昇順", () => {
-    const result = close(
-      { documentsTotal: 2800, adjustmentsTotal: 200, taxTotal: 280, clearingAmount: 3279, targetAmount: 3279 },
-      [
-        bucket(STD, "標準税率", "10.00", 1500, 150),
-        bucket("00000000-0000-4000-8000-000000000099", "旧標準", "10", 500, 50),
-        bucket(RED, "軽減税率", "8.00", 1000, 80),
-        bucket(NON, "非課税", "0", 0, 0),
-      ],
-      3279,
-    );
+  it("小計は 清算額 − 税。率ごとの行は同じ率を区分をまたいで足し、0 円を除き、率の昇順", () => {
+    const result = closeOf("receivable", [
+      doc([
+        line({ taxCategoryId: STD, lineAmount: 1500 }),
+        line({ taxCategoryId: OLD, lineAmount: 500 }),
+        line({ taxCategoryId: RED, lineAmount: 1000 }),
+        line({ taxCategoryId: NON, lineAmount: 300 }),
+      ]),
+    ]);
     expect(summaryLines(result)).toEqual({
-      subtotal: "3,000 円",
+      subtotal: "3,300 円",
       subtotalByRate: [
+        { label: "↳0%対象", amount: "300 円" },
         { label: "↳8%対象", amount: "1,000 円" },
         { label: "↳10%対象", amount: "2,000 円" },
       ],
@@ -218,32 +224,46 @@ describe("summaryLines", () => {
         { label: "↳8%対象", amount: "80 円" },
         { label: "↳10%対象", amount: "200 円" },
       ],
-      total: "3,279 円",
-      target: "3,279 円",
-      remaining: "3,279 円",
+      total: "3,580 円",
+      target: "3,580 円",
+      remaining: "3,580 円",
     });
   });
 
-  it("0% の区分は小計にだけ出る。負の値は符号つき（WinUI の N0 円）", () => {
-    const result = close(
-      { documentsTotal: 300, adjustmentsTotal: -500, taxTotal: -20, clearingAmount: -220, targetAmount: -220 },
-      [bucket(NON, "非課税", "0", 300, 0), bucket(STD, "標準税率", "10.00", -200, -20)],
-      -220,
+  it("小計は取引 + 調整の税抜相当ではなく 清算額 − 税（切捨・10%、内税の取引 105 と内税の加算調整 105 → 191 円）", () => {
+    const result = closeOf(
+      "receivable",
+      [doc([line({ taxCategoryId: STD, unitPriceTaxMode: "inclusive", lineAmount: 105 })])],
+      [adjustment({ unitPriceTaxMode: "inclusive", unitPrice: "105", amount: 105 })],
+    );
+    expect(result.amounts.documentsTotal + result.amounts.adjustmentsTotal).toBe(192);
+    const lines = summaryLines(result);
+    expect(lines.subtotal).toBe("191 円");
+    expect(lines.subtotalByRate).toEqual([{ label: "↳10%対象", amount: "191 円" }]);
+    expect(lines.tax).toBe("19 円");
+    expect(lines.total).toBe("210 円");
+  });
+
+  it("負の値は符号つきの N0 円（WinUI と同じ）", () => {
+    const result = closeOf(
+      "receivable",
+      [doc([line({ taxCategoryId: NON, lineAmount: 300 })])],
+      [adjustment({ sign: "subtract", unitPrice: "550", amount: 550 })],
     );
     const lines = summaryLines(result);
-    expect(lines.subtotal).toBe("-200 円");
+    expect(lines.subtotal).toBe("-250 円");
     expect(lines.subtotalByRate).toEqual([
       { label: "↳0%対象", amount: "300 円" },
-      { label: "↳10%対象", amount: "-200 円" },
+      { label: "↳10%対象", amount: "-550 円" },
     ]);
-    expect(lines.taxByRate).toEqual([{ label: "↳10%対象", amount: "-20 円" }]);
-    expect(lines.remaining).toBe("-220 円");
+    expect(lines.tax).toBe("-55 円");
+    expect(lines.taxByRate).toEqual([{ label: "↳10%対象", amount: "-55 円" }]);
+    expect(lines.total).toBe("-305 円");
+    expect(lines.remaining).toBe("-305 円");
   });
 
   it("未確定なら小計・消費税・合計・対象額・残額は「未確定」で率の行なし", () => {
-    const result = close({ amountUnconfirmed: true, documentsTotal: 1000 }, [
-      bucket(RED, "軽減税率", "8.00", 1000, 80),
-    ]);
+    const result = closeOf("payable", [doc([line({ lineAmount: 1000 }), line({ quantity: null, lineAmount: null })])]);
     expect(summaryLines(result)).toEqual({
       subtotal: "未確定",
       subtotalByRate: [],
@@ -256,10 +276,24 @@ describe("summaryLines", () => {
   });
 });
 
-describe("cashDisplayLabel", () => {
-  it("差額 0 で決済済み。差額があるか未確定なら未決済", () => {
+describe("cashDisplayLabel / detailCashLabel", () => {
+  it("一覧は差額 0 で決済済み。差額があるか未確定なら未決済", () => {
     expect(cashDisplayLabel({ amountUnconfirmed: false, difference: 0 })).toBe("決済済み");
     expect(cashDisplayLabel({ amountUnconfirmed: false, difference: -100 })).toBe("未決済");
     expect(cashDisplayLabel({ amountUnconfirmed: true, difference: 0 })).toBe("未決済");
+  });
+
+  it("詳細のバッジは決済の状態が paid のとき決済済み（対象額 −500・入金なしは詳細 決済済み、一覧 未決済）", () => {
+    const result = closeOf(
+      "receivable",
+      [],
+      [adjustment({ sign: "subtract", unitPrice: "500", amount: 500, taxCategoryId: NON })],
+    );
+    expect(result.amounts.targetAmount).toBe(-500);
+    expect(result.state.cashProgress).toBe("paid");
+    expect(detailCashLabel(result.state.cashProgress)).toBe("決済済み");
+    expect(cashDisplayLabel({ amountUnconfirmed: false, difference: result.state.difference })).toBe("未決済");
+    expect(detailCashLabel("partial")).toBe("未決済");
+    expect(detailCashLabel("unpaid")).toBe("未決済");
   });
 });

@@ -4,7 +4,7 @@ import { Decimal, formatN0, formatN1 } from "@/core/decimal";
 import { AMOUNT_UNCONFIRMED, documentTotals, formatLineAmount, totalLines } from "@/core/document-amounts";
 import { itemSpecLabel } from "@/core/list-query";
 
-import type { CloseResult, Side, TaxCategoryRates } from "./settlement-close";
+import type { CashProgress, CloseResult, Side, TaxCategoryRates } from "./settlement-close";
 import { documentKindLabel, cashLabel, printTitle, sideLabel } from "./settlement-input";
 import { rateOn, type SourceDocument, type SourceLine } from "./version-content";
 
@@ -175,7 +175,7 @@ function byRate(buckets: CloseResult["taxBuckets"], pick: (b: CloseResult["taxBu
     .map((r) => ({ label: rateTargetLabel(r.rate), amount: yen(r.amount) }));
 }
 
-/** 詳細のサマリ（WinUI BuildClearingSummaryPanel と閉じた見出し）。金額は符号つきの N0 円 */
+/** 詳細の浮かぶサマリ（WinUI RefreshCombinedSummary と閉じた見出し）。金額は符号つきの N0 円 */
 export function summaryLines(close: CloseResult) {
   const { amounts, taxBuckets, state } = close;
   if (amounts.amountUnconfirmed) {
@@ -183,7 +183,8 @@ export function summaryLines(close: CloseResult) {
     return { subtotal: u, subtotalByRate: [], tax: u, taxByRate: [], total: u, target: u, remaining: u };
   }
   return {
-    subtotal: yen(amounts.documentsTotal + amounts.adjustmentsTotal),
+    // 浮かぶサマリの小計（WinUI CombinedSubtotalText）。取引 + 調整の税抜相当とは端数で違い得る
+    subtotal: yen(amounts.clearingAmount - amounts.taxTotal),
     subtotalByRate: byRate(taxBuckets, (b) => b.taxExcluded),
     tax: yen(amounts.taxTotal),
     taxByRate: byRate(taxBuckets, (b) => b.taxAmount),
@@ -196,6 +197,10 @@ export function summaryLines(close: CloseResult) {
 /** 決済の表示（WinUI ToCashDisplayStatus）。未確定なら未決済、差額 0 なら決済済み */
 export const cashDisplayLabel = (u: { amountUnconfirmed: boolean; difference: number }) =>
   !u.amountUnconfirmed && u.difference === 0 ? CASH_DISPLAY_LABEL.paid : CASH_DISPLAY_LABEL.unpaid;
+
+/** 詳細のバッジ（WinUI の詳細は決済の状態で決める）。一覧の cashDisplayLabel とは条件が違う（対象額が負で入金なしは paid） */
+export const detailCashLabel = (cashProgress: CashProgress) =>
+  cashProgress === "paid" ? CASH_DISPLAY_LABEL.paid : CASH_DISPLAY_LABEL.unpaid;
 
 /** 一覧の請求額・支払額（円なし） */
 export const listAmountText = (u: { amountUnconfirmed: boolean; targetAmount: number }): string =>
