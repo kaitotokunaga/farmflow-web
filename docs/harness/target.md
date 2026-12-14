@@ -1,11 +1,11 @@
 # ハーネスの目標形
 
-最終見直し: 2026-12-12（8863628）
+最終見直し: 2026-12-14（7f61f97）
 
 ## プロジェクトの特性
 
 - 目的: WinUI 版 FarmFlow（`../FarmFlow`）の Web への作り直し。業務仕様の正は WinUI 版 `docs/`
-- フェーズ: マスタ（設定の 7 画面）、伝票 1〜5（仕入の入力・一覧、収穫、スマホの［＋仕入］と下書き、仕入先ごとの流れと明細の振り分け）、販売 1〜3（販売の入力と仕入の紐づけ、販売一覧、仕入の確定・入庫重量の廃止）、在庫 1（在庫の一覧と変化ログ）が完了。次は在庫 2（棚卸・閾値の編集）。移植した domain は `src/legacy-port/` に残り、機能ごとに作り直して消す。画面 30（ページ数）。機能は masters・settlements・purchases・sales・inventory
+- フェーズ: マスタ（設定の 7 画面）、伝票 1〜5（仕入の入力・一覧、収穫、スマホの［＋仕入］と下書き、仕入先ごとの流れと明細の振り分け）、販売 1〜3（販売の入力と仕入の紐づけ、販売一覧、仕入の確定・入庫重量の廃止）、在庫 1〜2（在庫の一覧と変化ログ、棚卸・閾値・まとめて棚卸）が完了。次は請求／支払（アーキテクチャ設計 §9 の順）。移植した domain は `src/legacy-port/` に残り、機能ごとに作り直して消す。画面 30（ページ数）。機能は masters・settlements・purchases・sales・inventory
 - アプリ 1 つ。開発者 1 人（依頼者が唯一の決定権者）。画面はマスタ・伝票・帳票などで 10 超の見込み
 - スタック: Next.js 16 + OpenNext on Cloudflare Workers、Supabase（Postgres・Auth・Storage）、Drizzle + Hyperdrive、Tailwind + shadcn/ui
 - 層: core / features（rules・server・components）/ platform / app。移行中は legacy-port も（ADR 008）
