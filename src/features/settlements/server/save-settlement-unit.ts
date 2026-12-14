@@ -5,6 +5,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import { needsRenumber, periodOf } from "@/core/document-number";
 import { itemSpecLabel } from "@/core/list-query";
+import type { DateOnly } from "@/core/primitives";
 import { resolveRoundingMethod } from "@/core/money-rounding";
 import { getDb, type Db } from "@/platform/db/client";
 import {
@@ -101,6 +102,47 @@ async function purchasesWithLinePartner(tx: Db, ids: readonly string[], partnerI
   return new Set(rows.map((r) => r.id));
 }
 
+/** 次の番号（発行日の年月で採番）。ロックの順は伝票の後・新しい請求／支払の前 */
+export async function nextUnitNumber(tx: Db, side: Side, issueDate: DateOnly): Promise<string> {
+  const sequence = await allocateSequence(tx, side === "receivable" ? "invoice" : "payment", periodOf(issueDate));
+  return formatUnitNumber(side, issueDate, sequence);
+}
+
+export type UnitHeader = {
+  partnerId: string;
+  name: string;
+  issueDate: DateOnly;
+  transferDueDate: DateOnly | null;
+  sealChoice: "round" | "square" | "none";
+  memo: string | null;
+  internalMemo: string | null;
+};
+
+/** 伝票の所属を before から after に付け替える。伝票の version は上げず、伝票の版も足さない（設計 §6.7） */
+async function setMembership(tx: Db, side: Side, unitId: string, before: readonly string[], after: readonly string[]) {
+  const removed = before.filter((d) => !after.includes(d));
+  const added = after.filter((d) => !before.includes(d));
+  const table = side === "receivable" ? salesDocuments : purchaseDocuments;
+  if (removed.length > 0) await tx.update(table).set({ settlementUnitId: null }).where(inArray(table.id, removed));
+  if (added.length > 0) await tx.update(table).set({ settlementUnitId: unitId }).where(inArray(table.id, added));
+}
+
+/** 新しい請求／支払: 採番 → 行を入れる → 伝票の所属を書く。締めない（呼び手が closeSettlementUnit(…, "created", { version: 1 })） */
+export async function insertSettlementUnit(
+  tx: Db,
+  side: Side,
+  header: UnitHeader,
+  documentIds: readonly string[],
+): Promise<{ id: string; unitNumber: string }> {
+  const unitNumber = await nextUnitNumber(tx, side, header.issueDate);
+  const [row] = await tx
+    .insert(settlementUnits)
+    .values({ ...header, unitNumber, side })
+    .returning({ id: settlementUnits.id });
+  await setMembership(tx, side, row.id, [], documentIds);
+  return { id: row.id, unitNumber };
+}
+
 const sameSet = (a: readonly string[], b: readonly string[]) => {
   const s = new Set(a);
   return s.size === new Set(b).size && b.every((x) => s.has(x));
@@ -144,18 +186,20 @@ export async function saveSettlementUnit(
       if (!ok) throw new BusinessError("rule_violation", SELECTION_CHANGED_MESSAGE);
     }
 
-    // 4. 取引先は詳細の候補と同じ条件。調整の品目は調整の区分の規格だけ、税率区分は存在するもの
-    const [partner] = await tx
-      .select({ id: partners.id })
-      .from(partners)
-      .where(
-        and(
-          eq(partners.id, input.partnerId),
-          eq(partners.isSystemCompany, false),
-          side === "receivable" ? eq(partners.isCustomer, true) : eq(partners.isSupplier, true),
-        ),
-      );
-    if (!partner) throw notFound();
+    // 4. 取引先を変えるときは詳細の候補と同じ条件（変えないなら役割を見ない。WinUI と同じ。設計 §4.1）。調整の品目は調整の区分の規格だけ、税率区分は存在するもの
+    if (existing?.partnerId !== input.partnerId) {
+      const [partner] = await tx
+        .select({ id: partners.id })
+        .from(partners)
+        .where(
+          and(
+            eq(partners.id, input.partnerId),
+            eq(partners.isSystemCompany, false),
+            side === "receivable" ? eq(partners.isCustomer, true) : eq(partners.isSupplier, true),
+          ),
+        );
+      if (!partner) throw notFound();
+    }
     const specIds = [...new Set(input.adjustments.flatMap((a) => (a.specId === null ? [] : [a.specId])))];
     const specRows =
       specIds.length === 0
@@ -181,21 +225,8 @@ export async function saveSettlementUnit(
         : await tx.select({ id: taxCategories.id }).from(taxCategories).where(inArray(taxCategories.id, taxIds));
     if (specRows.length !== specIds.length || taxRows.length !== taxIds.length) throw notFound();
 
-    // 5. 番号: 新規か、発行日の年月が番号とずれたら付け直す（既存は確認が要る）
-    let unitNumber = existing?.unitNumber;
-    if (unitNumber === undefined || needsRenumber(unitNumber, input.issueDate)) {
-      if (existing && !input.renumberConfirmed) throw new BusinessError("rule_violation", RENUMBER_REQUIRED_MESSAGE);
-      const sequence = await allocateSequence(
-        tx,
-        side === "receivable" ? "invoice" : "payment",
-        periodOf(input.issueDate),
-      );
-      unitNumber = formatUnitNumber(side, input.issueDate, sequence);
-    }
-
-    // 6. header・調整行・伝票の所属
-    const header = {
-      unitNumber,
+    // 5・6. header と伝票の所属。新規は採番して入れ、既存は発行日の年月が番号とずれたら付け直す（確認が要る）
+    const header: UnitHeader = {
       partnerId: input.partnerId,
       name: input.name,
       issueDate: input.issueDate,
@@ -205,17 +236,19 @@ export async function saveSettlementUnit(
       internalMemo: input.internalMemo,
     };
     let id: string;
+    let unitNumber: string;
     if (existing === null) {
-      const [row] = await tx
-        .insert(settlementUnits)
-        .values({ ...header, side })
-        .returning({ id: settlementUnits.id });
-      id = row.id;
+      ({ id, unitNumber } = await insertSettlementUnit(tx, side, header, input.documentIds));
     } else {
       id = existing.id;
+      unitNumber = existing.unitNumber;
+      if (needsRenumber(unitNumber, input.issueDate)) {
+        if (!input.renumberConfirmed) throw new BusinessError("rule_violation", RENUMBER_REQUIRED_MESSAGE);
+        unitNumber = await nextUnitNumber(tx, side, input.issueDate);
+      }
       await tx
         .update(settlementUnits)
-        .set({ ...header, printLayout: pruneLayout(parseLayout(existing.printLayout), input.documentIds) })
+        .set({ ...header, unitNumber, printLayout: pruneLayout(parseLayout(existing.printLayout), input.documentIds) })
         .where(eq(settlementUnits.id, id));
     }
 
@@ -257,12 +290,8 @@ export async function saveSettlementUnit(
     await tx.delete(settlementAdjustmentLines).where(eq(settlementAdjustmentLines.unitId, id));
     if (lines.length > 0) await tx.insert(settlementAdjustmentLines).values(lines);
 
-    // 伝票の version は上げず、伝票の版も足さない（設計 §6.7）
-    const removed = before.filter((d) => !input.documentIds.includes(d));
-    const added = input.documentIds.filter((d) => !before.includes(d));
-    const table = side === "receivable" ? salesDocuments : purchaseDocuments;
-    if (removed.length > 0) await tx.update(table).set({ settlementUnitId: null }).where(inArray(table.id, removed));
-    if (added.length > 0) await tx.update(table).set({ settlementUnitId: id }).where(inArray(table.id, added));
+    // 既存の所属の付け替え（新規は insertSettlementUnit が書いた）
+    if (existing !== null) await setMembership(tx, side, id, before, input.documentIds);
 
     // 7. 締め直す
     const closed = await closeSettlementUnit(tx, id, existing ? "updated" : "created", { version, printBefore });

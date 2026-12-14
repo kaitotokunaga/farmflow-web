@@ -4,11 +4,13 @@ import { describe, expect, test } from "vitest";
 
 import { Decimal } from "@/core/decimal";
 import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
+import type { DateOnly } from "@/core/primitives";
 import { deletePurchase, saveHarvest } from "@/features/purchases";
 import type { Db } from "@/platform/db/client";
 import {
   cashAllocations,
   cashEntries,
+  partners,
   purchaseDocumentVersions,
   purchaseDocuments,
   roundingRules,
@@ -36,7 +38,9 @@ import {
   RENUMBER_REQUIRED_MESSAGE,
   SELECTION_CHANGED_MESSAGE,
 } from "../rules/settlement-input";
+import { AutoCreateInput } from "../rules/auto-create";
 import { settlementVersionSnapshot } from "../rules/version-snapshot";
+import { autoCreateSettlementUnits } from "./auto-create-settlement-units";
 import { closeSettlementUnit } from "./close-settlement-unit";
 import { saveSettlementUnit } from "./save-settlement-unit";
 import { setDeliveryStatus } from "./set-delivery-status";
@@ -533,6 +537,55 @@ describe("saveSettlementUnit", () => {
         db,
       );
       expect((await purchaseRows(db, [lineOnly.id]))[0].unitId).toBe(r.id);
+    });
+  });
+
+  test("取引先を変えない保存は役割を見ない（WinUI と同じ。設計 §4.1・§10 の 12）。変えるときは今の条件", async () => {
+    await withRollback(async (db) => {
+      const c = await seedCategory(db);
+      // 得意先の旗を外しても partners_role_check を満たすよう仕入先の旗も持たせる
+      const C = await seedPartner(db, { isCustomer: true, isSupplier: true });
+      const D = await seedPartner(db, { isCustomer: false, isSupplier: true });
+      await insertSale(db, { documentNumber: "S-209302-T01", salesDate: "2093-02-05", customerId: C }, [
+        { specId: c.specId, sourcePartnerId: null, quantity: "10" },
+      ]);
+      const [sale] = await db.query.salesDocuments.findMany({
+        where: (t, { eq }) => eq(t.documentNumber, "S-209302-T01"),
+      });
+      const today = "2093-02-15" as DateOnly;
+      await autoCreateSettlementUnits(
+        USER,
+        AutoCreateInput.parse({
+          side: "receivable",
+          from: "2093-02-01",
+          to: "2093-02-28",
+          selections: [{ partnerId: C, categoryIds: [c.categoryId] }],
+        }),
+        today,
+        db,
+      );
+      const [u] = await db.select().from(settlementUnits).where(eq(settlementUnits.partnerId, C));
+      await db.update(partners).set({ isCustomer: false }).where(eq(partners.id, C));
+
+      const form = await getSettlementForm("receivable", u.id, db);
+      expect(form!.partners[0]).toEqual({ id: C, name: expect.any(String) });
+      const edit = (partnerId: string, version: number) =>
+        saveSettlementUnit(
+          USER,
+          settlementForm({
+            side: "receivable",
+            id: u.id,
+            version,
+            partnerId,
+            name: "名称を変えた",
+            issueDate: today,
+            documentIds: [sale.id],
+          }),
+          db,
+        );
+      const r = await edit(C, 1);
+      expect((await unitRow(db, u.id)).name).toBe("名称を変えた");
+      await expect(edit(D, r.version)).rejects.toThrow(NOT_FOUND_MESSAGE);
     });
   });
 

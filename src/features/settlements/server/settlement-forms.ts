@@ -9,6 +9,7 @@ import { getDb, type Db } from "@/platform/db/client";
 import {
   itemCategories,
   items,
+  partners,
   priceRevisionLines,
   priceRevisions,
   purchaseDocuments,
@@ -122,6 +123,16 @@ export async function getSettlementForm(
   const storedTaxIds = adjustments.map((a) => a.taxCategoryId);
 
   const partnerRows = await listSettlementPartners(side, db);
+  // 今の取引先が候補に無い（役割を外した）ときも先頭に出す。無いと選択の欄が空に見え、保存で別の取引先に変わる
+  const currentPartnerId = unit?.partnerId;
+  if (currentPartnerId !== undefined && !partnerRows.some((p) => p.id === currentPartnerId)) {
+    partnerRows.unshift(
+      ...(await db
+        .select({ id: partners.id, name: partners.name })
+        .from(partners)
+        .where(eq(partners.id, currentPartnerId))),
+    );
+  }
 
   // 調整の品目: 「調整項目として利用する」区分の停止していない品目と画面に出す規格（保存済みの規格は停止していても残す）
   const itemRows = await db
