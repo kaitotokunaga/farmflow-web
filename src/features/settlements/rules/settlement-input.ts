@@ -77,6 +77,29 @@ export function adjustmentAmount(
   return { sign: raw >= 0 ? "add" : "subtract", amount: Math.abs(raw) };
 }
 
+/**
+ * 保存する調整行の金額。保存済みの行で規格・数量・単価が読んだときのままなら保存済みの金額のまま（発行日・端数処理が変わっても）、
+ * 新しい行と変えた行だけ発行日の端数処理で計算する（WinUI Detail.xaml.cs:722・1758・1840・1848）。画面の入力中とサーバーの保存で同じ
+ */
+export function editedAdjustmentAmount(
+  row: { specId: string; quantity: Decimal; unitPrice: Decimal },
+  stored: {
+    specId: string | null;
+    quantity: string;
+    unitPrice: string;
+    sign: "add" | "subtract";
+    amount: number;
+  } | null,
+  method: RoundingMethod,
+): { sign: "add" | "subtract"; amount: number } {
+  return stored !== null &&
+    stored.specId === row.specId &&
+    Decimal.parse(stored.quantity).eq(row.quantity) &&
+    Decimal.parse(stored.unitPrice).eq(row.unitPrice)
+    ? { sign: stored.sign, amount: stored.amount }
+    : adjustmentAmount(row.quantity, row.unitPrice, method);
+}
+
 /** 請求は振込期日を発行日以上にそろえ（無ければ発行日）、支払は持たない */
 export function normalizeTransferDueDate(side: Side, issueDate: DateOnly, due: DateOnly | null): DateOnly | null {
   if (side === "payable") return null;

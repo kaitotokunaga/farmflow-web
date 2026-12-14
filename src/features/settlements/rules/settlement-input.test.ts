@@ -5,6 +5,7 @@ import { REDUCED_TAX_CATEGORY_ID } from "@/core/tax-categories";
 
 import {
   adjustmentAmount,
+  editedAdjustmentAmount,
   firstSaveIssue,
   newSettlementDefaults,
   normalizeTransferDueDate,
@@ -54,6 +55,19 @@ describe("調整行の金額（adjustmentAmount）", () => {
     expect(adjustmentAmount(d("-1.5"), d("3"), "ceiling")).toEqual({ sign: "subtract", amount: 4 });
     expect(adjustmentAmount(d("1"), d("0"), "floor")).toEqual({ sign: "add", amount: 0 });
     expect(adjustmentAmount(d("2"), d("1.5"), "round_half_up")).toEqual({ sign: "add", amount: 3 });
+  });
+});
+
+describe("入力中の調整行の金額（editedAdjustmentAmount）", () => {
+  const stored = { specId: SPEC, quantity: "1.5000", unitPrice: "3.0000", sign: "add" as const, amount: 4 };
+  const row = (specId: string, quantity: string) => ({ specId, quantity: d(quantity), unitPrice: d("3") });
+  it("保存済みの行で規格・数量・単価が読んだときのままなら保存済みの金額（サーバーの保存と同じ判定）", () => {
+    expect(editedAdjustmentAmount(row(SPEC, "1.5"), stored, "ceiling")).toEqual({ sign: "add", amount: 4 });
+  });
+  it("変えた行・新しい行は発行日の端数処理で計算し直す", () => {
+    expect(editedAdjustmentAmount(row(SPEC, "-1.5"), stored, "floor")).toEqual({ sign: "subtract", amount: 5 });
+    expect(editedAdjustmentAmount(row(DOC, "1.5"), stored, "ceiling")).toEqual({ sign: "add", amount: 5 });
+    expect(editedAdjustmentAmount(row(SPEC, "1.5"), null, "ceiling")).toEqual({ sign: "add", amount: 5 });
   });
 });
 

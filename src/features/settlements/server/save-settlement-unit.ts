@@ -3,7 +3,6 @@ import "server-only";
 
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
-import { Decimal } from "@/core/decimal";
 import { needsRenumber, periodOf } from "@/core/document-number";
 import { itemSpecLabel } from "@/core/list-query";
 import { resolveRoundingMethod } from "@/core/money-rounding";
@@ -29,7 +28,7 @@ import { bumpVersion } from "@/platform/tx/version";
 import { pruneLayout } from "../rules/print-layout";
 import { formatUnitNumber, type Side } from "../rules/settlement-close";
 import {
-  adjustmentAmount,
+  editedAdjustmentAmount,
   RENUMBER_REQUIRED_MESSAGE,
   SELECTION_CHANGED_MESSAGE,
   type SaveSettlementUnitInput,
@@ -219,21 +218,12 @@ export async function saveSettlementUnit(
         .where(eq(settlementUnits.id, id));
     }
 
-    // 調整行の金額: 保存済みの行で、規格・数量・単価を変えていなければ保存済みの金額のまま（発行日・端数処理が変わっても）。
-    // 新しい行と変えた行だけ発行日の端数処理で計算する（WinUI Detail.xaml.cs:722・1758・1840・1848）。別の請求／支払の行 id は見つからない
+    // 調整行の金額は editedAdjustmentAmount（画面の入力中と同じ判定）。別の請求／支払の行 id は見つからない
     const stored = new Map((existing === null ? [] : await readAdjustments(tx, id)).map((s) => [s.id, s]));
     const inputIds = input.adjustments.flatMap((a) => (a.id === null ? [] : [a.id]));
     if (new Set(inputIds).size !== inputIds.length || inputIds.some((x) => !stored.has(x))) throw notFound();
     const method = resolveRoundingMethod(await readRoundingRules(tx, side), side, input.issueDate);
     const lines = input.adjustments.map((a, i) => {
-      const s = a.id === null ? undefined : stored.get(a.id);
-      const kept =
-        s !== undefined &&
-        s.specId === a.specId &&
-        Decimal.parse(s.quantity).eq(a.quantity) &&
-        Decimal.parse(s.unitPrice).eq(a.unitPrice)
-          ? s
-          : null;
       const spec = specOf.get(a.specId)!;
       return {
         unitId: id,
@@ -247,7 +237,7 @@ export async function saveSettlementUnit(
         unitPriceTaxMode: a.unitPriceTaxMode,
         taxCategoryId: a.taxCategoryId,
         memo: null,
-        ...(kept ? { sign: kept.sign, amount: kept.amount } : adjustmentAmount(a.quantity, a.unitPrice, method)),
+        ...editedAdjustmentAmount(a, (a.id === null ? undefined : stored.get(a.id)) ?? null, method),
       };
     });
     await tx.delete(settlementAdjustmentLines).where(eq(settlementAdjustmentLines.unitId, id));
