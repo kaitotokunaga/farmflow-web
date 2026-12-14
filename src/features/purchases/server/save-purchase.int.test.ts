@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import type { Db } from "@/platform/db/client";
 import {
   auxiliaryQuantityTypes,
+  cashAllocations,
+  cashEntries,
   inventoryBalances,
   itemCategories,
   items,
@@ -329,6 +331,36 @@ describe("savePurchase", () => {
 
       await expect(saveSettlementUnit(USER, form(u.id, opened), db)).rejects.toThrow(CONFLICT_MESSAGE);
       expect((await unitOf(db, u.id)).version).toBe(opened + 1);
+    }));
+
+  it("出金の充当がある支払に入った仕入は保存を拒み、仕入も支払も変わらない", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const lines = [lineForm({ specId: s.specId, taxCategoryId: STANDARD })];
+      const { id } = await savePurchase(USER, purchaseForm({ ...s, lines }), db);
+      const u = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [id], issueDate: "2090-01-31" }),
+        db,
+      );
+      const [entry] = await db
+        .insert(cashEntries)
+        .values({ side: "payable", partnerId: s.partnerId, entryDate: "2090-02-01", amount: 500 })
+        .returning({ id: cashEntries.id });
+      await db.insert(cashAllocations).values({
+        side: "payable",
+        cashEntryId: entry.id,
+        settlementUnitId: u.id,
+        amount: 500,
+        allocationDate: "2090-02-01",
+      });
+      const before = await unitOf(db, u.id);
+      await expect(savePurchase(USER, purchaseForm({ ...s, id, version: 1, memo: "x", lines }), db)).rejects.toThrow(
+        "入出金・相殺・繰越のある支払は、まだ直せません。",
+      );
+      expect(await doc(db, id)).toMatchObject({ version: 1, memo: null });
+      expect(await versionsOf(db, id)).toHaveLength(1);
+      expect(await unitOf(db, u.id)).toEqual(before);
     }));
 
   it("取り消した仕入は保存を拒み、何も変わらない", () =>

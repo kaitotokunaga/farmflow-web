@@ -32,7 +32,7 @@ import {
 import { settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
-import { SPLIT_AUXILIARY_MESSAGE, SPLIT_GROSS_MESSAGE, SplitLineInput } from "../rules/line-split";
+import { SPLIT_AUXILIARY_MESSAGE, SPLIT_GROSS_MESSAGE, SPLIT_PAID_MESSAGE, SplitLineInput } from "../rules/line-split";
 import { savePurchase } from "./save-purchase";
 import { settlePurchaseLine } from "./settle-purchase-line";
 import { SettleLineInput } from "../rules/supplier-flow";
@@ -206,7 +206,7 @@ describe("splitPurchaseLine", () => {
       expect(e.fieldErrors).toEqual({ grossQuantity: [SPLIT_GROSS_MESSAGE] });
     }));
 
-  it("支払に入った仕入も振り分けられ、支払は締め直さない（version・版・交付ステータスはそのまま）", () =>
+  it("支払に入った仕入は振り分けを拒み、仕入も支払も変わらない", () =>
     withRollback(async (db) => {
       const s = await setup(db);
       await db.insert(roundingRules).values({ target: "payable", method: "floor", effectiveFrom: "2090-01-01" });
@@ -217,8 +217,11 @@ describe("splitPurchaseLine", () => {
       );
       const unit = async () => (await db.select().from(settlementUnits).where(eq(settlementUnits.id, u.id)))[0];
       const before = await unit();
-      await splitPurchaseLine(USER, input({ documentId: s.id, lineId: s.l1.id }), db);
-      expect(await linesOf(db, s.id)).toHaveLength(2);
+      await expect(splitPurchaseLine(USER, input({ documentId: s.id, lineId: s.l1.id }), db)).rejects.toThrow(
+        SPLIT_PAID_MESSAGE,
+      );
+      expect(await linesOf(db, s.id)).toHaveLength(1);
+      expect(await versionCount(db, s.id)).toBe(1);
       expect(await unit()).toEqual(before);
       expect(
         await db.select().from(settlementUnitVersions).where(eq(settlementUnitVersions.unitId, u.id)),

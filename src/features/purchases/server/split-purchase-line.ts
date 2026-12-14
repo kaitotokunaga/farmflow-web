@@ -17,7 +17,13 @@ import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { appendVersion, bumpVersion } from "@/platform/tx/version";
 
 import { fixedLineMessage } from "../rules/line-fix";
-import { isSplittable, splitAuxiliaries, splitLine, type SplitLineInput } from "../rules/line-split";
+import {
+  isSplittable,
+  SPLIT_PAID_MESSAGE,
+  splitAuxiliaries,
+  splitLine,
+  type SplitLineInput,
+} from "../rules/line-split";
 
 import { lockDocumentLines } from "./line-allocations";
 import { savePurchase } from "./save-purchase";
@@ -51,11 +57,12 @@ export async function splitPurchaseLine(
   return runInTransaction(db, userId, async (tx) => {
     // ロックの順は 販売の伝票 → 仕入の伝票 → 仕入の明細（設計 2026-12-11 §4.6。保存・確定と同じ順）
     const lockedSales = await lockMovedSales(tx, moveIds);
-    await tx
-      .select({ id: purchaseDocuments.id })
+    const [doc] = await tx
+      .select({ settlementUnitId: purchaseDocuments.settlementUnitId })
       .from(purchaseDocuments)
       .where(eq(purchaseDocuments.id, input.documentId))
       .for("update");
+    if (doc?.settlementUnitId) throw new BusinessError("rule_violation", SPLIT_PAID_MESSAGE);
     const locked = await lockDocumentLines(tx, input.documentId);
     const { save, index } = await readLineEditInput(tx, input);
     if (locked.find((l) => l.id === input.lineId)?.fixedAt)
@@ -110,6 +117,7 @@ export async function splitPurchaseLine(
         auxiliaries: aux.part,
       },
     );
+    // 支払に入った仕入は上で拒んだので、締め直す支払は無い
     await savePurchase(userId, save, tx, { reclose: false });
 
     if (moveIds.length > 0) {

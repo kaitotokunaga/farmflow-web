@@ -9,6 +9,8 @@ import { GROSS_QUANTITY_MESSAGE, QUANTITY_MESSAGE } from "./purchase-input";
 
 export const SPLIT_GROSS_MESSAGE = "元の総重量より小さい値を入れてください。全部なら［入力］で確定してください。";
 export const SPLIT_AUXILIARY_MESSAGE = "元の付帯数量より小さい値を入れてください。";
+/** 振り分けは未確定の明細から金額のある明細を作り支払の金額を変えるので、支払に入った仕入は拒む（設計 2026-12-14-settlements-close §6.5） */
+export const SPLIT_PAID_MESSAGE = "支払に入っているため、振り分けできません。";
 
 export const SplitLineInput = z.object({
   documentId: Id,
