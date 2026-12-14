@@ -411,6 +411,22 @@ describe("税率バケットの並び", () => {
     expect(r.taxBuckets.map((b) => b.ratePercent.toKey())).toEqual(["10", "8", "0"]);
     expect(r.taxBuckets.map((b) => b.name)).toEqual(["標準税率", "軽減税率", "非課税"]);
   });
+
+  it("同じ率は名前の序数順（WinUI の StringComparer.Ordinal。ja の照合なら a が先）", () => {
+    const A = "aaaaaaaa-0000-4000-8000-0000000000a1";
+    const B = "aaaaaaaa-0000-4000-8000-0000000000b1";
+    const rates = [{ effectiveFrom: "2019-10-01", ratePercent: "10" }];
+    const r = closeSettlement(
+      input({
+        taxCategories: [
+          { id: A, name: "a", isZeroRate: false, rates },
+          { id: B, name: "B", isZeroRate: false, rates },
+        ],
+        documents: [doc("2026-08-01", line(100, A), line(100, B))],
+      }),
+    );
+    expect(r.taxBuckets.map((b) => b.name)).toEqual(["B", "a"]);
+  });
 });
 
 describe("番号", () => {

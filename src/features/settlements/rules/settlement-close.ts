@@ -177,7 +177,8 @@ export function closeSettlement(input: CloseInput): CloseResult {
       ratePercent: acc.rate,
       ...bucket(acc),
     }))
-    .sort((a, b) => b.ratePercent.compare(a.ratePercent) || a.name.localeCompare(b.name, "ja"));
+    // 同じ率は名前の序数順（WinUI の StringComparer.Ordinal）
+    .sort((a, b) => b.ratePercent.compare(a.ratePercent) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 
   const taxTotal = taxBuckets.reduce((s, b) => s + b.taxAmount, 0);
   const clearingAmount = taxBuckets.reduce((s, b) => s + b.taxIncluded, 0);
