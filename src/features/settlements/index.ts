@@ -1,5 +1,4 @@
-// 責務: settlements 機能の公開面（入力の検証・締めの計算・文言と見せ方・版のスナップショットの形と、server の型）
-// server の関数はここから出さない: src/migration（tsx でそのまま走る）がこの入口を読み、server-only が例外になるため（報告の懸念を参照）
+// 責務: settlements 機能の公開面（入力の検証・締めの計算・文言と見せ方・版のスナップショットの形と、締め直し・保存・削除・交付・詳細の読み取り）
 export {
   printLayout,
   settlementVersionSnapshot,
@@ -43,4 +42,13 @@ export {
 export { canTransition, DELIVERY_LABEL, type DeliveryStatus } from "./rules/delivery-status";
 export { type SourceDocument, type SourceLine } from "./rules/version-content";
 export * from "./rules/settlement-text";
-export type { SettlementFormData } from "./server/settlement-forms";
+export {
+  getSettlementForm,
+  listSettlementCandidates,
+  readStatusResetWarning,
+  type SettlementFormData,
+} from "./server/settlement-forms";
+export { closeSettlementUnit, readCloseSources, readPrintContent } from "./server/close-settlement-unit";
+export { saveSettlementUnit } from "./server/save-settlement-unit";
+export { voidSettlementUnit } from "./server/void-settlement-unit";
+export { setDeliveryStatus } from "./server/set-delivery-status";

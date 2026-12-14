@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { sql } from "drizzle-orm";
 
-import { settlementVersionSnapshot } from "@/features/settlements";
+import { settlementVersionSnapshot } from "@/features/settlements/rules/version-snapshot";
 import type { AppDataStore } from "@/legacy-port/abstractions/app-data-store";
 import { build } from "@/legacy-port/services/settlement-print-assembler";
 import type { Db } from "@/platform/db/client";

@@ -4,7 +4,10 @@ import { createHash } from "node:crypto";
 
 import { Decimal } from "@/core/decimal";
 import type { NewId } from "@/core/primitives";
-import { settlementVersionSnapshot, type SettlementVersionSnapshot } from "@/features/settlements";
+import {
+  settlementVersionSnapshot,
+  type SettlementVersionSnapshot,
+} from "@/features/settlements/rules/version-snapshot";
 import type { AppDataStore } from "@/legacy-port/abstractions/app-data-store";
 import type { PurchaseDocument, SalesDocument } from "@/legacy-port/entities/documents";
 import type { SettlementUnit, SettlementUnitTaxBucket } from "@/legacy-port/entities/inventory-and-settlements";

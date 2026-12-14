@@ -2,7 +2,10 @@
 import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 
-import { settlementVersionSnapshot, type SettlementVersionSnapshot } from "@/features/settlements";
+import {
+  settlementVersionSnapshot,
+  type SettlementVersionSnapshot,
+} from "@/features/settlements/rules/version-snapshot";
 import { build } from "@/legacy-port/services/settlement-print-assembler";
 import type { Db } from "@/platform/db/client";
 import { withRollback } from "@/testing/with-rollback";

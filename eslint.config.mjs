@@ -194,7 +194,14 @@ const layers = [
     ["src/migration/**"],
     confine("migration", {
       deep: ["core", "platform", "legacy-port", "migration"],
-      exact: ["features/*", "features/*/index", "features/*/server", "features/*/server/index"],
+      exact: [
+        "features/*",
+        "features/*/index",
+        "features/*/server",
+        "features/*/server/index",
+        // 切替のコードは tsx で動くので server-only を含む入口を避ける。切替後に消す
+        "features/settlements/rules/version-snapshot",
+      ],
     }),
   ),
   ...features.flatMap((f) => {
