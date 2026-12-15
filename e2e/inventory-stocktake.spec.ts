@@ -45,7 +45,7 @@ async function seedStock(page: Page, extraSpecs: string[] = []) {
     await expect(page.getByText("品目・規格を保存しました。").first()).toBeVisible();
   }
 
-  await page.getByRole("link", { name: "取引先", exact: true }).click();
+  await page.locator(`a[href="/settings/partners"]`).click();
   await expect(page).toHaveURL(/\/settings\/partners$/);
   await page.getByRole("button", { name: "新規" }).click();
   const pDialog = page.getByRole("dialog", { name: "取引先を追加" });

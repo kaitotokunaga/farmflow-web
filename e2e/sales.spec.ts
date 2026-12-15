@@ -11,7 +11,7 @@ const SHOT_DIR = process.env.SALES_SHOT_DIR ?? "test-results";
 const line = (page: Page, n: number) => page.getByRole("group", { name: `明細 No.${String(n).padStart(2, "0")}` });
 
 async function createPartner(page: Page, name: string, customer: boolean) {
-  await page.getByRole("link", { name: "取引先", exact: true }).click();
+  await page.locator(`a[href="/settings/partners"]`).click();
   await expect(page).toHaveURL(/\/settings\/partners$/);
   await page.getByRole("button", { name: "新規" }).click();
   const dialog = page.getByRole("dialog", { name: "取引先を追加" });

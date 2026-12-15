@@ -9,6 +9,7 @@ import {
   HouseIcon,
   Settings2Icon,
   ShoppingCartIcon,
+  UsersIcon,
   WarehouseIcon,
   type LucideIcon,
 } from "lucide-react";
@@ -24,7 +25,7 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 
-export type NavIcon = "home" | "purchase" | "sales" | "inventory" | "money" | "settings";
+export type NavIcon = "home" | "purchase" | "sales" | "inventory" | "money" | "partners" | "settings";
 export type NavChild = { href: string; label: string; /** 件数（下書きの未完了など）。0 は出さない */ count?: number };
 export type NavItem = { href?: string; label: string; icon: NavIcon; children?: NavChild[] };
 
@@ -35,6 +36,7 @@ const ICONS: Record<NavIcon, LucideIcon> = {
   sales: HandCoinsIcon,
   inventory: WarehouseIcon,
   money: BanknoteIcon,
+  partners: UsersIcon,
   settings: Settings2Icon,
 };
 

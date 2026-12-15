@@ -44,7 +44,7 @@ async function seed(page: Page) {
   await expect(page).toHaveURL(/\/settings\/items\/[0-9a-f-]{36}/, { timeout: 30_000 });
 
   for (const name of [partner, customer]) {
-    await page.getByRole("link", { name: "取引先", exact: true }).click();
+    await page.locator(`a[href="/settings/partners"]`).click();
     await expect(page).toHaveURL(/\/settings\/partners$/);
     await page.getByRole("button", { name: "新規" }).click();
     const pDialog = page.getByRole("dialog", { name: "取引先を追加" });

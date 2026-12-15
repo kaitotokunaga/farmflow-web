@@ -44,6 +44,7 @@ export function buildNavItems(categories: readonly { id: string; name: string }[
         { href: "/payments", label: "支払" },
       ],
     },
+    { href: "/partners", label: "取引先", icon: "partners" },
     SETTINGS,
   ];
 }

@@ -9,7 +9,7 @@ const uniqueName = () => `E2E取引先-${Date.now()}-${Math.floor(Math.random() 
 
 async function openPartners(page: Page) {
   await logIn(page);
-  await page.getByRole("link", { name: "取引先" }).click();
+  await page.locator(`a[href="/settings/partners"]`).click();
   await expect(page).toHaveURL(/\/settings\/partners$/);
 }
 
