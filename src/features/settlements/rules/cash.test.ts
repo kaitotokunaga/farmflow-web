@@ -507,7 +507,7 @@ describe("SettlementBalanceTests", () => {
 
   it("Cash_entry_breakdown_includes_claim_refund_and_unallocated", () => {
     const rows = cashEntryBreakdownRows(
-      { side: "receivable", amount: 700000, entryDate: "2098-08-20" },
+      { side: "receivable", amount: 700000, entryDate: "2098-08-20", cancelled: false },
       [{ unitNumber: "INV-209808-001", amount: 500000, allocationDate: "2098-08-20" }],
       [{ amount: 200000, refundDate: "2098-08-21" }],
     );
@@ -522,7 +522,7 @@ describe("SettlementBalanceTests", () => {
 describe("Web 版のみ（入出金の内訳・返金・取消・修正）", () => {
   it("cash_entry_breakdown_rows_carry_label_amount_date", () => {
     const rows = cashEntryBreakdownRows(
-      { side: "receivable", amount: 700000, entryDate: "2098-08-20" },
+      { side: "receivable", amount: 700000, entryDate: "2098-08-20", cancelled: false },
       [{ unitNumber: "INV-209808-001", amount: 500000, allocationDate: "2098-08-20" }],
       [{ amount: 200000, refundDate: "2098-08-21" }],
     );
@@ -543,7 +543,11 @@ describe("Web 版のみ（入出金の内訳・返金・取消・修正）", () 
   });
 
   it("内訳: 充当・返金が無い支払の返還（負）。未充当は負なら 0、正なら 額 − 充当 − 返金", () => {
-    const rows = cashEntryBreakdownRows({ side: "payable", amount: -2000, entryDate: "2098-08-20" }, [], []);
+    const rows = cashEntryBreakdownRows(
+      { side: "payable", amount: -2000, entryDate: "2098-08-20", cancelled: false },
+      [],
+      [],
+    );
     expect(cashEntryBreakdownLines("payable", rows)).toEqual([
       "返還 -2,000 円　2098/08/20",
       "充当（支払） なし",
@@ -551,11 +555,21 @@ describe("Web 版のみ（入出金の内訳・返金・取消・修正）", () 
       "未充当  0 円",
     ]);
     const pos = cashEntryBreakdownRows(
-      { side: "payable", amount: 1000, entryDate: "2098-08-20" },
+      { side: "payable", amount: 1000, entryDate: "2098-08-20", cancelled: false },
       [{ unitNumber: "PAY-1", amount: 300, allocationDate: "2098-08-20" }],
       [],
     );
     expect(pos[pos.length - 1]).toEqual({ kind: "unallocated", amount: 700 });
+  });
+
+  it("内訳: 取り消した入金の未充当は 0（WinUI UnallocatedOf）", () => {
+    const rows = cashEntryBreakdownRows(
+      { side: "receivable", amount: 700000, entryDate: "2098-08-20", cancelled: true },
+      [],
+      [],
+    );
+    expect(rows[rows.length - 1]).toEqual({ kind: "unallocated", amount: 0 });
+    expect(cashEntryBreakdownLines("receivable", rows)).toContain("未充当  0 円");
   });
 
   it("yenPhrase: 1 万の倍数（0 を含む）は万、ほかは円", () => {
@@ -706,7 +720,7 @@ describe("RefundPartnerBalanceInput", () => {
     expect(first({ ...ok, amount: 2147483648 })).toBe("金額が大きすぎます。");
     expect(first({ ...ok, refundDate: "" })).toBe("返金日を入力してください。");
     expect(first({ ...ok, side: "payable", refundDate: "" })).toBe("返還日を入力してください。");
-    expect(first({ ...ok, amount: 0, refundDate: "" })).toBe("返す金額は0より大きくしてください。");
+    expect(first({ ...ok, amount: 0, refundDate: "" })).toBe("返金日を入力してください。");
     expect(RefundPartnerBalanceInput.parse({ ...ok, memo: "  " }).memo).toBeNull();
     expect(RefundPartnerBalanceInput.parse({ ...ok, memo: " 現金 " }).memo).toBe("現金");
   });
@@ -725,6 +739,7 @@ describe("CancelCashEntryInput・ReplaceCashEntryInput", () => {
   it("検証の順（負は通す）", () => {
     expect(ReplaceCashEntryInput.safeParse(ok).success).toBe(true);
     expect(first({ ...ok, amount: 0 })).toBe("金額は0より大きい値を入力してください。");
+    expect(first({ ...ok, amount: 0, entryDate: "" })).toBe("入金日を入力してください。");
     expect(first({ ...ok, amount: NaN })).toBe("金額は0より大きい値を入力してください。");
     expect(first({ ...ok, amount: 1.5 })).toBe("金額は0より大きい値を入力してください。");
     expect(ReplaceCashEntryInput.safeParse({ ...ok, amount: -1500 }).success).toBe(true);

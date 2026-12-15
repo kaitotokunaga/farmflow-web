@@ -1,7 +1,7 @@
 // 責務: 請求／支払の一覧の URL 条件の読み書きと、決済ステータスの選択肢・サマリの前月比。純粋関数（今日は引数）。WinUI SettlementUnitListPage と同じ選択肢・文字列
 import { z } from "zod";
 
-import { Decimal, formatN0 } from "@/core/decimal";
+import { formatYen } from "@/core/decimal";
 import { Id } from "@/core/id";
 import { parseKeyword, parsePage, parsePeriod, periodPreset, pick, type Query } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
@@ -63,7 +63,7 @@ export function toSettlementListQuery(filter: SettlementListFilter, today: DateO
 export function summaryTrend(delta: number, unit: "count" | "amount") {
   const abs = Math.abs(delta);
   return {
-    text: unit === "count" ? `${abs} 件` : `${formatN0(Decimal.fromInt(abs))} 円`,
+    text: unit === "count" ? `${abs} 件` : formatYen(abs),
     direction: delta > 0 ? ("up" as const) : delta < 0 ? ("down" as const) : ("flat" as const),
   };
 }

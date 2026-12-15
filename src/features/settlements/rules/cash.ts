@@ -461,9 +461,9 @@ export type BreakdownRow =
   | { kind: "refund"; label: string; amount: number; date: DateOnly }
   | { kind: "unallocated"; amount: number };
 
-/** 入出金の内訳の行（WinUI DescribeCashEntry）。未充当は正なら 額 − 充当 − 返金、負は 0。取り消した入金でも生きている充当だけで出す */
+/** 入出金の内訳の行（WinUI DescribeCashEntry）。未充当は取消済・負なら 0、ほかは 額 − 充当 − 返金（UnallocatedOf）。取り消した入金でも生きている充当だけで出す */
 export function cashEntryBreakdownRows(
-  e: { side: Side; amount: number; entryDate: DateOnly },
+  e: { side: Side; amount: number; entryDate: DateOnly; cancelled: boolean },
   claims: readonly { unitNumber: string; amount: number; allocationDate: DateOnly }[],
   refunds: readonly { amount: number; refundDate: DateOnly }[],
 ): BreakdownRow[] {
@@ -483,7 +483,7 @@ export function cashEntryBreakdownRows(
       amount: r.amount,
       date: r.refundDate,
     })),
-    { kind: "unallocated", amount: e.amount > 0 ? Math.max(0, e.amount - used) : 0 },
+    { kind: "unallocated", amount: !e.cancelled && e.amount > 0 ? Math.max(0, e.amount - used) : 0 },
   ];
 }
 
@@ -518,14 +518,13 @@ export const RefundPartnerBalanceInput = z
     memo: z.string().optional(),
   })
   .superRefine((v, ctx) => {
-    const message =
-      !Number.isInteger(v.amount) || v.amount < 1
+    const message = !isDate(v.refundDate)
+      ? refundDateRequiredMessage(v.side)
+      : !Number.isInteger(v.amount) || v.amount < 1
         ? CASH_MESSAGES.refundNonPositive
         : v.amount > INT32_MAX
           ? CASH_MESSAGES.amountTooLarge
-          : !isDate(v.refundDate)
-            ? refundDateRequiredMessage(v.side)
-            : null;
+          : null;
     if (message) ctx.addIssue({ code: "custom", message, path: [] });
   })
   .transform((v) => ({ ...v, refundDate: v.refundDate as DateOnly, memo: v.memo?.trim() || null }));
@@ -544,14 +543,13 @@ export const ReplaceCashEntryInput = z
     cancelRefundIds: z.array(Id),
   })
   .superRefine((v, ctx) => {
-    const message =
-      !Number.isInteger(v.amount) || v.amount === 0
+    const message = !isDate(v.entryDate)
+      ? entryDateRequiredMessage(v.side)
+      : !Number.isInteger(v.amount) || v.amount === 0
         ? CASH_MESSAGES.zeroAmount
         : Math.abs(v.amount) > INT32_MAX
           ? CASH_MESSAGES.amountTooLarge
-          : !isDate(v.entryDate)
-            ? entryDateRequiredMessage(v.side)
-            : null;
+          : null;
     if (message) ctx.addIssue({ code: "custom", message, path: [] });
   })
   .transform((v) => ({ ...v, entryDate: v.entryDate as DateOnly, memo: v.memo?.trim() || null }));

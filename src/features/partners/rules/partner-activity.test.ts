@@ -112,8 +112,8 @@ describe("Web 版のみ（取引先のログ・一覧の規則）", () => {
     expect(parsePartnerLogFilter({ kinds: "x" }).kinds).toEqual([...PARTNER_LOG_KINDS]);
     expect(parsePartnerLogFilter({})).toEqual({ kinds: [...PARTNER_LOG_KINDS], from: null, to: null, page: 1 });
     expect(parsePartnerLogFilter({ from: "2098-08-31", to: "2098-08-01" })).toMatchObject({
-      from: "2098-08-01",
-      to: "2098-08-31",
+      from: "2098-08-31",
+      to: "2098-08-01",
     });
     expect(parsePartnerLogFilter({ from: "2098-08-05" })).toMatchObject({ from: "2098-08-05", to: null });
     expect(parsePartnerLogFilter({ to: "2098-13-45" })).toMatchObject({ to: null });

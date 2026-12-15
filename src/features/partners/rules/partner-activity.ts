@@ -173,9 +173,9 @@ export function parsePartnerLogFilter(query: Query): PartnerLogFilter {
   const picked = PARTNER_LOG_KINDS.filter((k) => wanted.has(k));
   const rawFrom = first(query.from);
   const rawTo = first(query.to);
-  let from = isDate(rawFrom) ? (rawFrom as DateOnly) : null;
-  let to = isDate(rawTo) ? (rawTo as DateOnly) : null;
-  if (from && to && from > to) [from, to] = [to, from];
+  // 開始 > 終了は入れ替えない（WinUI は 0 件で「この期間の履歴はありません」）
+  const from = isDate(rawFrom) ? (rawFrom as DateOnly) : null;
+  const to = isDate(rawTo) ? (rawTo as DateOnly) : null;
   return { kinds: picked.length > 0 ? picked : [...PARTNER_LOG_KINDS], from, to, page: parsePage(query) };
 }
 
