@@ -10,7 +10,7 @@ import { getDb, type Db } from "@/platform/db/client";
 import { partners, purchaseDocuments, purchaseLines, settlementUnits } from "@/platform/db/schema";
 
 import type { DeliveryStatus } from "../rules/delivery-status";
-import type { Side } from "../rules/settlement-close";
+import type { CashProgress, Side } from "../rules/settlement-close";
 import type { SettlementListFilter } from "../rules/settlement-list";
 
 export const PAGE_SIZE = 50;
@@ -28,6 +28,7 @@ export type SettlementListRow = {
   amountUnconfirmed: boolean;
   deliveryStatus: DeliveryStatus;
   needsSettlement: boolean;
+  cashProgress: CashProgress;
 };
 
 /** 金額が未確定: 支払で、所属の仕入に清算重量が未確定（数量 NULL）の明細がある（WinUI QueryWeightUnconfirmedPurchaseIds） */
@@ -80,6 +81,7 @@ export async function listSettlementUnits(
       amountUnconfirmed: sql<boolean>`${unconfirmed(db)}`,
       deliveryStatus: settlementUnits.deliveryStatus,
       needsSettlement: settlementUnits.needsSettlement,
+      cashProgress: settlementUnits.cashProgress,
     })
     .from(settlementUnits)
     .innerJoin(partners, eq(partners.id, settlementUnits.partnerId))

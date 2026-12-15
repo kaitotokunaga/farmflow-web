@@ -32,7 +32,7 @@ import {
   seedSpec,
   USER,
 } from "@/testing/purchase-fixtures";
-import { settlementForm, STANDARD } from "@/testing/settlement-fixtures";
+import { seedCash, settlementForm, STANDARD } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 import { getSettlementForm, saveSettlementUnit, setDeliveryStatus } from "@/features/settlements";
 
@@ -304,6 +304,29 @@ describe("savePurchase", () => {
         [3, "reclosed"],
       ]);
       expect(await doc(db, id)).toMatchObject({ version: 2, settlementUnitId: u.id, partnerId: other });
+    }));
+
+  it("出金のある支払に入った仕入を減額すると、外した超過を返す（支払に入っていなければ null）", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const line = (quantity: string) =>
+        lineForm({ specId: s.specId, quantity, unitPrice: "100", taxCategoryId: STANDARD });
+      const created = await savePurchase(USER, purchaseForm({ ...s, lines: [line("10")] }), db);
+      expect(created.overpay).toBeNull();
+      const u = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [created.id], issueDate: "2090-01-31" }),
+        db,
+      );
+      await seedCash(db, {
+        side: "payable",
+        partnerId: s.partnerId,
+        amount: 1100,
+        entryDate: "2090-02-01",
+        unitId: u.id,
+      });
+      const r = await savePurchase(USER, purchaseForm({ ...s, id: created.id, version: 1, lines: [line("5")] }), db);
+      expect(r.overpay).toEqual({ side: "payable", amount: 550, balance: 550 });
     }));
 
   it("伝票からの締め直しの後で、支払の詳細を開いたときの版のまま保存すると衝突する", () =>

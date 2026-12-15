@@ -10,7 +10,7 @@ import { roundHalfEven } from "@/core/money-rounding";
 import type { DateOnly } from "@/core/primitives";
 
 import { deriveSettlementState, type CashProgress, type Side, type SettlementState } from "./settlement-close";
-import { cashLabel, sideLabel } from "./settlement-input";
+import { cashLabel, payableWeightBlocked, sideLabel } from "./settlement-input";
 import { INPUT_ERROR_CAPTION } from "./settlement-text";
 
 export type UnitAllocation = {
@@ -161,6 +161,17 @@ export const cashClosedCopy = (side: Side) => ({
   fact: `${cashLabel(side)}済のため、追加の${cashLabel(side)}は登録できません。`,
   caption: "金額を変えるときは、取引先詳細から打ち間違いの修正をします。",
 });
+
+/** 一覧の［入金を登録］を先に止める文言。未確定の支払 → クローズ扱いの順（WinUI List.xaml.cs:827-854）。止めないなら null */
+export const listCashBlocked = (
+  side: Side,
+  u: { amountUnconfirmed: boolean; cashProgress: CashProgress; needsSettlement: boolean },
+): { title: string; fact: string; caption: string } | null =>
+  side === "payable" && u.amountUnconfirmed
+    ? payableWeightBlocked("出金")
+    : isCashClosed(u)
+      ? cashClosedCopy(side)
+      : null;
 
 export const noRoomCopy = (side: Side) => ({
   title: "充当" as const,

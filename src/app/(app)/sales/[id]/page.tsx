@@ -25,7 +25,6 @@ export default async function SalesDetailPage({ params, searchParams }: PageProp
   return (
     <>
       <SalesForm
-        key={`${id}:${data.document.version}`}
         data={data}
         today={today}
         save={saveSalesAction}

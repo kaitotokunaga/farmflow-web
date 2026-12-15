@@ -57,6 +57,7 @@ describe("listSettlementUnits", () => {
       expect(ids(r)).toEqual([s.empty.id, s.unconfirmed.id, s.confirmed.id]);
       expect(r.hasNext).toBe(false);
       expect(r.rows.map((x) => x.amountUnconfirmed)).toEqual([false, true, false]);
+      expect(r.rows.map((x) => x.cashProgress)).toEqual(["paid", "unpaid", "unpaid"]);
       expect(r.rows[2]).toMatchObject({
         unitNumber: s.confirmed.unitNumber,
         issueDate: "2093-03-05",

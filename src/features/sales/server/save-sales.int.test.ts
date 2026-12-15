@@ -16,6 +16,7 @@ import { BusinessError, CONFLICT_MESSAGE, NOT_FOUND_MESSAGE } from "@/platform/e
 import { FixLineInput, fixPurchaseLine, SettleLineInput, settlePurchaseLine } from "@/features/purchases";
 import { seedCategory, seedSpec, USER } from "@/testing/purchase-fixtures";
 import { salesForm, salesLine, seedPurchaseLine, setupSales } from "@/testing/sales-fixtures";
+import { seedCash, seedInvoices } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import {
@@ -439,6 +440,20 @@ describe("saveSales", () => {
       expect(await elsewhere(db, s.specId, s.sato.purchaseLineId)).toBe("500");
       const [line] = await linesOf(db, r.id);
       expect((await allocsOf(db, line.id)).map((a) => Number(a.quantity))).toEqual([500]);
+    }));
+
+  it("入金のある請求に入った販売を減額すると、外した超過を返す", () =>
+    withRollback(async (db) => {
+      const s = await seedInvoices(db, "2097");
+      const { unitId, edit } = await s.invoice("50");
+      await seedCash(db, {
+        side: "receivable",
+        partnerId: s.customerId,
+        amount: 5000,
+        entryDate: "2097-02-01",
+        unitId,
+      });
+      expect((await edit("30")).overpay).toEqual({ side: "receivable", amount: 2000, balance: 2000 });
     }));
 
   it("取り消すと版が上がり voided_at が入り、残りと在庫から外れる（Review Focus 3）。二度目と編集は拒む", () =>

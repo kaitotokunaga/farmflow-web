@@ -8,6 +8,7 @@ import type { z } from "zod";
 
 import { BusyOverlay } from "@/components/form/busy-overlay";
 import { ConfirmDialog } from "@/components/form/confirm-dialog";
+import { OverpayNotice } from "@/components/form/overpay-notice";
 import { DANGER_BUTTON } from "@/components/form/danger";
 import { Field, FormMessage } from "@/components/form/field";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -15,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Decimal } from "@/core/decimal";
+import type { Overpay } from "@/core/overpay";
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { resolveRoundingMethod, resolveTaxRatePercent } from "@/core/money-rounding";
 import { resolveUnitPrice } from "@/core/unit-price";
@@ -58,7 +60,34 @@ const fromLine = (l: PurchaseFormLine): LineState => ({
   deleted: false,
 });
 
-export function PurchaseForm({
+type Notify = (overpay: Overpay, then: () => void) => void;
+
+/**
+ * 版が上がると（保存）中身を作り直す。過入金の知らせはその外に持ち、保存で作り直しても消えない。
+ * 知らせを閉じてから移る（設計 §9.1 の 1。削除では出さない）
+ */
+export function PurchaseForm(props: Omit<Parameters<typeof PurchaseFormBody>[0], "notify">) {
+  const [notice, setNotice] = useState<{ overpay: Overpay; then: () => void } | null>(null);
+  const doc = props.data.document;
+  return (
+    <>
+      <PurchaseFormBody
+        key={doc ? `${doc.id}:${doc.version}` : "new"}
+        {...props}
+        notify={(overpay, then) => setNotice({ overpay, then })}
+      />
+      <OverpayNotice
+        overpay={notice?.overpay ?? null}
+        onClose={() => {
+          setNotice(null);
+          notice?.then();
+        }}
+      />
+    </>
+  );
+}
+
+function PurchaseFormBody({
   data,
   today,
   save,
@@ -68,10 +97,12 @@ export function PurchaseForm({
   draft = null,
   notices = [],
   statusResetCopy = null,
+  notify,
 }: {
   data: PurchaseFormData;
   today: string;
-  save: (input: RawSaveInput) => Promise<ActionResult<{ id: string; documentNumber: string }>>;
+  save: (input: RawSaveInput) => Promise<ActionResult<{ id: string; documentNumber: string; overpay: Overpay | null }>>;
+  notify: Notify;
   remove: (input: { id: string; version: number }) => Promise<ActionResult<void>>;
   confirmInvoice: (input: ConfirmInvoiceValues) => Promise<ActionResult<void>>;
   /** 一覧の条件（検証済みの toListQuery）。戻り先と、保存後の詳細の URL に引き継ぐ */
@@ -277,7 +308,10 @@ export function PurchaseForm({
       const r = await save(input);
       if (r.ok) {
         toast.success("仕入を保存しました。");
-        router.push(`${base}/${r.data.id}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`);
+        const go = () =>
+          router.push(`${base}/${r.data.id}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`);
+        if (r.data.overpay) notify(r.data.overpay, go);
+        else go();
       } else setErrors(toFormErrors(r.error));
     });
   }

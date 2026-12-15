@@ -9,7 +9,7 @@ import {
 } from "@/features/settlements";
 import { requireUser } from "@/platform/auth/require-user";
 
-import { setDeliveryStatusAction } from "@/app/(app)/settlement-actions";
+import { postCashAction, setDeliveryStatusAction } from "@/app/(app)/settlement-actions";
 
 export default async function PaymentsPage({ searchParams }: PageProps<"/payments">) {
   await requireUser();
@@ -30,6 +30,7 @@ export default async function PaymentsPage({ searchParams }: PageProps<"/payment
       hasNext={list.hasNext}
       summary={summary}
       setDelivery={setDeliveryStatusAction}
+      postCash={postCashAction}
     />
   );
 }

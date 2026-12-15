@@ -16,6 +16,7 @@ import {
   cashErrorCopy,
   defaultCashAmount,
   isCashClosed,
+  listCashBlocked,
   needsSettlementText,
   planFifo,
   planUnallocation,
@@ -243,6 +244,17 @@ describe("登録の充当・既定の金額・出せる条件", () => {
     expect(isCashClosed({ cashProgress: "paid", needsSettlement: true })).toBe(false);
     expect(isCashClosed({ cashProgress: "partial", needsSettlement: false })).toBe(false);
     expect(isCashClosed({ cashProgress: "unpaid", needsSettlement: false })).toBe(false);
+  });
+
+  it("listCashBlocked: 一覧の登録は 未確定の支払 → クローズ扱い の順に止める（List.xaml.cs:827-854）", () => {
+    const paid = { cashProgress: "paid", needsSettlement: false } as const;
+    expect(listCashBlocked("payable", { ...paid, amountUnconfirmed: true })?.title).toBe("清算重量未確定");
+    expect(listCashBlocked("payable", { ...paid, amountUnconfirmed: false })).toEqual(cashClosedCopy("payable"));
+    expect(listCashBlocked("receivable", { ...paid, amountUnconfirmed: true })).toEqual(cashClosedCopy("receivable"));
+    expect(listCashBlocked("receivable", { ...paid, needsSettlement: true, amountUnconfirmed: false })).toBeNull();
+    expect(
+      listCashBlocked("payable", { cashProgress: "partial", needsSettlement: false, amountUnconfirmed: false }),
+    ).toBeNull();
   });
 
   it("canApplyBalance: 請求は未充当 > 0 かつ差額 > 0、支払は決済済みでないことも見る", () => {

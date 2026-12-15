@@ -7,6 +7,7 @@ import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 import { formatDocumentNumber, needsRenumber, periodOf } from "@/core/document-number";
 import { Decimal } from "@/core/decimal";
 import { resolveRoundingMethod, type RoundingMethod } from "@/core/money-rounding";
+import type { Overpay } from "@/core/overpay";
 import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
 import { closeSettlementUnit } from "@/features/settlements";
 import { getDb, type Db } from "@/platform/db/client";
@@ -165,7 +166,7 @@ export async function saveSales(
   userId: string,
   input: SaveSalesInput,
   db: Db = getDb(),
-): Promise<{ id: string; version: number; documentNumber: string }> {
+): Promise<{ id: string; version: number; documentNumber: string; overpay: Overpay | null }> {
   return runInTransaction(db, userId, async (tx) => {
     // 既存で版が無い入力は、どの版とも合わないので競合になる
     const existing = input.id === null ? null : await lockEditableSales(tx, input.id, input.version ?? 0);
@@ -547,7 +548,9 @@ export async function saveSales(
     const version = existing?.version ?? 1;
     await appendVersion(tx, "sales", id, version, existing ? "updated" : "created", await readSalesSnapshot(tx, id));
     // 請求に入っていれば同じトランザクションで締め直す（ロックの順の最後。設計 §6.5・§6.8）
-    if (existing?.settlementUnitId) await closeSettlementUnit(tx, existing.settlementUnitId, "reclosed");
-    return { id, version, documentNumber };
+    const overpay = existing?.settlementUnitId
+      ? (await closeSettlementUnit(tx, existing.settlementUnitId, "reclosed")).overpay
+      : null;
+    return { id, version, documentNumber, overpay };
   });
 }

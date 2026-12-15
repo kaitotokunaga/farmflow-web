@@ -4,6 +4,7 @@ import "server-only";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 
 import { resolveRoundingMethod } from "@/core/money-rounding";
+import type { Overpay } from "@/core/overpay";
 import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
 import { closeSettlementUnit } from "@/features/settlements";
 import { getDb, type Db } from "@/platform/db/client";
@@ -286,7 +287,7 @@ export async function savePurchase(
   input: SavePurchaseInput,
   db: Db = getDb(),
   opts: { reclose?: boolean } = {},
-): Promise<{ id: string; documentNumber: string }> {
+): Promise<{ id: string; documentNumber: string; overpay: Overpay | null }> {
   return runInTransaction(db, userId, async (tx) => {
     // 下書きは新規の仕入にだけ、同じ区分で。先にロックし、同時に仕上げた 2 つ目はここで止まる
     const draft = input.draftId ? await lockOpenDraft(tx, input.draftId) : null;
@@ -451,14 +452,16 @@ export async function savePurchase(
       await readPurchaseSnapshot(tx, id),
     );
     // 支払に入っていれば同じトランザクションで締め直す（ロックの順の最後。設計 §6.5・§6.8）
-    if (existing?.settlementUnitId && opts.reclose !== false)
-      await closeSettlementUnit(tx, existing.settlementUnitId, "reclosed");
+    const overpay =
+      existing?.settlementUnitId && opts.reclose !== false
+        ? (await closeSettlementUnit(tx, existing.settlementUnitId, "reclosed")).overpay
+        : null;
     if (draft) {
       await tx
         .update(purchaseDrafts)
         .set({ completedPurchaseId: id, completedAt: sql`now()` })
         .where(eq(purchaseDrafts.id, draft.id));
     }
-    return { id, documentNumber };
+    return { id, documentNumber, overpay };
   });
 }

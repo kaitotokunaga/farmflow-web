@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { refreshOnOk } from "@/app/(app)/refresh-on-ok";
 import { Id } from "@/core/id";
+import type { Overpay } from "@/core/overpay";
 import {
   type AllocationCandidate,
   DeleteSalesInput,
@@ -20,7 +21,9 @@ import { requireUser } from "@/platform/auth/require-user";
 
 const CandidatesInput = z.object({ specId: Id, excludeSalesDocumentId: Id.nullable() });
 
-export async function saveSalesAction(input: unknown): Promise<ActionResult<{ id: string; documentNumber: string }>> {
+export async function saveSalesAction(
+  input: unknown,
+): Promise<ActionResult<{ id: string; documentNumber: string; overpay: Overpay | null }>> {
   const { userId } = await requireUser();
   return refreshOnOk(await handleAction(SaveSalesInput, input, (i) => saveSales(userId, i)));
 }

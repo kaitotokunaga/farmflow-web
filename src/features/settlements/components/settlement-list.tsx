@@ -1,21 +1,29 @@
+"use client";
+
 // 責務: 請求一覧／支払一覧（サマリ・絞り込み・表・ページ送り。WinUI SettlementUnitListPage）。表示だけで、読み出しは app のページが行う
 import Link from "next/link";
-import { CheckIcon, PencilIcon, PlusIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
+import { useState } from "react";
+import { BanknoteIcon, CheckIcon, PencilIcon, PlusIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
+import { toast } from "sonner";
 
+import { OverpayNotice } from "@/components/form/overpay-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateSlash } from "@/core/date-only";
+import type { Overpay } from "@/core/overpay";
 import { summaryText, type ListSummary } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
 import { cn } from "@/lib/utils";
 
 import { closingHref } from "../rules/auto-create";
+import { listCashBlocked, registerCashLabel } from "../rules/cash";
 import type { Side } from "../rules/settlement-close";
 import { partnerLabel, sideLabel, unitNumberLabel } from "../rules/settlement-input";
 import { summaryTrend, toSettlementListQuery, type SettlementListFilter as Filter } from "../rules/settlement-list";
 import { CASH_DISPLAY_LABEL, cashDisplayLabel, EMPTY_TEXT, listAmountText } from "../rules/settlement-text";
 import type { SettlementListRow } from "../server/settlement-list";
+import { CashEntryDialog, type PostCash } from "./cash-entry-dialog";
 import { DeliveryBadgeMenu, type SetDelivery } from "./delivery-badge-menu";
 import { SettlementListFilter } from "./settlement-list-filter";
 
@@ -68,6 +76,7 @@ export function SettlementList({
   hasNext,
   summary,
   setDelivery,
+  postCash,
 }: {
   side: Side;
   today: DateOnly;
@@ -77,7 +86,17 @@ export function SettlementList({
   hasNext: boolean;
   summary: SettlementSummary;
   setDelivery: SetDelivery;
+  postCash: PostCash;
 }) {
+  // 登録の後に行が絞り込みから外れても知らせが残るよう、ダイアログと知らせは一覧で持つ
+  const [cashUnit, setCashUnit] = useState<SettlementListRow | null>(null);
+  const [overpay, setOverpay] = useState<Overpay | null>(null);
+  /** 未確定の支払・クローズ扱いは先に知らせて止める */
+  function startCash(r: SettlementListRow) {
+    const blocked = listCashBlocked(side, r);
+    if (blocked) toast.error(blocked.title, { description: `${blocked.fact}${blocked.caption}` });
+    else setCashUnit(r);
+  }
   const base = settlementBasePath(side);
   const href = (f: Partial<Filter>) => `${base}?${toSettlementListQuery({ ...filter, ...f }, today)}`;
   // 詳細から戻ったときに条件を残すため、今の条件を詳細へ渡す（販売と同じ）
@@ -109,7 +128,7 @@ export function SettlementList({
               <TableHead className={cn(head, "text-right")}>{sideLabel(side)}額</TableHead>
               <TableHead className={cn(head, "text-center")}>交付ステータス</TableHead>
               <TableHead className={cn(head, "text-center")}>決済ステータス</TableHead>
-              <TableHead className={cn(head, "right-0 z-20 w-12 text-center")}>操作</TableHead>
+              <TableHead className={cn(head, "right-0 z-20 w-20 text-center")}>操作</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -145,7 +164,16 @@ export function SettlementList({
                       {cash}
                     </Badge>
                   </TableCell>
-                  <TableCell className={edge}>
+                  <TableCell className={cn(edge, "whitespace-nowrap")}>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`${r.unitNumber} の${registerCashLabel(side)}`}
+                      title={registerCashLabel(side)}
+                      onClick={() => startCash(r)}
+                    >
+                      <BanknoteIcon />
+                    </Button>
                     <Button
                       variant="ghost"
                       size="icon-sm"
@@ -176,6 +204,19 @@ export function SettlementList({
           )}
         </div>
       )}
+      {cashUnit && (
+        <CashEntryDialog
+          side={side}
+          unit={cashUnit}
+          postCash={postCash}
+          onDone={(o) => {
+            setCashUnit(null);
+            setOverpay(o);
+          }}
+          onClose={() => setCashUnit(null)}
+        />
+      )}
+      <OverpayNotice overpay={overpay} onClose={() => setOverpay(null)} />
     </div>
   );
 }

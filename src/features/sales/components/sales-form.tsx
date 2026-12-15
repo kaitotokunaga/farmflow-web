@@ -8,6 +8,7 @@ import type { z } from "zod";
 
 import { BusyOverlay } from "@/components/form/busy-overlay";
 import { ConfirmDialog } from "@/components/form/confirm-dialog";
+import { OverpayNotice } from "@/components/form/overpay-notice";
 import { DANGER_BUTTON } from "@/components/form/danger";
 import { Field, FormMessage } from "@/components/form/field";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Decimal } from "@/core/decimal";
+import type { Overpay } from "@/core/overpay";
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { AMOUNT_TOO_LARGE_MESSAGE, documentTotals, formatLineAmount, totalLines } from "@/core/document-amounts";
 import { needsRenumber } from "@/core/document-number";
@@ -65,7 +67,34 @@ const fromLine = (l: SalesFormLine, weight: boolean): LineState => ({
   deleted: false,
 });
 
-export function SalesForm({
+type Notify = (overpay: Overpay, then: () => void) => void;
+
+/**
+ * 版が上がると（保存・出荷の切替）中身を作り直す。過入金の知らせはその外に持ち、保存で作り直しても消えない。
+ * 知らせを閉じてから移る（設計 §9.1 の 1。削除・出荷の切替では出さない）
+ */
+export function SalesForm(props: Omit<Parameters<typeof SalesFormBody>[0], "notify">) {
+  const [notice, setNotice] = useState<{ overpay: Overpay; then: () => void } | null>(null);
+  const doc = props.data.document;
+  return (
+    <>
+      <SalesFormBody
+        key={doc ? `${doc.id}:${doc.version}` : "new"}
+        {...props}
+        notify={(overpay, then) => setNotice({ overpay, then })}
+      />
+      <OverpayNotice
+        overpay={notice?.overpay ?? null}
+        onClose={() => {
+          setNotice(null);
+          notice?.then();
+        }}
+      />
+    </>
+  );
+}
+
+function SalesFormBody({
   data,
   today,
   save,
@@ -75,10 +104,12 @@ export function SalesForm({
   focusLineId = null,
   listQuery = "",
   statusResetCopy = null,
+  notify,
 }: {
   data: SalesFormData;
   today: string;
-  save: (input: RawSaveInput) => Promise<ActionResult<{ id: string; documentNumber: string }>>;
+  save: (input: RawSaveInput) => Promise<ActionResult<{ id: string; documentNumber: string; overpay: Overpay | null }>>;
+  notify: Notify;
   remove: (input: { id: string; version: number }) => Promise<ActionResult<void>>;
   setShipping: (input: {
     id: string;
@@ -398,7 +429,9 @@ export function SalesForm({
       const r = await save(p.input);
       if (r.ok) {
         toast.success("販売を保存しました。");
-        router.push(`/sales/${r.data.id}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`);
+        const go = () => router.push(`/sales/${r.data.id}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`);
+        if (r.data.overpay) notify(r.data.overpay, go);
+        else go();
         return;
       }
       if (r.error.message === RENUMBER_REQUIRED_MESSAGE) {

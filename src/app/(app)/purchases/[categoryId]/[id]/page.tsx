@@ -24,7 +24,6 @@ export default async function PurchaseDetailPage({ params, searchParams }: PageP
   return (
     <>
       <PurchaseForm
-        key={`${id}:${data.document.version}`}
         data={data}
         today={today}
         save={savePurchaseAction}
