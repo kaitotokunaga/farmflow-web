@@ -453,7 +453,12 @@ describe("saveSales", () => {
         entryDate: "2097-02-01",
         unitId,
       });
-      expect((await edit("30")).overpay).toEqual({ side: "receivable", amount: 2000, balance: 2000 });
+      expect((await edit("30")).overpay).toEqual({
+        side: "receivable",
+        partnerId: s.customerId,
+        amount: 2000,
+        balance: 2000,
+      });
     }));
 
   it("取り消すと版が上がり voided_at が入り、残りと在庫から外れる（Review Focus 3）。二度目と編集は拒む", () =>

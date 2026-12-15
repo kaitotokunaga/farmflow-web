@@ -147,12 +147,14 @@ describe("settlePurchaseLine", () => {
         );
         await seedCash(db, { side: "payable", partnerId, amount: 1100, entryDate: "2090-02-01", unitId: u.id });
         const [line] = await linesOf(db, id);
-        return { documentId: id, lineId: line.id };
+        return { partnerId, line: { documentId: id, lineId: line.id } };
       };
-      const halved = await settlePurchaseLine(USER, input({ ...(await paid()), quantity: "5", unitPrice: "100" }), db);
-      expect(halved.overpay).toEqual({ side: "payable", amount: 550, balance: 550 });
-      const emptied = await settlePurchaseLine(USER, input({ ...(await paid()), quantity: "", unitPrice: "100" }), db);
-      expect(emptied.overpay).toEqual({ side: "payable", amount: 1100, balance: 1100 });
+      const p1 = await paid();
+      const halved = await settlePurchaseLine(USER, input({ ...p1.line, quantity: "5", unitPrice: "100" }), db);
+      expect(halved.overpay).toEqual({ side: "payable", partnerId: p1.partnerId, amount: 550, balance: 550 });
+      const p2 = await paid();
+      const emptied = await settlePurchaseLine(USER, input({ ...p2.line, quantity: "", unitPrice: "100" }), db);
+      expect(emptied.overpay).toEqual({ side: "payable", partnerId: p2.partnerId, amount: 1100, balance: 1100 });
     }));
 
   it("支払に入った未確定の仕入に清算重量を入れると、支払が締め直されて金額が決まる", () =>

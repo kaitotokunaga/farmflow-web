@@ -750,7 +750,7 @@ describe("入出金のある請求の保存と削除（設計 §4.4）。日付�
         }),
         db,
       );
-      expect(r.overpay).toEqual({ side: "receivable", amount: 1000, balance: 1000 });
+      expect(r.overpay).toEqual({ side: "receivable", partnerId: x.customerId, amount: 1000, balance: 1000 });
       expect(await unitRow(db, x.id)).toMatchObject({ targetAmount: 4000, allocatedTotal: 4000, difference: 0 });
     });
   });
@@ -777,7 +777,7 @@ describe("入出金のある請求の保存と削除（設計 §4.4）。日付�
       const x = await invoice(db);
       const { entryId } = await x.pay(3000);
       expect(await voidSettlementUnit(USER, { id: x.id, version: 1 }, db)).toEqual({
-        overpay: { side: "receivable", amount: 3000, balance: 3000 },
+        overpay: { side: "receivable", partnerId: x.customerId, amount: 3000, balance: 3000 },
       });
       expect(await liveAllocations(db, x.id)).toEqual([]);
       expect(await db.select().from(cashEntries).where(eq(cashEntries.id, entryId))).toEqual([

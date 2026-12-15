@@ -1,0 +1,100 @@
+// 責務: 入金／出金から始まる取消・修正のロック（設計 §5.4）。入金・修正は必ずここを通す。
+//       ① ロックせずに充当先と関連の返金を読む → ② 充当先を ID 昇順でロック → ③ 入金と関連の返金を ID 昇順でロック → ④ 読み直す。
+//       取消済は「すでに取り消されています。」、①に無い充当先・関連の返金が増えていれば衝突。充当・返金充当の行は呼び手が④の後に読む
+import "server-only";
+
+import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+
+import type { DateOnly } from "@/core/primitives";
+import type { Db } from "@/platform/db/client";
+import { cashAllocations, cashEntries, cashRefundAllocations, settlementUnits } from "@/platform/db/schema";
+import { BusinessError, conflict, notFound } from "@/platform/errors";
+
+import { CASH_MESSAGES } from "../rules/cash";
+import type { Side } from "../rules/settlement-close";
+
+import { sortableTime } from "./cash-state";
+
+export type CashEntryScope = {
+  entry: { id: string; side: Side; partnerId: string; amount: number; entryDate: DateOnly; memo: string | null };
+  /** 関連の返金: この入金を原資とする取り消していない返金充当の先の、取り消していない負の入金（入金日 → 作成時刻 → id） */
+  related: { id: string; amount: number; entryDate: DateOnly }[];
+  /** 充当先: この入金と関連の返金の充当（取り消したものも。WinUI AllocatedUnitIds）の先の、削除していない請求／支払（ID 昇順） */
+  unitIds: string[];
+};
+
+async function readScope(tx: Db, entryId: string) {
+  const [entry] = await tx
+    .select({
+      id: cashEntries.id,
+      side: cashEntries.side,
+      partnerId: cashEntries.partnerId,
+      amount: cashEntries.amount,
+      entryDate: cashEntries.entryDate,
+      memo: cashEntries.memo,
+      cancelled: cashEntries.cancelled,
+    })
+    .from(cashEntries)
+    .where(eq(cashEntries.id, entryId));
+  if (!entry) return null;
+  const related = await tx
+    .selectDistinct({
+      id: cashEntries.id,
+      amount: cashEntries.amount,
+      entryDate: cashEntries.entryDate,
+      createdAt: sortableTime(cashEntries.createdAt),
+    })
+    .from(cashRefundAllocations)
+    .innerJoin(cashEntries, eq(cashEntries.id, cashRefundAllocations.refundEntryId))
+    .where(
+      and(
+        eq(cashRefundAllocations.sourceEntryId, entryId),
+        eq(cashRefundAllocations.cancelled, false),
+        eq(cashEntries.cancelled, false),
+      ),
+    )
+    .orderBy(asc(cashEntries.entryDate), asc(sortableTime(cashEntries.createdAt)), asc(cashEntries.id));
+  const unitIds = (
+    await tx
+      .selectDistinct({ id: settlementUnits.id })
+      .from(cashAllocations)
+      .innerJoin(settlementUnits, eq(settlementUnits.id, cashAllocations.settlementUnitId))
+      .where(
+        and(
+          inArray(cashAllocations.cashEntryId, [entryId, ...related.map((r) => r.id)]),
+          isNull(settlementUnits.voidedAt),
+        ),
+      )
+      .orderBy(asc(settlementUnits.id))
+  ).map((u) => u.id);
+  return { entry, related: related.map(({ id, amount, entryDate }) => ({ id, amount, entryDate })), unitIds };
+}
+
+export async function lockCashEntryScope(tx: Db, entryId: string): Promise<CashEntryScope> {
+  const first = await readScope(tx, entryId);
+  if (!first) throw notFound();
+  if (first.unitIds.length > 0) {
+    await tx
+      .select({ id: settlementUnits.id })
+      .from(settlementUnits)
+      .where(inArray(settlementUnits.id, first.unitIds))
+      .orderBy(asc(settlementUnits.id))
+      .for("update");
+  }
+  await tx
+    .select({ id: cashEntries.id })
+    .from(cashEntries)
+    .where(inArray(cashEntries.id, [entryId, ...first.related.map((r) => r.id)]))
+    .orderBy(asc(cashEntries.id))
+    .for("update");
+
+  const now = await readScope(tx, entryId);
+  if (!now) throw notFound();
+  if (now.entry.cancelled) throw new BusinessError("rule_violation", CASH_MESSAGES.alreadyCancelled);
+  // ①の後に取り消された返金は落ちるだけ。増えたもの（ロックしていない請求／支払・返金）は衝突
+  const knownRelated = new Set(first.related.map((r) => r.id));
+  if (now.unitIds.some((id) => !first.unitIds.includes(id)) || now.related.some((r) => !knownRelated.has(r.id)))
+    throw conflict();
+  const { id, side, partnerId, amount, entryDate, memo } = now.entry;
+  return { entry: { id, side, partnerId, amount, entryDate, memo }, related: now.related, unitIds: now.unitIds };
+}

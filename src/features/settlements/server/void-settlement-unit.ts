@@ -15,7 +15,7 @@ import { appendVersion, bumpVersion } from "@/platform/tx/version";
 
 import type { DeleteSettlementUnitInput } from "../rules/settlement-input";
 
-import { readPartnerBalance } from "./cash-state";
+import { overpayOf } from "./cash-state";
 import { copyLatestSnapshot, guardCashActivity, memberOf } from "./close-settlement-unit";
 import { lockDocuments, readMemberIds } from "./save-settlement-unit";
 
@@ -50,7 +50,6 @@ export async function voidSettlementUnit(
       .where(and(eq(cashAllocations.settlementUnitId, input.id), eq(cashAllocations.cancelled, false)))
       .returning({ amount: cashAllocations.amount });
     const amount = released.reduce((sum, a) => sum + a.amount, 0);
-    if (amount === 0) return { overpay: null };
-    return { overpay: { side: unit.side, amount, balance: await readPartnerBalance(tx, unit.partnerId, unit.side) } };
+    return { overpay: amount === 0 ? null : await overpayOf(tx, unit.partnerId, unit.side, amount) };
   });
 }

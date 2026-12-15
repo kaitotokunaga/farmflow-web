@@ -1,13 +1,17 @@
-// 責務: 入金の登録・未充当の充当・販売の改訂が別の接続で同時に走っても、充当が対象額・入金額を超えないことを実 Postgres で確かめる（設計 §5.4）。
+// 責務: 入金の登録・未充当の充当・返金・取消・販売の改訂が別の接続で同時に走っても、充当＋返金充当が対象額・入金額を超えず、
+//       取消が知らない充当や返金を黙って外さないことを実 Postgres で確かめる（設計 §5.4）。
 // 2 つの接続はコミットしたデータしか見ないので、種はコミットし、最後に消す（入出金・版の表は追記だけなので、消すときだけトリガーを止める）。
 // 日付は他のテストが使わない 2099 年。コミットした採番が残ると他のテストの -001 が崩れるので、2099 年の採番の行も消す
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { createDb, type Db } from "@/platform/db/client";
+import { CONFLICT_MESSAGE } from "@/platform/errors";
 import {
   cashAllocations,
   cashEntries,
+  cashEntryBalances,
+  cashRefundAllocations,
   itemCategories,
   items,
   numberSequences,
@@ -28,10 +32,18 @@ import { USER } from "@/testing/purchase-fixtures";
 import { seedCash, seedInvoices } from "@/testing/settlement-fixtures";
 import { testDatabaseUrl } from "@/testing/test-database";
 
-import { ApplyPartnerBalanceInput, CASH_MESSAGES, PostCashInput } from "../rules/cash";
+import {
+  ApplyPartnerBalanceInput,
+  CancelCashEntryInput,
+  CASH_MESSAGES,
+  PostCashInput,
+  RefundPartnerBalanceInput,
+} from "../rules/cash";
 import { applyPartnerBalance } from "./apply-partner-balance";
+import { cancelCashEntry } from "./cancel-cash-entry";
 import { readPartnerBalance } from "./cash-state";
 import { postCash } from "./post-cash";
+import { refundPartnerBalance } from "./refund-partner-balance";
 
 const url = testDatabaseUrl();
 const seed = createDb(url);
@@ -106,6 +118,30 @@ const apply = (db: Db, unitId: string, amount: number) =>
     ApplyPartnerBalanceInput.parse({ unitId, side: "receivable", amount, allocationDate: "2099-02-10" }),
     db,
   );
+const refund = (db: Db, partnerId: string, amount: number) =>
+  refundPartnerBalance(
+    USER,
+    RefundPartnerBalanceInput.parse({ partnerId, side: "receivable", amount, refundDate: "2099-02-10" }),
+    db,
+  );
+const cancel = (db: Db, entryId: string) =>
+  cancelCashEntry(USER, CancelCashEntryInput.parse({ entryId, cancelRefundIds: [] }), db);
+/** その入金の取り消していない 請求充当 ＋ 原資としての返金充当 */
+const usedOf = async (entryId: string) =>
+  (await liveSum(eq(cashAllocations.cashEntryId, entryId))) +
+  (
+    await seed
+      .select()
+      .from(cashRefundAllocations)
+      .where(and(eq(cashRefundAllocations.sourceEntryId, entryId), eq(cashRefundAllocations.cancelled, false)))
+  ).reduce((sum, r) => sum + r.amount, 0);
+const balancesOf = (partnerId: string) =>
+  seed.select().from(cashEntryBalances).where(eq(cashEntryBalances.partnerId, partnerId));
+const entryIdsOf = async (partnerId: string) =>
+  (await seed.select({ id: cashEntries.id }).from(cashEntries).where(eq(cashEntries.partnerId, partnerId))).map(
+    (e) => e.id,
+  );
+const message = (r: { ok: boolean; error?: Error }) => (r.ok ? null : r.error?.message);
 const unitRow = async (id: string) => (await seed.select().from(settlementUnits).where(eq(settlementUnits.id, id)))[0];
 const liveSum = async (where: ReturnType<typeof eq>) =>
   (
@@ -127,6 +163,7 @@ afterAll(async () => {
             .where(inArray(cashEntries.partnerId, created.partners))
         ).map((r) => r.id);
         if (entryIds.length > 0) {
+          await tx.delete(cashRefundAllocations).where(inArray(cashRefundAllocations.sourceEntryId, entryIds));
           await tx.delete(cashAllocations).where(inArray(cashAllocations.cashEntryId, entryIds));
           await tx.delete(cashEntries).where(inArray(cashEntries.id, entryIds));
         }
@@ -204,7 +241,9 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
       () => post(b, unitId, 4000),
     );
     expect([r1.ok, r2.ok]).toEqual([true, true]);
-    expect(r2.ok && r2.value).toEqual({ overpay: { side: "receivable", amount: 3000, balance: 3000 } });
+    expect(r2.ok && r2.value).toEqual({
+      overpay: { side: "receivable", partnerId: s.customerId, amount: 3000, balance: 3000 },
+    });
     expect(await liveSum(eq(cashAllocations.settlementUnitId, unitId))).toBe(5000);
     expect(await seed.select().from(cashEntries).where(eq(cashEntries.partnerId, s.customerId))).toHaveLength(2);
     expect(await unitRow(unitId)).toMatchObject({ allocatedTotal: 5000, difference: 0, cashProgress: "paid" });
@@ -288,6 +327,174 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
       });
       expect(await liveSum(eq(cashAllocations.settlementUnitId, x.unitId))).toBe(4000);
       expect(await readPartnerBalance(seed, s.customerId, "receivable")).toBe(500);
+    });
+  }
+
+  // ---- 3b: 返金・取消（Task 2）----
+
+  /** 未充当 1,000 の入金 1 つ（請求に入れない） */
+  async function looseEntry() {
+    const s = await seedCustomer();
+    const { entryId } = await seedCash(seed, {
+      side: "receivable",
+      partnerId: s.customerId,
+      amount: 1000,
+      entryDate: "2099-02-01",
+    });
+    return { s, entryId };
+  }
+  /** 請求（数量 × 100 円）に入金を登録し、その入金の id */
+  async function postedEntry(quantity: string, amount: number) {
+    const s = await seedCustomer();
+    const x = await s.invoice(quantity);
+    await post(seed, x.unitId, amount);
+    const [entryId] = await entryIdsOf(s.customerId);
+    return { s, x, entryId };
+  }
+
+  for (const refundFirst of [true, false]) {
+    it(`未充当 1,000 の入金に返金と充当を同時（${refundFirst ? "返金" : "充当"}が先）: 先の方だけ通り、入金の請求充当＋返金充当は 1,000`, async () => {
+      const { s, entryId } = await looseEntry();
+      const u = await s.invoice("10");
+      const doRefund = (): Promise<unknown> => refund(a, s.customerId, 1000);
+      const doApply = (): Promise<unknown> => apply(b, u.unitId, 1000);
+      const [r1, r2] = await race(
+        lockEntry(entryId),
+        refundFirst ? doRefund : doApply,
+        refundFirst ? doApply : doRefund,
+      );
+      expect(r1.ok).toBe(true);
+      expect(message(r2)).toBe(refundFirst ? CASH_MESSAGES.overBalance : CASH_MESSAGES.refundOverBalance);
+      expect(await usedOf(entryId)).toBe(1000);
+    });
+  }
+
+  it("未充当 1,000 の入金に返金を 2 つ同時: 片方だけ通り、返金充当は 1,000", async () => {
+    const { s, entryId } = await looseEntry();
+    const [r1, r2] = await race(
+      lockEntry(entryId),
+      () => refund(a, s.customerId, 1000),
+      () => refund(b, s.customerId, 1000),
+    );
+    expect(r1.ok).toBe(true);
+    expect(message(r2)).toBe(CASH_MESSAGES.refundOverBalance);
+    expect(await usedOf(entryId)).toBe(1000);
+  });
+
+  it("入金の無い取引先: 返金がロックの文を終えた後に入金ができ、充当がそれをロックしたとき、返金はロックしていない入金を使わない", async () => {
+    const s = await seedCustomer();
+    const u = await s.invoice("10");
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const hold = holder.transaction(async (tx) => {
+      await tx.execute(sql`LOCK TABLE cash_refund_allocations IN ACCESS EXCLUSIVE MODE`);
+      locked();
+      await released;
+    });
+    await isLocked;
+    const { first, second, entryId } = await (async () => {
+      const first = settle(refund(a, s.customerId, 1000)); // 入金のロックは 0 行
+      await waitForWaiters(1);
+      const { entryId } = await seedCash(seed, {
+        side: "receivable",
+        partnerId: s.customerId,
+        amount: 1000,
+        entryDate: "2099-02-01",
+      });
+      const second = settle(apply(b, u.unitId, 1000)); // この入金をロックする
+      await waitForWaiters(2);
+      return { first, second, entryId };
+    })().finally(async () => {
+      release();
+      await hold;
+    });
+    const [r1, r2] = [await first, await second];
+
+    expect(message(r1)).toBe(CASH_MESSAGES.refundOverBalance);
+    expect(r2.ok).toBe(true);
+    expect(await usedOf(entryId)).toBe(1000);
+  });
+
+  for (const cancelFirst of [true, false]) {
+    it(`入金 3,000（請求 U1 に 1,000・未充当 2,000）の取消と U2 への充当を同時（${cancelFirst ? "取消" : "充当"}が先）: 後の方が止まり、知らない充当を外さない`, async () => {
+      const s = await seedCustomer();
+      const u1 = await s.invoice("10");
+      const u2 = await s.invoice("20");
+      const { entryId } = await seedCash(seed, {
+        side: "receivable",
+        partnerId: s.customerId,
+        amount: 3000,
+        entryDate: "2099-02-01",
+        unitId: u1.unitId,
+        allocated: 1000,
+      });
+      const doCancel = (): Promise<unknown> => cancel(a, entryId);
+      const doApply = (): Promise<unknown> => apply(b, u2.unitId, 2000);
+      const [r1, r2] = await race(
+        lockEntry(entryId),
+        cancelFirst ? doCancel : doApply,
+        cancelFirst ? doApply : doCancel,
+      );
+      expect(r1.ok).toBe(true);
+      if (cancelFirst) {
+        expect(message(r2)).toBe(CASH_MESSAGES.overBalance);
+        expect(await liveSum(eq(cashAllocations.cashEntryId, entryId))).toBe(0);
+      } else {
+        expect(message(r2)).toBe(CONFLICT_MESSAGE);
+        expect(await liveSum(eq(cashAllocations.settlementUnitId, u2.unitId))).toBe(2000);
+        expect(await unitRow(u2.unitId)).toMatchObject({ allocatedTotal: 2000 });
+      }
+      expect((await balancesOf(s.customerId)).every((e) => e.unallocatedAmount >= 0)).toBe(true);
+    });
+  }
+
+  for (const recloseFirst of [true, false]) {
+    it(`5,000 の請求に 5,000 の入金の取消と、販売の 5,000 → 4,000 の締め直しを同時（${recloseFirst ? "締め直し" : "取消"}が先）: 取消は締め直しの残す行も外す`, async () => {
+      const { x, entryId } = await postedEntry("50", 5000);
+      const doCancel = (): Promise<unknown> => cancel(a, entryId);
+      const doEdit = (): Promise<unknown> => x.edit("40", b);
+      const [r1, r2] = await race(
+        lockUnit(x.unitId),
+        recloseFirst ? doEdit : doCancel,
+        recloseFirst ? doCancel : doEdit,
+      );
+      expect([r1.ok, r2.ok]).toEqual([true, true]);
+      expect(await liveSum(eq(cashAllocations.cashEntryId, entryId))).toBe(0);
+      expect(await unitRow(x.unitId)).toMatchObject({
+        targetAmount: 4000,
+        allocatedTotal: 0,
+        cashProgress: "unpaid",
+        hasBeenFullySettled: false,
+      });
+    });
+  }
+
+  it("同じ入金を 2 人が同時に取消: 片方だけ通り、後は「すでに取り消されています。」", async () => {
+    const { entryId } = await postedEntry("10", 1000);
+    const [r1, r2] = await race(
+      lockEntry(entryId),
+      () => cancel(a, entryId),
+      () => cancel(b, entryId),
+    );
+    expect(r1.ok).toBe(true);
+    expect(message(r2)).toBe(CASH_MESSAGES.alreadyCancelled);
+  });
+
+  for (const refundFirst of [true, false]) {
+    it(`5,000 の請求に 7,000 の入金の取消と 2,000 の返金を同時（${refundFirst ? "返金" : "取消"}が先）: 繋がっていない返金を残さない`, async () => {
+      const { s, entryId } = await postedEntry("50", 7000);
+      const doCancel = (): Promise<unknown> => cancel(a, entryId);
+      const doRefund = (): Promise<unknown> => refund(b, s.customerId, 2000);
+      const [r1, r2] = await race(
+        lockEntry(entryId),
+        refundFirst ? doRefund : doCancel,
+        refundFirst ? doCancel : doRefund,
+      );
+      expect(r1.ok).toBe(true);
+      expect(message(r2)).toBe(refundFirst ? CONFLICT_MESSAGE : CASH_MESSAGES.refundOverBalance);
+      expect((await balancesOf(s.customerId)).reduce((sum, e) => sum + e.unlinkedRefundAmount, 0)).toBe(0);
     });
   }
 });

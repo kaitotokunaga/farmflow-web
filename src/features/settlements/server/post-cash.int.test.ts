@@ -143,7 +143,7 @@ describe("postCash", () => {
       const s = await seedInvoices(db, "2098");
       const { unitId } = await s.invoice("50");
       expect(await post(db, unitId, 7000, { entryDate: "2098-02-03" })).toEqual({
-        overpay: { side: "receivable", amount: 2000, balance: 2000 },
+        overpay: { side: "receivable", partnerId: s.customerId, amount: 2000, balance: 2000 },
       });
       const entries = await entriesOf(db, s.customerId);
       expect(entries).toEqual([expect.objectContaining({ amount: 7000, cancelled: false })]);

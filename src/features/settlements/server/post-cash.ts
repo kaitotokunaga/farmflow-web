@@ -11,7 +11,7 @@ import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { cashClosedCopy, isCashClosed, postCashAllocation, type PostCashInput } from "../rules/cash";
 import { payableWeightBlocked } from "../rules/settlement-input";
 
-import { hasUnconfirmedLine, lockCashUnit, readPartnerBalance, writeSettlementState } from "./cash-state";
+import { hasUnconfirmedLine, lockCashUnit, overpayOf, writeSettlementState } from "./cash-state";
 
 export async function postCash(
   userId: string,
@@ -47,9 +47,6 @@ export async function postCash(
     await writeSettlementState(tx, unit.id);
 
     const rest = input.amount - allocated;
-    if (rest === 0) return { overpay: null };
-    return {
-      overpay: { side: unit.side, amount: rest, balance: await readPartnerBalance(tx, unit.partnerId, unit.side) },
-    };
+    return { overpay: rest === 0 ? null : await overpayOf(tx, unit.partnerId, unit.side, rest) };
   });
 }

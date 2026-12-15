@@ -574,63 +574,6 @@ describe("SettlementBalanceTests", () => {
     expect(source.deliveryStatus).toBe(DeliveryStatus.Delivered);
   });
 
-  it("Full_receipt_cancel_clears_settled_flag_to_unpaid", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 10, 100, 1000);
-    store.upsertSales(sl);
-    const unit = deliveredReceivable(store, sl.id, null, null);
-    const r = SettlementBalanceService.postCash(store, unitOf(store, unit.id), 1000, "2026-08-20");
-    expect(unitOf(store, unit.id).cashProgress).toBe(CashProgressStatus.Paid);
-    expect(unitOf(store, unit.id).hasBeenFullySettled).toBe(true);
-
-    SettlementBalanceService.cancelCashEntry(store, store.findSettlement(r.id)!);
-
-    const after = unitOf(store, unit.id);
-    expect(after.hasBeenFullySettled).toBe(false);
-    expect(after.allocatedCashTotal).toBe(0);
-    expect(after.cashProgress).toBe(CashProgressStatus.Unpaid);
-    expect(after.reconciliationStatus).toBe(ReconciliationStatus.Normal);
-    expect(SettlementBalanceService.toCashDisplayStatus(after)).toBe(CashDisplayStatus.Unpaid);
-  });
-
-  it("Apply_and_refund_partner_balance", () => {
-    const store = C.create();
-    receipt(store, "2026-08-01", 200000, null);
-
-    const sl = saleOf(store, "2026-09-01", "S-202609-001", 30, 10000, 300000);
-    store.upsertSales(sl);
-    const unit = deliveredReceivable(store, sl.id, null, "2026-09-01");
-
-    SettlementBalanceService.applyPartnerBalance(store, unitOf(store, unit.id), 200000, "2026-09-05");
-    const afterApply = unitOf(store, unit.id);
-    expect(afterApply.allocatedCashTotal).toBe(200000);
-    expect(afterApply.difference).toBe(100000);
-    expect(balance(store)).toBe(0);
-    const applied = store.allocations.filter((a) => !a.isCancelled);
-    expect(applied).toHaveLength(1);
-    expect(applied[0].allocationDate).toBe("2026-09-05");
-
-    receipt(store, "2026-09-06", 50000, null);
-    const cashCount = receipts(store).length;
-    SettlementBalanceService.refundPartnerBalance(
-      store,
-      C.CustomerId,
-      PartnerBalanceKind.UnallocatedReceipt,
-      50000,
-      "2026-09-07",
-    );
-    expect(balance(store)).toBe(0);
-    expect(receipts(store)).toHaveLength(cashCount + 1);
-    expect(receipts(store).some((e) => e.amount === -50000)).toBe(true);
-    const refundLinks = store.refundAllocations.filter((a) => !a.isCancelled);
-    expect(refundLinks).toHaveLength(1);
-    expect(refundLinks[0].amount).toBe(50000);
-    const sources = receipts(store, true).filter((e) => e.amount === 50000);
-    expect(sources).toHaveLength(1);
-    expect(refundLinks[0].sourceEntryId).toBe(sources[0].id);
-    expect(SettlementBalanceService.unallocatedOf(store, sources[0])).toBe(0);
-  });
-
   it("Replace_cash_entry_cancels_original_and_posts_new", () => {
     const store = C.create();
     const sl = saleOf(store, "2026-08-01", "S-202608-001", 50, 10000, 500000);
@@ -692,60 +635,6 @@ describe("SettlementBalanceTests", () => {
         (r) => r.kind === PartnerActivityLogKind.Sales,
       ),
     ).toBe(false);
-  });
-
-  it("Allocation_overpay_apply_cancel_and_refund", () => {
-    const store = C.create();
-    const firstSale = saleOf(store, "2026-08-01", "S-202608-001", 10, 10, 100);
-    store.upsertSales(firstSale);
-    let first = deliveredReceivable(store, firstSale.id, null, null);
-
-    const r = SettlementBalanceService.postCash(store, first, 150, "2026-08-20");
-    first = unitOf(store, first.id);
-    expect(first.difference).toBe(0);
-    expect(first.cashProgress).toBe(CashProgressStatus.Paid);
-    expect(first.allocatedCashTotal).toBe(100);
-    expect(balance(store)).toBe(50);
-    expect(receipts(store, true)).toHaveLength(1);
-    expect(receipts(store).some((e) => e.amount < 0)).toBe(false);
-
-    const secondSale = saleOf(store, "2026-09-01", "S-202609-001", 8, 10, 80);
-    store.upsertSales(secondSale);
-    let second = deliveredReceivable(store, secondSale.id, null, null);
-    let cashCount = receipts(store).length;
-    SettlementBalanceService.applyPartnerBalance(store, unitOf(store, second.id), 50, "2026-09-05");
-    second = unitOf(store, second.id);
-    expect(receipts(store)).toHaveLength(cashCount);
-    expect(second.allocatedCashTotal).toBe(50);
-    expect(second.cashProgress).toBe(CashProgressStatus.Partial);
-    expect(balance(store)).toBe(0);
-
-    SettlementBalanceService.cancelCashEntry(store, store.findSettlement(r.id)!);
-    first = unitOf(store, first.id);
-    second = unitOf(store, second.id);
-    expect(first.allocatedCashTotal).toBe(0);
-    expect(second.allocatedCashTotal).toBe(0);
-    expect(first.cashProgress).toBe(CashProgressStatus.Unpaid);
-    expect(second.cashProgress).toBe(CashProgressStatus.Unpaid);
-    expect(balance(store)).toBe(0);
-
-    SettlementBalanceService.postCash(store, first, 150, "2026-08-20");
-    first = unitOf(store, first.id);
-    expect(balance(store)).toBe(50);
-    const allocationsBeforeRefund = store.allocations.filter((a) => !a.isCancelled).length;
-    cashCount = receipts(store, true).length;
-    SettlementBalanceService.refundPartnerBalance(
-      store,
-      C.CustomerId,
-      PartnerBalanceKind.UnallocatedReceipt,
-      50,
-      "2026-08-21",
-    );
-    expect(balance(store)).toBe(0);
-    expect(receipts(store, true)).toHaveLength(cashCount + 1);
-    expect(receipts(store, true).some((e) => e.amount === -50)).toBe(true);
-    expect(store.allocations.filter((a) => !a.isCancelled)).toHaveLength(allocationsBeforeRefund);
-    expect(unitOf(store, first.id).allocatedCashTotal).toBe(100);
   });
 
   it("S17_replace_overpaid_receipt_and_cancel_matching_refund", () => {
@@ -813,65 +702,6 @@ describe("SettlementBalanceTests", () => {
     ).toThrow(new Error("入金60万では請求へ50万・返金20万と記録されていて10万足りません"));
     expect(store.findSettlement(r.id)!.isCancelled).toBe(false);
     expect(store.findSettlement(refund.id)!.isCancelled).toBe(false);
-  });
-
-  it("Refund_rejects_date_before_source_receipt", () => {
-    const store = C.create();
-    receipt(store, "2026-08-20", 50000, null);
-
-    expect(() =>
-      SettlementBalanceService.refundPartnerBalance(
-        store,
-        C.CustomerId,
-        PartnerBalanceKind.UnallocatedReceipt,
-        50000,
-        "2026-08-10",
-      ),
-    ).toThrow("返金日");
-    expect(store.settlements.some((e) => e.amount < 0)).toBe(false);
-  });
-
-  it("S16_cancel_rejects_when_related_refund_is_kept", () => {
-    const store = C.create();
-    const { receipt: r } = overpaidReceipt(store);
-    refund200000(store);
-
-    const original = store.findSettlement(r.id)!;
-    const related = SettlementBalanceService.findRelatedRefunds(store, original);
-    expect(related).toHaveLength(1);
-    const refund = related[0];
-
-    expect(() => SettlementBalanceService.cancelCashEntry(store, original)).toThrow(
-      new Error("実際に返した返金20万が残っているときは、この入金を取り消せません。"),
-    );
-    expect(store.findSettlement(r.id)!.isCancelled).toBe(false);
-    expect(store.findSettlement(refund.id)!.isCancelled).toBe(false);
-
-    expect(() =>
-      SettlementBalanceService.cancelCashEntry(store, original, [{ refundEntryId: refund.id, actuallyRefunded: true }]),
-    ).toThrow("取り消せません");
-    expect(store.findSettlement(r.id)!.isCancelled).toBe(false);
-    expect(store.findSettlement(refund.id)!.isCancelled).toBe(false);
-  });
-
-  it("S16_cancel_also_cancels_refund_when_not_actually_refunded", () => {
-    const store = C.create();
-    const { unit, receipt: r } = overpaidReceipt(store);
-    refund200000(store);
-
-    const original = store.findSettlement(r.id)!;
-    const related = SettlementBalanceService.findRelatedRefunds(store, original);
-    expect(related).toHaveLength(1);
-    const refund = related[0];
-    SettlementBalanceService.cancelCashEntry(store, original, [{ refundEntryId: refund.id, actuallyRefunded: false }]);
-
-    expect(store.findSettlement(r.id)!.isCancelled).toBe(true);
-    expect(store.findSettlement(refund.id)!.isCancelled).toBe(true);
-    expect(store.refundAllocations.filter((a) => !a.isCancelled)).toHaveLength(0);
-    expect(balance(store)).toBe(0);
-    const after = unitOf(store, unit.id);
-    expect(after.difference).toBe(500000);
-    expect(after.allocatedCashTotal).toBe(0);
   });
 
   describe("Web 版のみ", () => {

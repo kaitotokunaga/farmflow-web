@@ -2,7 +2,7 @@
 //       version・版・交付ステータスは書かない（F-013、§9.1 の 4）。締め直しと入出金の書き込みが同じトランザクションの中で呼ぶ
 import "server-only";
 
-import { and, eq, exists, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import type { Overpay } from "@/core/overpay";
@@ -18,7 +18,7 @@ import {
 import { notFound } from "@/platform/errors";
 import { CANCEL_MARK } from "@/platform/tx/cancel-mark";
 
-import { settleWithCash, type UnitAllocation } from "../rules/cash";
+import { settleWithCash, type FifoSource, type UnitAllocation } from "../rules/cash";
 import type { SettlementState, Side } from "../rules/settlement-close";
 
 /** rules/cash の並びは文字列の比較なので、作成時刻は必ずこの形（UTC・マイクロ秒までの固定幅）で読んで渡す */
@@ -78,6 +78,53 @@ export async function readPartnerBalance(db: Db, partnerId: string, side: Side):
   return row.balance;
 }
 
+/**
+ * 未充当を消費する処理（充当・返金）の原資: その取引先・side の取り消していない正の入金を ID 昇順で行ロックし、
+ * ロックの後の別の文で未充当を読み直す（READ COMMITTED なので、先に使った人のコミットが見える）。
+ * 原資はロックした入金だけ（ロックの後にコミットされた入金はロックを持たないので使わない）。未充当 = min(取引先の未充当, ロックした入金の未充当の和)
+ */
+export async function lockPartnerSources(
+  tx: Db,
+  partnerId: string,
+  side: Side,
+): Promise<{ sources: FifoSource[]; balance: number }> {
+  const locked = (
+    await tx
+      .select({ id: cashEntries.id })
+      .from(cashEntries)
+      .where(
+        and(
+          eq(cashEntries.partnerId, partnerId),
+          eq(cashEntries.side, side),
+          eq(cashEntries.cancelled, false),
+          gt(cashEntries.amount, 0),
+        ),
+      )
+      .orderBy(asc(cashEntries.id))
+      .for("update")
+  ).map((e) => e.id);
+  const sources =
+    locked.length === 0
+      ? []
+      : await tx
+          .select({
+            id: cashEntries.id,
+            entryDate: cashEntries.entryDate,
+            createdAt: sortableTime(cashEntries.createdAt),
+            unallocated: cashEntryBalances.unallocatedAmount,
+          })
+          .from(cashEntryBalances)
+          .innerJoin(cashEntries, eq(cashEntries.id, cashEntryBalances.cashEntryId))
+          .where(and(inArray(cashEntries.id, locked), gt(cashEntryBalances.unallocatedAmount, 0)));
+  const lockedBalance = sources.reduce((sum, e) => sum + e.unallocated, 0);
+  return { sources, balance: Math.min(await readPartnerBalance(tx, partnerId, side), lockedBalance) };
+}
+
+/** 過入金の知らせの値。balance は書いた後の取引先の未充当 */
+export async function overpayOf(tx: Db, partnerId: string, side: Side, amount: number): Promise<Overpay> {
+  return { side, partnerId, amount, balance: await readPartnerBalance(tx, partnerId, side) };
+}
+
 /** 締めた対象額と今の充当から状態を出し、超過の充当を外し（取消＋残す額の行）、状態の列を書く。外した額があれば知らせの値 */
 export async function settleUnitCash(
   tx: Db,
@@ -103,10 +150,7 @@ export async function settleUnitCash(
     .update(settlementUnits)
     .set({ allocatedTotal, difference, cashProgress, needsSettlement, hasBeenFullySettled })
     .where(eq(settlementUnits.id, unit.id));
-  const overpay =
-    r.released > 0
-      ? { side: unit.side, amount: r.released, balance: await readPartnerBalance(tx, unit.partnerId, unit.side) }
-      : null;
+  const overpay = r.released > 0 ? await overpayOf(tx, unit.partnerId, unit.side, r.released) : null;
   return { state: r.state, overpay };
 }
 
@@ -129,8 +173,15 @@ export async function lockCashUnit(tx: Db, unitId: string, side: Side) {
   return unit;
 }
 
-/** 状態だけの書き戻し。請求／支払を行ロックし、締めた金額の列（target_amount）と今の未確定で settleUnitCash */
-export async function writeSettlementState(tx: Db, unitId: string): Promise<{ overpay: Overpay | null }> {
+/**
+ * 状態だけの書き戻し。請求／支払を行ロックし、締めた金額の列（target_amount）と今の未確定で settleUnitCash。
+ * clearSettledIfNoCash: 取り消していない充当が 0 なら決済済みの旗を下ろしてから（WinUI ClearSettledFlagIfNoCash。入出金の取消だけが使う）
+ */
+export async function writeSettlementState(
+  tx: Db,
+  unitId: string,
+  opts: { clearSettledIfNoCash?: boolean } = {},
+): Promise<{ overpay: Overpay | null }> {
   const [unit] = await tx
     .select({
       id: settlementUnits.id,
@@ -143,6 +194,10 @@ export async function writeSettlementState(tx: Db, unitId: string): Promise<{ ov
     .where(eq(settlementUnits.id, unitId))
     .for("update");
   if (!unit) throw notFound();
+  if (opts.clearSettledIfNoCash && unit.hasBeenFullySettled) {
+    const allocations = await readUnitAllocations(tx, unitId);
+    if (allocations.reduce((sum, a) => sum + a.amount, 0) === 0) unit.hasBeenFullySettled = false;
+  }
   const { overpay } = await settleUnitCash(tx, unit, {
     targetAmount: unit.targetAmount,
     amountUnconfirmed: await hasUnconfirmedLine(tx, unitId),

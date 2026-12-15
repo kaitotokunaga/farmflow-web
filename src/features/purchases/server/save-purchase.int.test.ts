@@ -326,7 +326,7 @@ describe("savePurchase", () => {
         unitId: u.id,
       });
       const r = await savePurchase(USER, purchaseForm({ ...s, id: created.id, version: 1, lines: [line("5")] }), db);
-      expect(r.overpay).toEqual({ side: "payable", amount: 550, balance: 550 });
+      expect(r.overpay).toEqual({ side: "payable", partnerId: s.partnerId, amount: 550, balance: 550 });
     }));
 
   it("伝票からの締め直しの後で、支払の詳細を開いたときの版のまま保存すると衝突する", () =>

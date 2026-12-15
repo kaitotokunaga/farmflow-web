@@ -93,7 +93,9 @@ describe("writeSettlementState", () => {
         unitId: id,
         allocationDate: "2098-02-03",
       });
-      expect(await write(db, id)).toEqual({ overpay: { side: "receivable", amount: 2000, balance: 2000 } });
+      expect(await write(db, id)).toEqual({
+        overpay: { side: "receivable", partnerId: s.customerId, amount: 2000, balance: 2000 },
+      });
       const rows = await allocationsOf(db, id);
       expect(rows.find((a) => a.id === allocationId)).toMatchObject({ cancelled: true, cancelledBy: USER });
       expect(rows.filter((a) => !a.cancelled)).toEqual([

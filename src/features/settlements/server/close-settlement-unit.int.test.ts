@@ -248,7 +248,7 @@ describe("入出金のある請求／支払の締め直し（設計 §4.4）", (
       expect(await closeSettlementUnit(db, x.unitId, "reclosed")).toEqual({
         version: 3,
         // 最初の入金 7,000 は充当を外したので全部未充当。6,000 のうち 1,000 が超過
-        overpay: { side: "receivable", amount: 1000, balance: 7000 + 1000 },
+        overpay: { side: "receivable", partnerId: x.customerId, amount: 1000, balance: 7000 + 1000 },
       });
 
       const other = await saveSettlementUnit(
