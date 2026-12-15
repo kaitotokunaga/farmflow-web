@@ -33,7 +33,7 @@ const AMOUNT_KEYS = [
 
 const anyPositive = (...cols: AnyPgColumn[]) => or(...cols.map((c) => gt(c, 0)))!;
 
-/** 一覧の行（利用中の取引先。WinUI ListOrder.Partners: 作成時刻の降順 → 名前）。要対応 = その系統の未算入・未出金／未入金・未充当のどれかが正 */
+/** 一覧の行（利用中の取引先。名前順 → id。WinUI の本番 PartnerActivitySummaryReader.cs:49）。要対応 = その系統の未算入・未出金／未入金・未充当のどれかが正 */
 export async function listPartnerSummaries(filter: PartnerListFilter, db: Db = getDb()): Promise<PartnerSummary[]> {
   const conds: SQL[] = [];
   if (filter.partnerId) conds.push(eq(v.partnerId, filter.partnerId));
@@ -51,16 +51,14 @@ export async function listPartnerSummaries(filter: PartnerListFilter, db: Db = g
       ),
     );
   if (filter.q) conds.push(ilike(v.partnerName, `%${escapeLike(filter.q)}%`));
-  const rows = await db
+  return db
     .select()
     .from(v)
-    .innerJoin(partners, eq(partners.id, v.partnerId))
     .where(and(...conds))
-    .orderBy(desc(partners.createdAt), asc(partners.name));
-  return rows.map((r) => r.partner_activity_summaries);
+    .orderBy(asc(v.partnerName), asc(v.partnerId));
 }
 
-/** 絞り込みの取引先の候補（利用中・自社を除く。一覧と同じ並び） */
+/** 絞り込みの取引先の候補（利用中・自社を除く。WinUI ListOrder.Partners: 作成時刻の降順 → 名前） */
 export function listPartnerOptions(db: Db = getDb()): Promise<{ id: string; name: string }[]> {
   return db
     .select({ id: partners.id, name: partners.name })

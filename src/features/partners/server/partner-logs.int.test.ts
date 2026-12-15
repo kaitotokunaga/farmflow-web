@@ -166,6 +166,19 @@ describe("PATests", () => {
     });
   });
 
+  test("同じ販売が販売と出庫の両方（得意先が明細の仕入先でもある）: 販売が上、出庫が下（WinUI は販売を先に足す安定な並べ替え）", async () => {
+    await withRollback(async (db) => {
+      const c = await seedCategory(db);
+      const both = await seedPartner(db, { isSupplier: true, isCustomer: true });
+      await insertSale(db, { documentNumber: docNo(), salesDate: "2098-08-01", customerId: both }, [
+        { specId: c.specId, sourcePartnerId: both, quantity: "10" },
+      ]);
+      const rows = await logs(db, both);
+      expect(rows.map((r) => r.kind)).toEqual(["sales", "issue"]);
+      expect(rows[0].id).toBe(rows[1].id);
+    });
+  });
+
   test("Web 版のみ: 引き当てた販売（明細の仕入先は紐づけた仕入の仕入先）も仕入先のログの出庫に出る", async () => {
     await withRollback(async (db) => {
       const s = await seedInvoices(db, "2098");

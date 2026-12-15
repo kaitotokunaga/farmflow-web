@@ -140,7 +140,7 @@ describe("PATests", () => {
     });
   });
 
-  test("絞り込み: 要対応・キーワード（部分一致・大文字小文字を問わない）・取引先。並びは作成時刻の降順 → 名前。sum は絞り込みに関係なく全体の行の和", async () => {
+  test("絞り込み: 要対応・キーワード（部分一致・大文字小文字を問わない）・取引先。一覧の並びは名前順（WinUI 本番 PartnerActivitySummaryReader）、候補は作成時刻の降順 → 名前。sum は絞り込みに関係なく全体の行の和", async () => {
     await withRollback(async (db) => {
       const c = await seedCategory(db);
       const tag = crypto.randomUUID().slice(0, 8);
@@ -152,7 +152,19 @@ describe("PATests", () => {
       const ids = (rows: { partnerId: string }[]) =>
         rows.map((r) => r.partnerId).filter((id) => [needs, quiet, leftover].includes(id));
 
-      // 同じトランザクションで作ったので作成時刻は同じ → 名前順
+      // 作成時刻は B が新しく、C が古い。一覧は作成時刻に関係なく名前順、候補は作成時刻の降順
+      await db
+        .update(partners)
+        .set({ createdAt: new Date("2098-01-03") })
+        .where(eq(partners.id, needs));
+      await db
+        .update(partners)
+        .set({ createdAt: new Date("2098-01-01") })
+        .where(eq(partners.id, leftover));
+      await db
+        .update(partners)
+        .set({ createdAt: new Date("2098-01-02") })
+        .where(eq(partners.id, quiet));
       expect(ids(await listPartnerSummaries(ALL, db))).toEqual([quiet, needs, leftover]);
       expect(ids(await listPartnerSummaries({ ...ALL, purchase: "needs" }, db))).toEqual([needs, leftover]);
       expect(ids(await listPartnerSummaries({ ...ALL, sales: "needs" }, db))).toEqual([]);
@@ -160,8 +172,8 @@ describe("PATests", () => {
       expect(ids(await listPartnerSummaries({ ...ALL, q: "%" }, db))).toEqual([]);
       expect(ids(await listPartnerSummaries({ ...ALL, partnerId: leftover }, db))).toEqual([leftover]);
       expect(ids(await listPartnerOptions(db).then((o) => o.map((p) => ({ partnerId: p.id }))))).toEqual([
-        quiet,
         needs,
+        quiet,
         leftover,
       ]);
 

@@ -245,12 +245,12 @@ export async function listPartnerLogs(
   const conds = [sql`l.kind IN ${filter.kinds}`];
   if (filter.from) conds.push(sql`l.date >= ${filter.from}`);
   if (filter.to) conds.push(sql`l.date <= ${filter.to}`);
-  // 同じ販売が販売と出庫の両方になるので、最後の決め手は種別
+  // 同じ販売が販売と出庫の両方になるので、最後の決め手は種別の降順（販売が上。WinUI は販売を先に足す安定な並べ替え）
   const found = await db.execute<Base>(sql`
     SELECT l.kind, l.id, l.date, l.number, l.delivery_date AS "deliveryDate", l.memo, l.amount, l.cancelled
     FROM (${sql.join(parts, sql` UNION ALL `)}) l(kind, id, date, created_at, number, delivery_date, memo, amount, cancelled)
     WHERE ${sql.join(conds, sql` AND `)}
-    ORDER BY l.date DESC, ${RANK} DESC, l.created_at DESC, l.id DESC, l.kind
+    ORDER BY l.date DESC, ${RANK} DESC, l.created_at DESC, l.id DESC, l.kind DESC
     LIMIT ${LOG_PAGE_SIZE + 1} OFFSET ${(filter.page - 1) * LOG_PAGE_SIZE}`);
   const page = [...found].slice(0, LOG_PAGE_SIZE);
 
@@ -296,12 +296,12 @@ export async function listPartnerLogs(
       };
     }
     if (r.kind === "sales" || r.kind === "issue") {
+      const all = sales.lines.filter((l) => l.documentId === r.id);
       const suppliersOf = (l: (typeof all)[number]) => {
         const linked = sales.suppliers.filter((s) => s.lineId === l.id);
         if (linked.length > 0) return linked;
         return l.sourcePartnerId && l.sourceName ? [{ partnerId: l.sourcePartnerId, name: l.sourceName }] : [];
       };
-      const all = sales.lines.filter((l) => l.documentId === r.id);
       const ls = r.kind === "issue" ? all.filter((l) => suppliersOf(l).some((s) => s.partnerId === partnerId)) : all;
       const customer = sales.customers.find((c) => c.id === r.id)!.name;
       const t = documentTotals(all);
