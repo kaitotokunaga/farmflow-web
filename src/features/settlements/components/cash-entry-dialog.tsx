@@ -11,13 +11,12 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { todayJst } from "@/core/date-only";
-import { numberFromField } from "@/core/number-field";
 import type { Overpay } from "@/core/overpay";
 import type { ActionResult } from "@/platform/action-result";
 
 import {
   CASH_BUSY,
-  cashAmountText,
+  cashAmountFromField,
   cashErrorCopy,
   defaultCashAmount,
   PostCashInput,
@@ -50,7 +49,7 @@ export function CashEntryDialog({
   const [pending, startTransition] = useTransition();
 
   function register() {
-    const input = { unitId: unit.id, side, amount: numberFromField(amount), entryDate };
+    const input = { unitId: unit.id, side, amount: cashAmountFromField(amount), entryDate };
     const parsed = PostCashInput.safeParse(input);
     if (!parsed.success) {
       const e = cashErrorCopy(side, { code: "invalid_input", message: parsed.error.issues[0].message });
@@ -82,10 +81,10 @@ export function CashEntryDialog({
           <Field id="cash-amount" label={copy.amountLabel}>
             <Input
               id="cash-amount"
-              inputMode="numeric"
+              inputMode="decimal"
               className="text-right tabular-nums"
               value={amount}
-              onChange={(e) => setAmount(cashAmountText(e.target.value))}
+              onChange={(e) => setAmount(e.target.value)}
             />
           </Field>
           <p className="text-muted-foreground">{copy.caption}</p>

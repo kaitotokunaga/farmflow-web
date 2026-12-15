@@ -123,6 +123,8 @@ describe("getSettlementForm", () => {
         version: 1,
         partnerId,
         cashProgress: "unpaid",
+        // 保存済みの所属に未確定の仕入がある（入出金を止める判定はこれ。下書きの対象取引ではない）
+        amountUnconfirmed: true,
         statusResetWarning: false,
       });
       expect(form!.unit!.adjustments).toMatchObject([{ specId: adj.specId, sign: "add", amount: 100 }]);
@@ -261,6 +263,7 @@ describe("getSettlementForm の入金（設計 §4.9）", () => {
         partnerBalance: 0,
         allocations: [],
         cashEntries: [],
+        amountUnconfirmed: false,
       });
     });
   });

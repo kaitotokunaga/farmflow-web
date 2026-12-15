@@ -232,28 +232,29 @@ function SettlementFormBody({
   } catch {
     close = null;
   }
-  // 入金額・残額は今の充当から（保存と同じ 2 回の計算）。バッジ・帯・カードは保存済みの状態の列（props）
-  const lines = close
-    ? summaryLines({
-        ...close,
-        state: settleWithCash({
-          targetAmount: close.amounts.targetAmount,
-          amountUnconfirmed: close.amounts.amountUnconfirmed,
-          hasBeenFullySettled: unit?.hasBeenFullySettled ?? false,
-          allocations: unit?.allocations ?? [],
-        }).state,
-      })
-    : {
-        subtotal: AMOUNT_TOO_LARGE_MESSAGE,
-        subtotalByRate: [],
-        tax: AMOUNT_TOO_LARGE_MESSAGE,
-        taxByRate: [],
-        total: AMOUNT_TOO_LARGE_MESSAGE,
-        offset: AMOUNT_TOO_LARGE_MESSAGE,
-        cash: AMOUNT_TOO_LARGE_MESSAGE,
-        target: AMOUNT_TOO_LARGE_MESSAGE,
-        remaining: AMOUNT_TOO_LARGE_MESSAGE,
-      };
+  // 入金額・残額・決済のバッジは下書きの対象額と今の充当から（保存と同じ 2 回の計算。設計 §5.2）。帯・カード・ボタンの可否は保存済みの状態の列（props）
+  const preview = close
+    ? settleWithCash({
+        targetAmount: close.amounts.targetAmount,
+        amountUnconfirmed: close.amounts.amountUnconfirmed,
+        hasBeenFullySettled: unit?.hasBeenFullySettled ?? false,
+        allocations: unit?.allocations ?? [],
+      }).state
+    : null;
+  const lines =
+    close && preview
+      ? summaryLines({ ...close, state: preview })
+      : {
+          subtotal: AMOUNT_TOO_LARGE_MESSAGE,
+          subtotalByRate: [],
+          tax: AMOUNT_TOO_LARGE_MESSAGE,
+          taxByRate: [],
+          total: AMOUNT_TOO_LARGE_MESSAGE,
+          offset: AMOUNT_TOO_LARGE_MESSAGE,
+          cash: AMOUNT_TOO_LARGE_MESSAGE,
+          target: AMOUNT_TOO_LARGE_MESSAGE,
+          remaining: AMOUNT_TOO_LARGE_MESSAGE,
+        };
   const amountUnconfirmed = close?.amounts.amountUnconfirmed ?? false;
 
   // 調整行の税率は今日の率で出す（WinUI Detail.xaml.cs:3461。設計 §6.11）
@@ -395,9 +396,9 @@ function SettlementFormBody({
   const [cashOpen, setCashOpen] = useState(false);
   const [applyOpen, setApplyOpen] = useState(false);
 
-  /** 未確定の支払は画面が先に止める（サーバーの文言に頼らない） */
+  /** 未確定の支払は画面が先に止める（サーバーの文言に頼らない）。判定は保存済みの所属（WinUI と同じ。下書きの対象取引ではない） */
   function blockedByWeight(action: "出金" | "充当") {
-    if (side !== "payable" || !amountUnconfirmed) return false;
+    if (side !== "payable" || !unit?.amountUnconfirmed) return false;
     const blocked = payableWeightBlocked(action);
     toast.error(blocked.title, { description: `${blocked.fact}${blocked.caption}` });
     return true;
@@ -624,7 +625,8 @@ function SettlementFormBody({
         lines={lines}
         unitNumber={unit?.unitNumber ?? null}
         deliveryStatus={unit?.deliveryStatus ?? "undelivered"}
-        cashProgress={unit?.cashProgress ?? "unpaid"}
+        // 新規は今のまま（清算 1 から。WinUI は対象 0 で決済済み）
+        cashProgress={unit && preview ? preview.cashProgress : (unit?.cashProgress ?? "unpaid")}
         amountUnconfirmed={amountUnconfirmed}
       />
 

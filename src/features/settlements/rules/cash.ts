@@ -4,7 +4,9 @@ import { z } from "zod";
 
 import { Decimal, formatN0 } from "@/core/decimal";
 import { formatDateSlash } from "@/core/date-only";
+import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { Id } from "@/core/id";
+import { roundHalfEven } from "@/core/money-rounding";
 import type { DateOnly } from "@/core/primitives";
 
 import { deriveSettlementState, type CashProgress, type Side, type SettlementState } from "./settlement-close";
@@ -273,5 +275,8 @@ export const ApplyPartnerBalanceInput = z
   .transform((v) => ({ ...v, allocationDate: v.allocationDate as DateOnly }));
 export type ApplyPartnerBalanceInput = z.infer<typeof ApplyPartnerBalanceInput>;
 
-/** 金額の欄に打てる文字。整数だけ（小数点・カンマなどは落とす）。負の文言を出すため「-」は残す */
-export const cashAmountText = (text: string): string => text.replace(/[^0-9-]/g, "");
+/** 金額の欄を送る数にする。カンマ区切り・小数を受け、小数は偶数丸めで整数に（WinUI (int)Math.Round）。読めない（空・全角など）は NaN にして 0 の文言で止める */
+export const cashAmountFromField = (text: string): number => {
+  const d = tryParseDecimalInput(text);
+  return d === null ? NaN : roundHalfEven(d);
+};

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { deriveSettlementState } from "./settlement-close";
+import { detailCashLabel } from "./settlement-text";
 import {
   applyBalanceCopy,
   ApplyPartnerBalanceInput,
@@ -11,7 +12,7 @@ import {
   cashCardCopy,
   cashClosedCopy,
   cashEntryRowText,
-  cashAmountText,
+  cashAmountFromField,
   cashErrorCopy,
   defaultCashAmount,
   isCashClosed,
@@ -394,12 +395,56 @@ describe("文言", () => {
   });
 });
 
-describe("cashAmountText", () => {
-  it("数字と - だけを残す（小数点・カンマ・指数は打てない）", () => {
-    expect(cashAmountText("3,000")).toBe("3000");
-    expect(cashAmountText("1.5")).toBe("15");
-    expect(cashAmountText("1e3")).toBe("13");
-    expect(cashAmountText("-200")).toBe("-200");
-    expect(cashAmountText("")).toBe("");
+describe("cashAmountFromField", () => {
+  it("小数は偶数丸めで整数に（WinUI (int)Math.Round）。カンマ区切りは受ける", () => {
+    expect(cashAmountFromField("1000.5")).toBe(1000);
+    expect(cashAmountFromField("1.5")).toBe(2);
+    expect(cashAmountFromField("2.5")).toBe(2);
+    expect(cashAmountFromField("3000.00")).toBe(3000);
+    expect(cashAmountFromField("3,000")).toBe(3000);
+    expect(cashAmountFromField(" 500 ")).toBe(500);
+  });
+
+  it("空・読めないもの（全角も、ほかの数値の欄と同じく）は NaN で 0 の文言、0 と負は今までどおり止まる", () => {
+    const message = (text: string) =>
+      PostCashInput.safeParse({
+        unitId: UNIT,
+        side: "receivable",
+        amount: cashAmountFromField(text),
+        entryDate: "2098-08-20",
+      }).error?.issues[0].message;
+    expect(cashAmountFromField("")).toBeNaN();
+    expect(cashAmountFromField("１０００")).toBeNaN();
+    expect(cashAmountFromField("1e3")).toBeNaN();
+    expect(message("")).toBe(CASH_MESSAGES.zeroAmount);
+    expect(message("0")).toBe(CASH_MESSAGES.zeroAmount);
+    expect(message("0.4")).toBe(CASH_MESSAGES.zeroAmount);
+    expect(message("-200")).toBe("お金を返す操作は、取引先詳細の返金から行ってください。");
+    expect(message("1000.5")).toBeUndefined();
+  });
+});
+
+describe("直しかけのバッジ（プレビューの settleWithCash の cashProgress。設計 §5.2）", () => {
+  const paid = [alloc({ id: "a", amount: 5000 })];
+  it("請求 5,000・入金 5,000 を 8,000 に増やすと未決済", () => {
+    const s = settleWithCash({
+      targetAmount: 8000,
+      amountUnconfirmed: false,
+      hasBeenFullySettled: true,
+      allocations: paid,
+    }).state;
+    expect(s.cashProgress).toBe("partial");
+    expect(detailCashLabel(s.cashProgress)).toBe("未決済");
+    expect(s.difference).toBe(3000);
+  });
+  it("請求 5,000・入金 3,000 を 3,000 に減らすと決済済み", () => {
+    const s = settleWithCash({
+      targetAmount: 3000,
+      amountUnconfirmed: false,
+      hasBeenFullySettled: false,
+      allocations: [alloc({ id: "a", amount: 3000 })],
+    }).state;
+    expect(detailCashLabel(s.cashProgress)).toBe("決済済み");
+    expect(s.difference).toBe(0);
   });
 });

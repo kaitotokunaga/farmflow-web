@@ -5,6 +5,7 @@ import { Decimal } from "./decimal";
 import {
   resolveRoundingMethod,
   resolveTaxRatePercent,
+  roundHalfEven,
   roundQuotient,
   roundYen,
   type RoundingMethod,
@@ -119,5 +120,20 @@ describe("resolveTaxRatePercent", () => {
     expect(resolveTaxRatePercent({ isZeroRate: true }, rates, "2026-01-01").isZero()).toBe(true);
     expect(resolveTaxRatePercent({ isZeroRate: false }, [], "2026-01-01").isZero()).toBe(true);
     expect(resolveTaxRatePercent({ isZeroRate: false }, rates, "2014-03-31").isZero()).toBe(true);
+  });
+});
+
+describe("roundHalfEven", () => {
+  it("偶数丸め（C# Math.Round の既定）で整数にする", () => {
+    const r = (s: string) => roundHalfEven(Decimal.parse(s));
+    expect(r("1000.5")).toBe(1000);
+    expect(r("1.5")).toBe(2);
+    expect(r("2.5")).toBe(2);
+    expect(r("2.51")).toBe(3);
+    expect(r("3000.00")).toBe(3000);
+    expect(r("-1.5")).toBe(-2);
+    expect(r("-2.5")).toBe(-2);
+    expect(r("0.4")).toBe(0);
+    expect(r("7")).toBe(7);
   });
 });

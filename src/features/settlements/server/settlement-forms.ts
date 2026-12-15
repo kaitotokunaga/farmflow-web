@@ -46,7 +46,7 @@ import {
   readSourceDocuments,
   readTaxCategories,
 } from "./close-settlement-unit";
-import { readPartnerBalance, readUnitAllocations, sortableTime } from "./cash-state";
+import { hasUnconfirmedLine, readPartnerBalance, readUnitAllocations, sortableTime } from "./cash-state";
 import { listSettlementPartners } from "./settlement-list";
 
 type UnitRow = typeof settlementUnits.$inferSelect;
@@ -110,6 +110,8 @@ export type SettlementFormData = {
         allocations: UnitAllocation[];
         /** 充当（取消を問わない）から辿った入金すべて。入金日 → 作成時刻 → id（設計 §4.9） */
         cashEntries: CashEntryRow[];
+        /** 保存済みの所属に清算重量が未確定の仕入があるか（入出金を止める判定。WinUI IsPayableWeightUnconfirmed） */
+        amountUnconfirmed: boolean;
       });
   partners: { id: string; name: string }[];
   documents: SourceDocument[];
@@ -262,6 +264,7 @@ export async function getSettlementForm(
           partnerBalance: await readPartnerBalance(db, unit.partnerId, side),
           allocations: await readUnitAllocations(db, unit.id),
           cashEntries: await readUnitCashEntries(db, unit.id),
+          amountUnconfirmed: await hasUnconfirmedLine(db, unit.id),
         }
       : null,
     partners: partnerRows,

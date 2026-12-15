@@ -75,3 +75,13 @@ function latestOnOrBefore<T extends { effectiveFrom: DateOnly }>(items: readonly
   }
   return best;
 }
+
+/** 偶数丸め（銀行丸め。C# Math.Round の既定）で整数にする。範囲は確かめない（呼ぶ側の検証で止める） */
+export function roundHalfEven(value: Decimal): number {
+  const d = 10n ** BigInt(value.scale);
+  let q = value.units / d; // 0 方向への切り捨て
+  const r = value.units % d;
+  const twice = 2n * (r < 0n ? -r : r);
+  if (twice > d || (twice === d && q % 2n !== 0n)) q += value.units < 0n ? -1n : 1n;
+  return Number(q);
+}
