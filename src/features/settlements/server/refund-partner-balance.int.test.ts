@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 
 import type { Db } from "@/platform/db/client";
 import {
+  cashAllocations,
   cashEntries,
   cashEntryBalances,
   cashRefundAllocations,
@@ -57,11 +58,18 @@ describe("refundPartnerBalance", () => {
       const [unit] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, x.unitId));
       expect(unit).toMatchObject({ allocatedTotal: 200000, difference: 100000 });
       expect(await readPartnerBalance(db, s.customerId, "receivable")).toBe(0);
+      const applied = await db
+        .select()
+        .from(cashAllocations)
+        .where(and(eq(cashAllocations.settlementUnitId, x.unitId), eq(cashAllocations.cancelled, false)));
+      expect(applied).toEqual([expect.objectContaining({ amount: 200000, allocationDate: "2098-09-05" })]);
 
       const source = await unallocated(db, s.customerId, 50000, "2098-09-06");
       await refund(db, s.customerId, 50000, "2098-09-07");
       expect(await readPartnerBalance(db, s.customerId, "receivable")).toBe(0);
-      const [row] = await negativeRows(db, s.customerId);
+      const rows = await negativeRows(db, s.customerId);
+      expect(rows).toHaveLength(1);
+      const [row] = rows;
       expect(row).toMatchObject({
         amount: -50000,
         entryDate: "2098-09-07",
@@ -122,7 +130,7 @@ describe("refundPartnerBalance", () => {
     });
   });
 
-  test("Partner_refund_clears_unallocated_receipt: 5,000 の請求に 7,000 → 未充当 2,000 → 2,000 を返金 → 未充当 0", async () => {
+  test("Partner_refund_clears_unallocated_receipt: 5,000 の請求に 7,000 → 未充当 2,000 → 2,000 を返金 → 未充当 0。原資が充てた請求の行と版は変わらない", async () => {
     await withRollback(async (db) => {
       const s = await seedInvoices(db, "2098");
       const x = await s.invoice("50");
@@ -132,8 +140,14 @@ describe("refundPartnerBalance", () => {
         db,
       );
       expect(await readPartnerBalance(db, s.customerId, "receivable")).toBe(2000);
+      const unitOf = async () => (await db.select().from(settlementUnits).where(eq(settlementUnits.id, x.unitId)))[0];
+      const versionsOf = async () =>
+        (await db.select().from(settlementUnitVersions).where(eq(settlementUnitVersions.unitId, x.unitId))).length;
+      const [unitBefore, versionsBefore] = [await unitOf(), await versionsOf()];
       await refund(db, s.customerId, 2000, "2098-08-21");
       expect(await readPartnerBalance(db, s.customerId, "receivable")).toBe(0);
+      expect(await unitOf()).toEqual(unitBefore);
+      expect(await versionsOf()).toBe(versionsBefore);
     });
   });
 
@@ -153,26 +167,15 @@ describe("refundPartnerBalance", () => {
     });
   });
 
-  test("支払の側は返還（memo「未充当出金の返還」）。停止中の取引先も返せる。版と請求／支払の行は変わらない", async () => {
+  test("支払の側は返還（memo「未充当出金の返還」）。停止中の取引先も返せる", async () => {
     await withRollback(async (db) => {
-      const s = await seedInvoices(db, "2098");
-      const x = await s.invoice("10");
-      const [unitBefore] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, x.unitId));
-      const versionsBefore = await db
-        .select()
-        .from(settlementUnitVersions)
-        .where(eq(settlementUnitVersions.unitId, x.unitId));
-      const partnerId = s.supplierId;
+      const partnerId = await seedPartner(db);
       await db.update(partners).set({ isSuspended: true }).where(eq(partners.id, partnerId));
       await unallocated(db, partnerId, 4000, "2098-08-01", "payable");
       await refund(db, partnerId, 1500, "2098-08-10", "payable");
       const [row] = await negativeRows(db, partnerId);
       expect(row).toMatchObject({ side: "payable", amount: -1500, memo: "未充当出金の返還" });
       expect(await readPartnerBalance(db, partnerId, "payable")).toBe(2500);
-      expect((await db.select().from(settlementUnits).where(eq(settlementUnits.id, x.unitId)))[0]).toEqual(unitBefore);
-      expect(
-        await db.select().from(settlementUnitVersions).where(eq(settlementUnitVersions.unitId, x.unitId)),
-      ).toHaveLength(versionsBefore.length);
     });
   });
 
