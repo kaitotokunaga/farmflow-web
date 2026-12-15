@@ -4,6 +4,7 @@ import "server-only";
 import { inArray } from "drizzle-orm";
 
 import { Decimal } from "@/core/decimal";
+import type { Overpay } from "@/core/overpay";
 import { getDb, type Db } from "@/platform/db/client";
 import { itemCategories } from "@/platform/db/schema";
 import { conflict, notFound } from "@/platform/errors";
@@ -73,9 +74,10 @@ export async function settlePurchaseLine(
   userId: string,
   input: SettleLineInput,
   db: Db = getDb(),
-): Promise<{ id: string; version: number }> {
+): Promise<{ id: string; version: number; overpay: Overpay | null }> {
   const { save, index } = await readLineEditInput(db, input);
   save.lines[index] = { ...save.lines[index], quantity: input.quantity, unitPrice: input.unitPrice };
-  await savePurchase(userId, save, db);
-  return { id: input.documentId, version: input.version + 1 };
+  // WinUI は清算重量を仕入詳細の保存で直し、その保存は過出金を知らせる（設計 §9.1 の 1 の「仕入の保存」）
+  const { overpay } = await savePurchase(userId, save, db);
+  return { id: input.documentId, version: input.version + 1, overpay };
 }

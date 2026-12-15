@@ -94,7 +94,7 @@ export function SettlementList({
   /** 未確定の支払・クローズ扱いは先に知らせて止める */
   function startCash(r: SettlementListRow) {
     const blocked = listCashBlocked(side, r);
-    if (blocked) toast.error(blocked.title, { description: `${blocked.fact}${blocked.caption}` });
+    if (blocked) toast.error(blocked.title, { description: `${blocked.fact}\n${blocked.caption}` });
     else setCashUnit(r);
   }
   const base = settlementBasePath(side);

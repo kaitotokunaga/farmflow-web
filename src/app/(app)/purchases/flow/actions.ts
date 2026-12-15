@@ -2,6 +2,7 @@
 "use server";
 
 import { refreshOnOk } from "@/app/(app)/refresh-on-ok";
+import type { Overpay } from "@/core/overpay";
 import {
   FixLineInput,
   fixPurchaseLine,
@@ -14,7 +15,9 @@ import {
 import { handleAction, type ActionResult } from "@/platform/action-result";
 import { requireUser } from "@/platform/auth/require-user";
 
-export async function settlePurchaseLineAction(input: unknown): Promise<ActionResult<{ id: string; version: number }>> {
+export async function settlePurchaseLineAction(
+  input: unknown,
+): Promise<ActionResult<{ id: string; version: number; overpay: Overpay | null }>> {
   const { userId } = await requireUser();
   return refreshOnOk(await handleAction(SettleLineInput, input, (i) => settlePurchaseLine(userId, i)));
 }

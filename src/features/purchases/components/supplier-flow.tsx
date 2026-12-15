@@ -5,6 +5,7 @@ import { Fragment, useState, useTransition } from "react";
 
 import { BusyOverlay } from "@/components/form/busy-overlay";
 import { FormMessage } from "@/components/form/field";
+import { OverpayNotice } from "@/components/form/overpay-notice";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateSlash } from "@/core/date-only";
 import { Decimal } from "@/core/decimal";
+import type { Overpay } from "@/core/overpay";
 import type { DateOnly } from "@/core/primitives";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/platform/action-result";
@@ -35,7 +37,7 @@ type Settle = (input: {
   lineId: string;
   quantity: string;
   unitPrice: string;
-}) => Promise<ActionResult<{ id: string; version: number }>>;
+}) => Promise<ActionResult<{ id: string; version: number; overpay: Overpay | null }>>;
 type SplitValues = {
   grossQuantity: string;
   quantity: string;
@@ -117,6 +119,8 @@ function Purchases({
 }) {
   const [editing, setEditing] = useState<Editing>(null);
   const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
+  // 清算重量・単価の直しは仕入の保存なので、支払の超過を外したら知らせる（WinUI の仕入詳細の保存と同じ）。同じ画面にとどまる
+  const [overpay, setOverpay] = useState<Overpay | null>(null);
   const [pending, startTransition] = useTransition();
   const t = flow.purchaseTotals;
 
@@ -135,6 +139,7 @@ function Purchases({
   return (
     <section aria-labelledby="flow-purchases" className="flex min-w-0 flex-col gap-2">
       <BusyOverlay show={pending} />
+      <OverpayNotice overpay={overpay} onClose={() => setOverpay(null)} />
       <h2 id="flow-purchases" className="text-base font-semibold">
         仕入
       </h2>
@@ -171,7 +176,13 @@ function Purchases({
                   categoryId={categoryId}
                   errors={errors}
                   pending={pending}
-                  onSave={(quantity, unitPrice) => run(() => settle({ ...key(r), quantity, unitPrice }))}
+                  onSave={(quantity, unitPrice) =>
+                    run(async () => {
+                      const res = await settle({ ...key(r), quantity, unitPrice });
+                      if (res.ok) setOverpay(res.data.overpay);
+                      return res;
+                    })
+                  }
                   onCancel={() => edit(null)}
                 />
               ) : (

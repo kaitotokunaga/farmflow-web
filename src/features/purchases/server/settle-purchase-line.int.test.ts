@@ -25,7 +25,7 @@ import {
   seedSpec,
   USER,
 } from "@/testing/purchase-fixtures";
-import { settlementForm, STANDARD } from "@/testing/settlement-fixtures";
+import { seedCash, settlementForm, STANDARD } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { VOIDED_MESSAGE } from "../rules/purchase-input";
@@ -83,7 +83,7 @@ describe("settlePurchaseLine", () => {
         input({ documentId: s.id, lineId: s.l1.id, quantity: "98.5", unitPrice: "200.3" }),
         db,
       );
-      expect(r).toEqual({ id: s.id, version: 2 });
+      expect(r).toEqual({ id: s.id, version: 2, overpay: null });
 
       // 伝票 1 の詳細で同じ値を保存したときの金額
       const twin = await savePurchase(USER, s.form([s.line(s.specId, "100", "一", "98.5", "200.3")]), db);
@@ -120,6 +120,39 @@ describe("settlePurchaseLine", () => {
       ).rejects.toThrow(CONFLICT_MESSAGE);
       expect(await readPurchaseSnapshot(db, s.id)).toEqual(before);
       expect(await versionCount(db, s.id)).toBe(2);
+    }));
+
+  it("出金のある支払に入った仕入の清算重量を減らす・空に戻すと、外した超過を返す（WinUI の仕入詳細の保存と同じ知らせ）", () =>
+    withRollback(async (db) => {
+      await db.insert(roundingRules).values({ target: "payable", method: "floor", effectiveFrom: "2090-01-01" });
+      const c = await seedCategory(db, { pricingMode: "weight_settlement", splitInventoryBySupplier: true });
+      /** 清算重量 10・単価 100 円（外税 10%）の仕入を支払に入れ、出金 1,100 円 */
+      const paid = async () => {
+        const partnerId = await seedPartner(db);
+        const lines = [
+          lineForm({
+            specId: c.specId,
+            pricingMode: "weight_settlement",
+            grossQuantity: "12",
+            quantity: "10",
+            unitPrice: "100",
+            taxCategoryId: STANDARD,
+          }),
+        ];
+        const { id } = await savePurchase(USER, purchaseForm({ categoryId: c.categoryId, partnerId, lines }), db);
+        const u = await saveSettlementUnit(
+          USER,
+          settlementForm({ side: "payable", partnerId, documentIds: [id], issueDate: "2090-01-31" }),
+          db,
+        );
+        await seedCash(db, { side: "payable", partnerId, amount: 1100, entryDate: "2090-02-01", unitId: u.id });
+        const [line] = await linesOf(db, id);
+        return { documentId: id, lineId: line.id };
+      };
+      const halved = await settlePurchaseLine(USER, input({ ...(await paid()), quantity: "5", unitPrice: "100" }), db);
+      expect(halved.overpay).toEqual({ side: "payable", amount: 550, balance: 550 });
+      const emptied = await settlePurchaseLine(USER, input({ ...(await paid()), quantity: "", unitPrice: "100" }), db);
+      expect(emptied.overpay).toEqual({ side: "payable", amount: 1100, balance: 1100 });
     }));
 
   it("支払に入った未確定の仕入に清算重量を入れると、支払が締め直されて金額が決まる", () =>
