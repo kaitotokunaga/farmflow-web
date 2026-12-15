@@ -8,7 +8,7 @@ import {
   specQuantityText,
   toHarvestQuery,
 } from "./harvest-list";
-import { lineCaption } from "./purchase-list";
+import { lineCaption } from "@/core/line-caption";
 
 const today = "2026-12-07";
 const C = "11111111-1111-1111-1111-111111111111";

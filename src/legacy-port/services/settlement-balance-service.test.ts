@@ -7,7 +7,6 @@ import {
   CashDisplayStatus,
   CashProgressStatus,
   DeliveryStatus,
-  PartnerActivityLogKind,
   SettlementEntryKind,
   SettlementUnitKind,
 } from "../enums/domain-enums";
@@ -19,7 +18,6 @@ import {
 import type { SettlementEntry, SettlementUnit } from "../entities/inventory-and-settlements";
 import type { InMemoryAppDataStore } from "../store/in-memory-app-data-store";
 import { purchase, sale, standardLine, TestCatalog } from "../testing/test-catalog";
-import * as PartnerActivityService from "./partner-activity-service";
 import * as SettlementBalanceService from "./settlement-balance-service";
 
 type Store = InMemoryAppDataStore;
@@ -550,42 +548,6 @@ describe("SettlementBalanceTests", () => {
     source = unitOf(store, source.id);
     expect(SettlementBalanceService.toCashDisplayStatusInStore(store, source)).toBe(CashDisplayStatus.Paid);
     expect(source.deliveryStatus).toBe(DeliveryStatus.Delivered);
-  });
-
-  it("Partner_activity_summary_keeps_unconfirmed_out_of_open", () => {
-    const store = C.create();
-    store.upsertSettlement(
-      createSettlementEntry({
-        id: store.newId(),
-        kind: SettlementEntryKind.Receipt,
-        entryDate: "2026-08-01",
-        primaryPartnerId: C.CustomerId,
-        amount: 3000,
-      }),
-    );
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 10, 100, 1000);
-    store.upsertSales(sl);
-
-    const summary = PartnerActivityService.findSummary(store, C.CustomerId)!;
-    expect(summary.receivableOpen).toBe(0);
-    expect(summary.unassignedReceivableTaxExcluded).toBe(1000);
-    expect(summary.depositBalance).toBe(3000);
-    expect(summary.salesCount).toBe(1);
-    expect(summary.receivableTargetTotal).toBe(0);
-    expect(summary.purchaseCount).toBe(0);
-    const logs = PartnerActivityService.listLogs(store, C.CustomerId);
-    expect(logs.some((r) => r.kind === PartnerActivityLogKind.Sales && r.documentId === sl.id)).toBe(true);
-    expect(logs.some((r) => r.kind === PartnerActivityLogKind.PartnerBalance)).toBe(false);
-    expect(
-      PartnerActivityService.listLogs(store, C.CustomerId, [PartnerActivityLogKind.Sales]).some(
-        (r) => r.kind === PartnerActivityLogKind.Sales,
-      ),
-    ).toBe(true);
-    expect(
-      PartnerActivityService.listLogs(store, C.CustomerId, [PartnerActivityLogKind.Purchase]).some(
-        (r) => r.kind === PartnerActivityLogKind.Sales,
-      ),
-    ).toBe(false);
   });
 
   describe("Web 版のみ", () => {

@@ -1,10 +1,9 @@
-// 責務: 仕入一覧の URL 条件の読み書き、明細のキャプション。WinUI 版 DocumentLineDetailDisplay と同じ文言。純粋関数（今日は引数）
+// 責務: 仕入一覧の URL 条件の読み書き。純粋関数（今日は引数）。明細のキャプションは core/line-caption
 import { z } from "zod";
 import { Id } from "@/core/id";
-import { Decimal } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
 import { parseKeyword, parsePage, parsePeriod, periodPreset, pick, first, type Query } from "@/core/list-query";
-import { type PricingMode, type WeightStatus } from "./purchase-amounts";
+import { type WeightStatus } from "./purchase-amounts";
 
 export type ListView = "lines" | "documents";
 export type SettledFilter = "unsettled" | "settled";
@@ -67,24 +66,4 @@ export function toListQuery(filter: PurchaseListFilter, today: DateOnly): string
 /** view・page 以外が既定と違うか */
 export function isFiltered(filter: PurchaseListFilter, today: DateOnly): boolean {
   return toListQuery({ ...filter, view: "lines", page: 1 }, today) !== "";
-}
-
-const qty = (n: Decimal, unit: string) => `${n.formatMaxFraction(3)}${unit}`;
-
-export function lineCaption(line: {
-  pricingMode: PricingMode;
-  unitName: string;
-  grossQuantity: Decimal | null;
-  quantity: Decimal | null;
-  auxiliaries: readonly { name: string; unitName: string; quantity: Decimal }[];
-}): string {
-  const u = line.unitName;
-  const base =
-    line.pricingMode === "weight_settlement"
-      ? `総重量 ${qty(line.grossQuantity ?? Decimal.ZERO, u)}／清算重量 ${line.quantity === null ? "未確定" : qty(line.quantity, u)}`
-      : qty(line.quantity ?? Decimal.ZERO, u);
-  const aux = line.auxiliaries
-    .filter((a) => !a.quantity.isZero())
-    .map((a) => `${a.name} ${qty(a.quantity, a.unitName)}`);
-  return aux.length === 0 ? base : `${base}（${aux.join("、")}）`;
 }

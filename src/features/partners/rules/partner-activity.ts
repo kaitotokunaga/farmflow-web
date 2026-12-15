@@ -2,6 +2,7 @@
 //       WinUI 版 PartnerActivityService・DocumentTotalsDisplay・PartnerActivityListPage と同じ結果
 import { z } from "zod";
 
+import { formatDateSlash } from "@/core/date-only";
 import { Decimal, formatN0, formatYen } from "@/core/decimal";
 import { Id } from "@/core/id";
 import { first, parseKeyword, parsePage, pick, type Query } from "@/core/list-query";
@@ -74,6 +75,39 @@ export const documentTotalsText = (ex: number, inc: number): string =>
 /** 仕入のログの金額。清算重量が未確定で両方 0 なら「未確定」 */
 export const purchaseLogAmountText = (i: { ex: number; inc: number; unconfirmed: boolean }): string =>
   i.unconfirmed && i.ex === 0 && i.inc === 0 ? "未確定" : documentTotalsText(i.ex, i.inc);
+
+/** 納品日の列（仕入だけ。ほかと納品日の無い仕入は「—」） */
+export const logDeliveryDate = (d: DateOnly | null): string => (d ? formatDateSlash(d) : PARTNER_DETAIL_COPY.none);
+
+/** 品目の行: 取引先名（販売は明細の仕入先、出庫は得意先。無ければ「-」）と品目（WinUI DocumentLineDetailDisplay.FormatSalesLine） */
+export const logDetailTitle = (parties: readonly string[], item: string): string =>
+  `${parties.length === 0 ? "-" : [...new Set(parties)].join("、")} ${item}`;
+
+/** 番号の行き先。仕入は明細の品目の区分つき、入出金は充当先の請求／支払（無ければ null） */
+export function logHref(r: {
+  kind: PartnerLogKind;
+  id: string;
+  categoryId?: string | null;
+  unitId?: string | null;
+}): string | null {
+  switch (r.kind) {
+    case "purchase":
+      return r.categoryId ? `/purchases/${r.categoryId}/${r.id}` : null;
+    case "sales":
+    case "issue":
+      return `/sales/${r.id}`;
+    case "receivable":
+      return `/invoices/${r.id}`;
+    case "payable":
+      return `/payments/${r.id}`;
+    case "receipt":
+      return r.unitId ? `/invoices/${r.unitId}` : null;
+    case "disbursement":
+      return r.unitId ? `/payments/${r.unitId}` : null;
+    default:
+      return null;
+  }
+}
 
 /** 正の額は赤（どちらかが正） */
 export const isAlertAmount = (ex: number, inc = 0): boolean => ex > 0 || inc > 0;

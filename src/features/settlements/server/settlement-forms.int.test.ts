@@ -1,5 +1,5 @@
-// 責務: 請求／支払の詳細の読み取り（候補・詳細のデータ・要精算の確認）の結合テスト（設計 §6.3）。日付は 2093 年
-import { eq } from "drizzle-orm";
+// 責務: 請求／支払の詳細の読み取り（候補・詳細のデータ・要精算の確認）と入出金の内容の結合テスト（設計 §6.3・§4.9）。日付は 2093 年（入出金の内容は 2098 年）
+import { and, eq, lt } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
 import { deletePurchase, saveHarvest } from "@/features/purchases";
@@ -10,6 +10,7 @@ import {
   purchaseDocuments,
   roundingRules,
   salesDocuments,
+  settlementUnits,
 } from "@/platform/db/schema";
 import {
   harvestForm,
@@ -30,11 +31,18 @@ import {
 } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
-import { PostCashInput } from "../rules/cash";
+import { CancelCashEntryInput, PostCashInput, RefundPartnerBalanceInput } from "../rules/cash";
+import { cancelCashEntry } from "./cancel-cash-entry";
 import { postCash } from "./post-cash";
+import { refundPartnerBalance } from "./refund-partner-balance";
 import { saveSettlementUnit } from "./save-settlement-unit";
 import { setDeliveryStatus } from "./set-delivery-status";
-import { getSettlementForm, listSettlementCandidates, readStatusResetWarning } from "./settlement-forms";
+import {
+  getCashEntryDetail,
+  getSettlementForm,
+  listSettlementCandidates,
+  readStatusResetWarning,
+} from "./settlement-forms";
 
 describe("listSettlementCandidates", () => {
   test("支払: 未所属かこの支払の仕入だけ、取り消しと収穫と別の支払の仕入は出ない、日付の降順", async () => {
@@ -265,6 +273,58 @@ describe("getSettlementForm の入金（設計 §4.9）", () => {
         cashEntries: [],
         amountUnconfirmed: false,
       });
+    });
+  });
+});
+
+describe("getCashEntryDetail", () => {
+  test("700,000 の入金（500,000 を請求へ）と返金 200,000: 充当 1・返金 1・関連の返金 1。取り消すと充当・返金は空", async () => {
+    await withRollback(async (db) => {
+      const s = await seedInvoices(db, "2098");
+      const x = await s.invoice("5000");
+      await postCash(
+        USER,
+        PostCashInput.parse({ unitId: x.unitId, side: "receivable", amount: 700000, entryDate: "2098-08-20" }),
+        db,
+      );
+      const [entry] = await db.select().from(cashEntries).where(eq(cashEntries.partnerId, s.customerId));
+      await refundPartnerBalance(
+        USER,
+        RefundPartnerBalanceInput.parse({
+          partnerId: s.customerId,
+          side: "receivable",
+          amount: 200000,
+          refundDate: "2098-08-21",
+        }),
+        db,
+      );
+      const [refund] = await db
+        .select()
+        .from(cashEntries)
+        .where(and(eq(cashEntries.partnerId, s.customerId), lt(cashEntries.amount, 0)));
+      const [unit] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, x.unitId));
+
+      expect(await getCashEntryDetail(entry.id, db)).toEqual({
+        id: entry.id,
+        side: "receivable",
+        partnerId: s.customerId,
+        amount: 700000,
+        entryDate: "2098-08-20",
+        memo: entry.memo,
+        cancelled: false,
+        claims: [{ unitNumber: unit.unitNumber, amount: 500000, allocationDate: "2098-08-20" }],
+        refunds: [{ amount: 200000, refundDate: "2098-08-21" }],
+        related: [{ id: refund.id, amount: -200000 }],
+      });
+
+      await cancelCashEntry(USER, CancelCashEntryInput.parse({ entryId: entry.id, cancelRefundIds: [refund.id] }), db);
+      expect(await getCashEntryDetail(entry.id, db)).toMatchObject({
+        cancelled: true,
+        claims: [],
+        refunds: [],
+        related: [],
+      });
+      expect(await getCashEntryDetail(crypto.randomUUID(), db)).toBeNull();
     });
   });
 });

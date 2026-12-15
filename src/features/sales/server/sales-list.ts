@@ -37,9 +37,10 @@ import {
   units,
 } from "@/platform/db/schema";
 
+import { salesLineCaption } from "@/core/line-caption";
+
 import {
   documentDetailTitle,
-  salesLineCaption,
   supplierNames,
   surchargeCaption,
   type SalesListFilter,

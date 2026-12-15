@@ -1,4 +1,4 @@
-// 責務: 販売一覧の URL 条件の読み書き、明細・加算のキャプション、仕入先名の連結。純粋関数（今日は引数）
+// 責務: 販売一覧の URL 条件の読み書き、加算のキャプション、仕入先名の連結（明細のキャプションは core/line-caption）。純粋関数（今日は引数）
 import { z } from "zod";
 import { Id } from "@/core/id";
 import { Decimal, formatN0 } from "@/core/decimal";
@@ -69,20 +69,6 @@ export function toSalesListQuery(filter: SalesListFilter, today: DateOnly): stri
 /** view・page 以外が既定と違うか */
 export function isSalesFiltered(filter: SalesListFilter, today: DateOnly): boolean {
   return toSalesListQuery({ ...filter, view: "lines", page: 1 }, today) !== "";
-}
-
-const qty = (n: Decimal, unit: string) => `${n.formatMaxFraction(3)}${unit}`;
-
-export function salesLineCaption(line: {
-  unitName: string;
-  quantity: Decimal;
-  auxiliaries: readonly { name: string; unitName: string; quantity: Decimal }[];
-}): string {
-  const base = qty(line.quantity, line.unitName);
-  const aux = line.auxiliaries
-    .filter((a) => !a.quantity.isZero())
-    .map((a) => `${a.name} ${qty(a.quantity, a.unitName)}`);
-  return aux.length === 0 ? base : `${base}（${aux.join("、")}）`;
 }
 
 export function surchargeCaption(s: { name: string | null; unitPrice: number | null }): string | null {

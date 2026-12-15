@@ -5,6 +5,9 @@ import {
   comparePartnerLogs,
   documentTotalsText,
   isAlertAmount,
+  logDeliveryDate,
+  logDetailTitle,
+  logHref,
   parsePartnerListFilter,
   parsePartnerLogFilter,
   PARTNER_DETAIL_COPY,
@@ -128,5 +131,29 @@ describe("Web 版のみ（取引先のログ・一覧の規則）", () => {
     );
     // entry・refund は条件に入れない
     expect(parsePartnerLogFilter({ entry: "E", refund: "payable" })).toEqual(parsePartnerLogFilter({}));
+  });
+});
+
+describe("ログの行の文と行き先（Web 版のみ）", () => {
+  it("納品日は yyyy/MM/dd、無ければ —", () => {
+    expect(logDeliveryDate("2098-08-03")).toBe("2098/08/03");
+    expect(logDeliveryDate(null)).toBe("—");
+  });
+  it("品目の行の頭は取引先名（重複は 1 つ、無ければ -）（WinUI DocumentLineDetailDisplay.FormatSalesLine）", () => {
+    expect(logDetailTitle(["山田"], "トマト")).toBe("山田 トマト");
+    expect(logDetailTitle(["山田", "佐藤", "山田"], "トマト")).toBe("山田、佐藤 トマト");
+    expect(logDetailTitle([], "トマト")).toBe("- トマト");
+  });
+  it("行き先: 仕入は区分つき、販売・出庫は販売、請求・支払はその詳細、入出金は充当先（無ければ null）", () => {
+    const id = "i";
+    expect(logHref({ kind: "purchase", id, categoryId: "c" })).toBe("/purchases/c/i");
+    expect(logHref({ kind: "purchase", id, categoryId: null })).toBeNull();
+    expect(logHref({ kind: "sales", id })).toBe("/sales/i");
+    expect(logHref({ kind: "issue", id })).toBe("/sales/i");
+    expect(logHref({ kind: "receivable", id })).toBe("/invoices/i");
+    expect(logHref({ kind: "payable", id })).toBe("/payments/i");
+    expect(logHref({ kind: "receipt", id, unitId: "u" })).toBe("/invoices/u");
+    expect(logHref({ kind: "disbursement", id, unitId: "u" })).toBe("/payments/u");
+    expect(logHref({ kind: "receipt", id, unitId: null })).toBeNull();
   });
 });

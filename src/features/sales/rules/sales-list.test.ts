@@ -1,19 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { Decimal } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
 import {
   SETTLED_LABEL,
   SHIPPING_LABEL,
   isSalesFiltered,
   parseSalesListFilter,
-  salesLineCaption,
   supplierNames,
   surchargeCaption,
   documentDetailTitle,
   toSalesListQuery,
 } from "./sales-list";
 
-const d = Decimal.parse;
 const TODAY = "2026-12-11" as DateOnly;
 const ID = "11111111-1111-4111-8111-111111111111";
 
@@ -75,21 +72,6 @@ describe("isSalesFiltered", () => {
     const f = { ...parseSalesListFilter({}, TODAY), view: "documents" as const, page: 4 };
     expect(isSalesFiltered(f, TODAY)).toBe(false);
     expect(isSalesFiltered({ ...f, unpriced: true }, TODAY)).toBe(true);
-  });
-});
-
-describe("salesLineCaption", () => {
-  const aux = (name: string, q: string, unitName: string) => ({ name, unitName, quantity: d(q) });
-  it("数量は最大 3 桁、付帯は 0 を除く", () => {
-    expect(salesLineCaption({ unitName: "kg", quantity: d("500"), auxiliaries: [] })).toBe("500kg");
-    expect(salesLineCaption({ unitName: "kg", quantity: d("12.3456"), auxiliaries: [] })).toBe("12.346kg");
-    expect(
-      salesLineCaption({
-        unitName: "kg",
-        quantity: d("500"),
-        auxiliaries: [aux("箱", "0", "箱"), aux("袋", "3", "袋")],
-      }),
-    ).toBe("500kg（袋 3袋）");
   });
 });
 

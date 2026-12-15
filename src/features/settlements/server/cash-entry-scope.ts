@@ -24,21 +24,9 @@ export type CashEntryScope = {
   unitIds: string[];
 };
 
-async function readScope(tx: Db, entryId: string) {
-  const [entry] = await tx
-    .select({
-      id: cashEntries.id,
-      side: cashEntries.side,
-      partnerId: cashEntries.partnerId,
-      amount: cashEntries.amount,
-      entryDate: cashEntries.entryDate,
-      memo: cashEntries.memo,
-      cancelled: cashEntries.cancelled,
-    })
-    .from(cashEntries)
-    .where(eq(cashEntries.id, entryId));
-  if (!entry) return null;
-  const related = await tx
+/** 関連の返金: この入金を原資とする取り消していない返金充当の先の、取り消していない負の入金（入金日 → 作成時刻 → id） */
+export function readRelatedRefunds(tx: Db, entryId: string) {
+  return tx
     .selectDistinct({
       id: cashEntries.id,
       amount: cashEntries.amount,
@@ -55,6 +43,23 @@ async function readScope(tx: Db, entryId: string) {
       ),
     )
     .orderBy(asc(cashEntries.entryDate), asc(sortableTime(cashEntries.createdAt)), asc(cashEntries.id));
+}
+
+async function readScope(tx: Db, entryId: string) {
+  const [entry] = await tx
+    .select({
+      id: cashEntries.id,
+      side: cashEntries.side,
+      partnerId: cashEntries.partnerId,
+      amount: cashEntries.amount,
+      entryDate: cashEntries.entryDate,
+      memo: cashEntries.memo,
+      cancelled: cashEntries.cancelled,
+    })
+    .from(cashEntries)
+    .where(eq(cashEntries.id, entryId));
+  if (!entry) return null;
+  const related = await readRelatedRefunds(tx, entryId);
   const unitIds = (
     await tx
       .selectDistinct({ id: settlementUnits.id })

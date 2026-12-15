@@ -1,4 +1,4 @@
-// 責務: 清算・伝票の store の問い合わせを固定する。WinUI 版 SettlementQueryTests（FarmFlow.Domain.Tests/SettlementQueryTests.cs）5 件の移植（仕入の 2 件は清算 1 で結合テストへ移した）
+// 責務: 清算・伝票の store の問い合わせを固定する。WinUI 版 SettlementQueryTests（FarmFlow.Domain.Tests/SettlementQueryTests.cs）5 件の移植（ほかの 4 件は結合テストへ移した。残りは清算 4 の 1 件）
 import { describe, expect, it } from "vitest";
 import { SettlementEntryKind } from "../enums/domain-enums";
 import { createSettlementEntry } from "../entities/inventory-and-settlements";
@@ -37,32 +37,5 @@ describe("SettlementQueryTests", () => {
     const forUnit = store.querySettlementsForUnit(unitId);
     expect(forUnit).toHaveLength(1);
     expect(forUnit[0].kind).toBe(SettlementEntryKind.Offset);
-  });
-
-  it("QueryCashEntriesForPartner_filters_kind", () => {
-    const store = C.create();
-    store.upsertSettlement(
-      createSettlementEntry({
-        id: store.newId(),
-        kind: SettlementEntryKind.Receipt,
-        entryDate: "2026-08-01",
-        primaryPartnerId: C.CustomerId,
-        amount: 1000,
-      }),
-      false,
-    );
-    store.upsertSettlement(
-      createSettlementEntry({
-        id: store.newId(),
-        kind: SettlementEntryKind.Disbursement,
-        entryDate: "2026-08-01",
-        primaryPartnerId: C.CustomerId,
-        amount: 200,
-      }),
-      false,
-    );
-
-    expect(store.queryCashEntriesForPartner(C.CustomerId, SettlementEntryKind.Receipt)).toHaveLength(1);
-    expect(store.queryCashEntriesForPartner(C.SupplierId, SettlementEntryKind.Receipt)).toHaveLength(0);
   });
 });

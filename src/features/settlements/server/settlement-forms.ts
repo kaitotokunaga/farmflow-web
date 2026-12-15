@@ -1,7 +1,8 @@
-// 責務: 請求／支払の詳細の読み取り（画面の値・対象取引の候補・要精算の確認）。設計 §6.3
+// 責務: 請求／支払の詳細の読み取り（画面の値・対象取引の候補・要精算の確認）と入金／出金の内容。設計 §6.3・§4.9
 import "server-only";
 
 import { and, asc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { itemSpecLabel } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
@@ -10,6 +11,7 @@ import { getDb, type Db } from "@/platform/db/client";
 import {
   cashAllocations,
   cashEntries,
+  cashRefundAllocations,
   itemCategories,
   items,
   partners,
@@ -46,6 +48,7 @@ import {
   readSourceDocuments,
   readTaxCategories,
 } from "./close-settlement-unit";
+import { readRelatedRefunds } from "./cash-entry-scope";
 import { hasUnconfirmedLine, readPartnerBalance, readUnitAllocations, sortableTime } from "./cash-state";
 import { listSettlementPartners } from "./settlement-list";
 
@@ -324,4 +327,62 @@ export async function listSettlementCandidates(
       ),
     ),
   );
+}
+
+export type CashEntryDetail = {
+  id: string;
+  side: Side;
+  partnerId: string;
+  amount: number;
+  entryDate: DateOnly;
+  memo: string | null;
+  cancelled: boolean;
+  /** 取り消していない充当（充当日 → 作成時刻 → id） */
+  claims: { unitNumber: string; amount: number; allocationDate: DateOnly }[];
+  /** この入金を原資とする取り消していない返金充当（作成時刻 → id）。日付は返金の入金日 */
+  refunds: { amount: number; refundDate: DateOnly }[];
+  /** 関連の返金（修正・取消の問いに使う） */
+  related: { id: string; amount: number }[];
+};
+
+/** 入金／出金の内容（内訳と修正のダイアログの値。取り消した行も読む）。無ければ null。別の取引先かは呼び手が partnerId で見る */
+export async function getCashEntryDetail(entryId: string, db: Db = getDb()): Promise<CashEntryDetail | null> {
+  const [entry] = await db
+    .select({
+      id: cashEntries.id,
+      side: cashEntries.side,
+      partnerId: cashEntries.partnerId,
+      amount: cashEntries.amount,
+      entryDate: cashEntries.entryDate,
+      memo: cashEntries.memo,
+      cancelled: cashEntries.cancelled,
+    })
+    .from(cashEntries)
+    .where(eq(cashEntries.id, entryId));
+  if (!entry) return null;
+  const refundEntries = alias(cashEntries, "refund_entries");
+  const [claims, refunds, related] = await Promise.all([
+    db
+      .select({
+        unitNumber: settlementUnits.unitNumber,
+        amount: cashAllocations.amount,
+        allocationDate: cashAllocations.allocationDate,
+      })
+      .from(cashAllocations)
+      .innerJoin(settlementUnits, eq(settlementUnits.id, cashAllocations.settlementUnitId))
+      .where(and(eq(cashAllocations.cashEntryId, entryId), eq(cashAllocations.cancelled, false)))
+      .orderBy(
+        asc(cashAllocations.allocationDate),
+        asc(sortableTime(cashAllocations.createdAt)),
+        asc(cashAllocations.id),
+      ),
+    db
+      .select({ amount: cashRefundAllocations.amount, refundDate: refundEntries.entryDate })
+      .from(cashRefundAllocations)
+      .innerJoin(refundEntries, eq(refundEntries.id, cashRefundAllocations.refundEntryId))
+      .where(and(eq(cashRefundAllocations.sourceEntryId, entryId), eq(cashRefundAllocations.cancelled, false)))
+      .orderBy(asc(sortableTime(cashRefundAllocations.createdAt)), asc(cashRefundAllocations.id)),
+    readRelatedRefunds(db, entryId),
+  ]);
+  return { ...entry, claims, refunds, related: related.map(({ id, amount }) => ({ id, amount })) };
 }

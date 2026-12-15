@@ -36,7 +36,8 @@ import {
 import { documentTotals, formatLineAmount, totalLines } from "@/core/document-amounts";
 import { weightStatus, type WeightStatus } from "../rules/purchase-amounts";
 import { escapeLike, itemSpecLabel, partnerDetail, unitPriceLabel, type ListSummary } from "@/core/list-query";
-import { lineCaption, type PurchaseListFilter } from "../rules/purchase-list";
+import { lineCaption } from "@/core/line-caption";
+import { type PurchaseListFilter } from "../rules/purchase-list";
 
 import { decOrNull } from "./decimal";
 
