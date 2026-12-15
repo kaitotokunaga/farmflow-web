@@ -2,6 +2,7 @@
 
 // 責務: 請求一覧／支払一覧（サマリ・絞り込み・表・ページ送り。WinUI SettlementUnitListPage）。表示だけで、読み出しは app のページが行う
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BanknoteIcon, CheckIcon, PencilIcon, PlusIcon, TrendingDownIcon, TrendingUpIcon } from "lucide-react";
 import { toast } from "sonner";
@@ -11,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateSlash } from "@/core/date-only";
-import type { Overpay } from "@/core/overpay";
+import { partnerDetailHref, type Overpay } from "@/core/overpay";
 import { summaryText, type ListSummary } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
 import { cn } from "@/lib/utils";
@@ -91,6 +92,7 @@ export function SettlementList({
   // 登録の後に行が絞り込みから外れても知らせが残るよう、ダイアログと知らせは一覧で持つ
   const [cashUnit, setCashUnit] = useState<SettlementListRow | null>(null);
   const [overpay, setOverpay] = useState<Overpay | null>(null);
+  const router = useRouter();
   /** 未確定の支払・クローズ扱いは先に知らせて止める */
   function startCash(r: SettlementListRow) {
     const blocked = listCashBlocked(side, r);
@@ -216,7 +218,14 @@ export function SettlementList({
           onClose={() => setCashUnit(null)}
         />
       )}
-      <OverpayNotice overpay={overpay} onClose={() => setOverpay(null)} />
+      <OverpayNotice
+        overpay={overpay}
+        onClose={() => setOverpay(null)}
+        onOpenPartner={() => {
+          setOverpay(null);
+          if (overpay) router.push(partnerDetailHref(overpay.partnerId));
+        }}
+      />
     </div>
   );
 }

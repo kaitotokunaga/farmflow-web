@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Decimal } from "@/core/decimal";
-import type { Overpay } from "@/core/overpay";
+import { partnerDetailHref, type Overpay } from "@/core/overpay";
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { AMOUNT_TOO_LARGE_MESSAGE, documentTotals, formatLineAmount, totalLines } from "@/core/document-amounts";
 import { needsRenumber } from "@/core/document-number";
@@ -75,6 +75,7 @@ type Notify = (overpay: Overpay, then: () => void) => void;
  */
 export function SalesForm(props: Omit<Parameters<typeof SalesFormBody>[0], "notify">) {
   const [notice, setNotice] = useState<{ overpay: Overpay; then: () => void } | null>(null);
+  const router = useRouter();
   const doc = props.data.document;
   return (
     <>
@@ -85,6 +86,10 @@ export function SalesForm(props: Omit<Parameters<typeof SalesFormBody>[0], "noti
       />
       <OverpayNotice
         overpay={notice?.overpay ?? null}
+        onOpenPartner={() => {
+          setNotice(null);
+          if (notice) router.push(partnerDetailHref(notice.overpay.partnerId));
+        }}
         onClose={() => {
           setNotice(null);
           notice?.then();

@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Decimal } from "@/core/decimal";
-import type { Overpay } from "@/core/overpay";
+import { partnerDetailHref, type Overpay } from "@/core/overpay";
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { resolveRoundingMethod, resolveTaxRatePercent } from "@/core/money-rounding";
 import { resolveUnitPrice } from "@/core/unit-price";
@@ -68,6 +68,7 @@ type Notify = (overpay: Overpay, then: () => void) => void;
  */
 export function PurchaseForm(props: Omit<Parameters<typeof PurchaseFormBody>[0], "notify">) {
   const [notice, setNotice] = useState<{ overpay: Overpay; then: () => void } | null>(null);
+  const router = useRouter();
   const doc = props.data.document;
   return (
     <>
@@ -78,6 +79,10 @@ export function PurchaseForm(props: Omit<Parameters<typeof PurchaseFormBody>[0],
       />
       <OverpayNotice
         overpay={notice?.overpay ?? null}
+        onOpenPartner={() => {
+          setNotice(null);
+          if (notice) router.push(partnerDetailHref(notice.overpay.partnerId));
+        }}
         onClose={() => {
           setNotice(null);
           notice?.then();

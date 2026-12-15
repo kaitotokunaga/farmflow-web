@@ -1,4 +1,4 @@
-// 責務: 請求／支払と入金／出金の Server Action（セッション → 入力の検証 → settlements のユースケース → 画面の読み直し）
+// 責務: 請求／支払と入金／出金（登録・充当・返金・取消・修正）の Server Action（セッション → 入力の検証 → settlements のユースケース → 画面の読み直し）
 "use server";
 
 import { z } from "zod";
@@ -12,11 +12,17 @@ import {
   applyPartnerBalance,
   AutoCreateInput,
   autoCreateSettlementUnits,
+  CancelCashEntryInput,
+  cancelCashEntry,
   countUnpricedLines,
   DeleteSettlementUnitInput,
   listSettlementCandidates,
   PostCashInput,
   postCash,
+  RefundPartnerBalanceInput,
+  refundPartnerBalance,
+  ReplaceCashEntryInput,
+  replaceCashEntry,
   SaveSettlementUnitInput,
   saveSettlementUnit,
   SetDeliveryStatusInput,
@@ -74,4 +80,21 @@ export async function postCashAction(input: unknown): Promise<ActionResult<{ ove
 export async function applyPartnerBalanceAction(input: unknown): Promise<ActionResult<void>> {
   const { userId } = await requireUser();
   return refreshOnOk(await handleAction(ApplyPartnerBalanceInput, input, (i) => applyPartnerBalance(userId, i)));
+}
+
+export async function refundPartnerBalanceAction(input: unknown): Promise<ActionResult<void>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(await handleAction(RefundPartnerBalanceInput, input, (i) => refundPartnerBalance(userId, i)));
+}
+
+export async function cancelCashEntryAction(input: unknown): Promise<ActionResult<{ overpay: Overpay | null }>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(await handleAction(CancelCashEntryInput, input, (i) => cancelCashEntry(userId, i)));
+}
+
+export async function replaceCashEntryAction(
+  input: unknown,
+): Promise<ActionResult<{ id: string; overpay: Overpay | null }>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(await handleAction(ReplaceCashEntryInput, input, (i) => replaceCashEntry(userId, i)));
 }

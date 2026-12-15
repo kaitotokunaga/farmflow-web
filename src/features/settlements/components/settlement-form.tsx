@@ -19,7 +19,7 @@ import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 import { needsRenumber } from "@/core/document-number";
 import { resolveRoundingMethod } from "@/core/money-rounding";
-import type { Overpay } from "@/core/overpay";
+import { partnerDetailHref, type Overpay } from "@/core/overpay";
 import { resolveUnitPrice } from "@/core/unit-price";
 import { REDUCED_TAX_CATEGORY_ID } from "@/core/tax-categories";
 import type { ActionResult } from "@/platform/action-result";
@@ -108,6 +108,7 @@ type Notify = (overpay: Overpay, then?: () => void) => void;
  */
 export function SettlementForm(props: Props) {
   const [notice, setNotice] = useState<{ overpay: Overpay; then?: () => void } | null>(null);
+  const router = useRouter();
   const { unit } = props.data;
   return (
     <>
@@ -118,6 +119,10 @@ export function SettlementForm(props: Props) {
       />
       <OverpayNotice
         overpay={notice?.overpay ?? null}
+        onOpenPartner={() => {
+          setNotice(null);
+          if (notice) router.push(partnerDetailHref(notice.overpay.partnerId));
+        }}
         onClose={() => {
           setNotice(null);
           notice?.then?.();

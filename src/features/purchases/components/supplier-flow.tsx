@@ -1,6 +1,7 @@
 "use client";
 // 責務: 仕入先ごとの流れ（左に仕入・右に販売と合計。仕入の行でその場に清算重量・単価を入れる、総重量の一部を振り分け、明細の確定と取り消し）。設計 2026-12-09-supplier-flow §4・2026-12-10-purchase-line-split §4.5・2026-12-11-purchase-fix-and-inbound-removal §4.1
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Fragment, useState, useTransition } from "react";
 
 import { BusyOverlay } from "@/components/form/busy-overlay";
@@ -15,7 +16,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateSlash } from "@/core/date-only";
 import { Decimal } from "@/core/decimal";
-import type { Overpay } from "@/core/overpay";
+import { partnerDetailHref, type Overpay } from "@/core/overpay";
 import type { DateOnly } from "@/core/primitives";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/platform/action-result";
@@ -136,6 +137,7 @@ function Purchases({
   const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
   // 清算重量・単価の直しは仕入の保存なので、支払の超過を外したら知らせる（WinUI の仕入詳細の保存と同じ）。同じ画面にとどまる
   const [overpay, setOverpay] = useState<Overpay | null>(null);
+  const router = useRouter();
   // 要精算の確認を待っている［入力］の保存（WinUI の仕入詳細の保存と同じく、確認してから保存する）
   const [confirming, setConfirming] = useState<{ row: FlowPurchaseRow; quantity: string; unitPrice: string } | null>(
     null,
@@ -164,7 +166,14 @@ function Purchases({
   return (
     <section aria-labelledby="flow-purchases" className="flex min-w-0 flex-col gap-2">
       <BusyOverlay show={pending} />
-      <OverpayNotice overpay={overpay} onClose={() => setOverpay(null)} />
+      <OverpayNotice
+        overpay={overpay}
+        onClose={() => setOverpay(null)}
+        onOpenPartner={() => {
+          setOverpay(null);
+          if (overpay) router.push(partnerDetailHref(overpay.partnerId));
+        }}
+      />
       <ConfirmDialog
         open={confirming !== null}
         title="要精算の確認"

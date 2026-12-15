@@ -32,6 +32,8 @@ type Props = {
   warning?: boolean;
   /** 削除・取消など取り返しのつかない操作。警告の赤系に加え、開いて約 3 秒は確定を押せない */
   irreversible?: boolean;
+  /** 確定を押せなくする（選ぶまで待つ問いなど）。hidden はボタンごと消す */
+  confirm?: "enabled" | "disabled" | "hidden";
   /** 打って確かめる欄など（取り消しの確認） */
   children?: ReactNode;
   onConfirm: () => void;
@@ -56,6 +58,7 @@ function Content({
   cancelLabel,
   warning = false,
   irreversible = false,
+  confirm = "enabled",
   children,
   onConfirm,
 }: Omit<Props, "open" | "onCancel">) {
@@ -80,9 +83,16 @@ function Content({
       {children}
       <AlertDialogFooter>
         <AlertDialogCancel>{cancelLabel}</AlertDialogCancel>
-        <Button type="button" className={danger ? DANGER_BUTTON : undefined} disabled={!ready} onClick={onConfirm}>
-          {confirmLabel}
-        </Button>
+        {confirm !== "hidden" && (
+          <Button
+            type="button"
+            className={danger ? DANGER_BUTTON : undefined}
+            disabled={!ready || confirm === "disabled"}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </Button>
+        )}
       </AlertDialogFooter>
     </AlertDialogContent>
   );

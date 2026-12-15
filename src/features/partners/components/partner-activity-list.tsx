@@ -188,7 +188,10 @@ function FilterForm({ filter, options }: { filter: Filter; options: Option[] }) 
   const pathname = usePathname();
   const [v, setV] = useState(filter);
   const set = <K extends keyof Filter>(k: K, value: Filter[K]) => setV((p) => ({ ...p, [k]: value }));
-  const apply = (f: Filter) => router.push(`${pathname}?${toPartnerListQuery(f)}`);
+  const apply = (f: Filter) => {
+    const q = toPartnerListQuery(f);
+    router.push(q ? `${pathname}?${q}` : pathname);
+  };
   const c = COPY.filter;
   const needsSelect = (k: "purchase" | "sales") => (
     <Field id={`list-${k}`} label={c[k]}>
