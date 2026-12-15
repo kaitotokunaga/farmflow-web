@@ -16,8 +16,9 @@ const futureDate = () => {
 async function openReceivable(page: Page) {
   await logIn(page);
   await page.getByRole("link", { name: "端数処理" }).click();
-  await expect(page.getByRole("link", { name: /^支払/ })).toBeVisible();
-  await page.getByRole("link", { name: /^請求/ }).click();
+  // ナビにも「支払」「請求」のリンクがあるので、本文の中で引く
+  await expect(page.getByRole("main").getByRole("link", { name: /^支払/ })).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: /^請求/ }).click();
   await expect(page).toHaveURL(/\/settings\/rounding\/receivable$/);
 }
 

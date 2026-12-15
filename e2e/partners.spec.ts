@@ -63,10 +63,6 @@ test("取引先を作り、役割・連絡先・インボイスを保存し、�
   await page.getByLabel("登録番号").fill("1234567890123");
   await page.getByRole("button", { name: "保存" }).click();
   await expect(page.getByText("取引先を保存しました。")).toBeVisible();
-  await page.screenshot({
-    path: "C:/Users/Tokunaga/AppData/Local/Temp/claude/s/628065157350/scratchpad/partner-detail.png",
-    fullPage: true,
-  });
 
   await page.getByRole("button", { name: "利用を停止する" }).click();
   const confirm = page.getByRole("alertdialog", { name: "利用停止" });
