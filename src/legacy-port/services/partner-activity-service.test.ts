@@ -4,13 +4,7 @@ import { Decimal } from "@/core/decimal";
 import { createPurchaseLine } from "../entities/documents";
 import { createSettlementUnit } from "../entities/inventory-and-settlements";
 import type { SettlementUnit } from "../entities/inventory-and-settlements";
-import {
-  DeliveryStatus,
-  PartnerActivityLogKind,
-  PartnerBalanceKind,
-  SettlementUnitKind,
-  UnitPriceTaxMode,
-} from "../enums/domain-enums";
+import { DeliveryStatus, PartnerActivityLogKind, SettlementUnitKind, UnitPriceTaxMode } from "../enums/domain-enums";
 import type { InMemoryAppDataStore } from "../store/in-memory-app-data-store";
 import { purchase, sale, standardLine, TestCatalog } from "../testing/test-catalog";
 import { WellKnownTaxCategories } from "../well-known-tax-categories";
@@ -39,51 +33,6 @@ const unitOf = (s: Store, init: Partial<SettlementUnit>) => {
 };
 
 describe("PartnerActivityServiceTests", () => {
-  it("Same_day_logs_put_disbursement_above_payable_above_purchase", () => {
-    const store = C.create();
-    const date = "2026-08-20";
-    const p = purchaseOf(store, date, "P-202608-001", 10, 100, 1000);
-    store.upsertPurchase(p);
-    const unit = unitOf(store, {
-      kind: SettlementUnitKind.Payable,
-      partnerId: C.SupplierId,
-      issueDate: date,
-      unitNumber: "PAY-202608-001",
-      documentIds: [p.id],
-    });
-    SettlementBalanceService.postCash(store, store.findSettlementUnit(unit.id)!, 1000, date);
-
-    const kinds = PartnerActivityService.listLogs(store, C.SupplierId).map((r) => r.kind);
-    expect(kinds).toEqual([
-      PartnerActivityLogKind.Disbursement,
-      PartnerActivityLogKind.Payable,
-      PartnerActivityLogKind.Purchase,
-    ]);
-  });
-
-  it("Same_day_logs_put_receipt_above_receivable_above_sales", () => {
-    const store = C.create();
-    const date = "2026-08-20";
-    const sl = saleOf(store, date, "S-202608-001", 10, 100, 1000);
-    store.upsertSales(sl);
-    const unit = unitOf(store, {
-      kind: SettlementUnitKind.Receivable,
-      partnerId: C.CustomerId,
-      issueDate: date,
-      unitNumber: "INV-202608-001",
-      documentIds: [sl.id],
-      deliveryStatus: DeliveryStatus.Delivered,
-    });
-    SettlementBalanceService.postCash(store, store.findSettlementUnit(unit.id)!, 1000, date);
-
-    const kinds = PartnerActivityService.listLogs(store, C.CustomerId).map((r) => r.kind);
-    expect(kinds).toEqual([
-      PartnerActivityLogKind.Receipt,
-      PartnerActivityLogKind.Receivable,
-      PartnerActivityLogKind.Sales,
-    ]);
-  });
-
   it("Cancelled_cash_stays_in_logs_with_cancelled_mark", () => {
     const store = C.create();
     const sl = saleOf(store, "2026-08-01", "S-202608-001", 10, 100, 1000);
@@ -209,33 +158,6 @@ describe("PartnerActivityServiceTests", () => {
     const customerLogs = PartnerActivityService.listLogs(store, C.CustomerId);
     expect(customerLogs.some((r) => r.kind === PartnerActivityLogKind.Issue)).toBe(false);
     expect(customerLogs.some((r) => r.kind === PartnerActivityLogKind.Sales && r.documentId === sl.id)).toBe(true);
-  });
-
-  it("Refund_log_title_says_refund_not_receipt", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 10, 100, 1000);
-    store.upsertSales(sl);
-    const unit = unitOf(store, {
-      kind: SettlementUnitKind.Receivable,
-      partnerId: C.CustomerId,
-      issueDate: "2026-08-20",
-      documentIds: [sl.id],
-      deliveryStatus: DeliveryStatus.Delivered,
-    });
-    SettlementBalanceService.postCash(store, store.findSettlementUnit(unit.id)!, 1500, "2026-08-20");
-    SettlementBalanceService.refundPartnerBalance(
-      store,
-      C.CustomerId,
-      PartnerBalanceKind.UnallocatedReceipt,
-      500,
-      "2026-08-21",
-    );
-
-    const logs = PartnerActivityService.listLogs(store, C.CustomerId).filter(
-      (r) => r.kind === PartnerActivityLogKind.Receipt,
-    );
-    expect(logs.some((r) => r.amount === 1500 && r.title === "入金")).toBe(true);
-    expect(logs.some((r) => r.amount === -500 && r.title === "返金")).toBe(true);
   });
 
   it("Purchase_log_has_delivery_date_and_detail", () => {

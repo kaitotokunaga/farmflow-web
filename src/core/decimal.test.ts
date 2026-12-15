@@ -1,6 +1,6 @@
 // 責務: 十進値 Decimal（Web 版のみ。設計書 §5.1）の計算・比較・文字列変換を固定する
 import { describe, expect, it } from "vitest";
-import { Decimal, formatN0, formatN1 } from "./decimal";
+import { Decimal, formatN0, formatN1, formatYen } from "./decimal";
 
 describe("Decimal", () => {
   it("掛け算は桁数を足し、誤差が出ない", () => {
@@ -113,5 +113,13 @@ describe("Web 版のみ（formatN0・formatN1）", () => {
     expect(formatN1(Decimal.parse("1234.5"))).toBe("1,234.5");
     expect(formatN1(Decimal.parse("1000000"))).toBe("1,000,000.0");
     expect(formatN1(Decimal.parse("-1234567.85"))).toBe("-1,234,567.9");
+  });
+});
+
+describe("Web 版のみ（formatYen）", () => {
+  it("formatYen_adds_space_yen_and_keeps_sign", () => {
+    expect(formatYen(0)).toBe("0 円");
+    expect(formatYen(1234567)).toBe("1,234,567 円");
+    expect(formatYen(-1500)).toBe("-1,500 円");
   });
 });

@@ -115,3 +115,6 @@ export function formatN1(value: Decimal): string {
   const neg = int.startsWith("-");
   return `${neg ? "-" : ""}${group3(neg ? int.slice(1) : int)}.${frac.padEnd(1, "0")}`;
 }
+
+/** 円の整数を `{N0} 円` にする（負は `-1,500 円`）。画面に出す円の書き方はこれ */
+export const formatYen = (n: number): string => `${formatN0(Decimal.fromInt(n))} 円`;

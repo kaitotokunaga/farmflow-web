@@ -1,6 +1,6 @@
 // 責務: 請求／支払の詳細の入金情報・出金情報のカード（設計 §6.1・§4.9、WinUI Detail.xaml:471-485）。追加・取消のボタンは置かない
 import { Button } from "@/components/ui/button";
-import { Decimal, formatN0 } from "@/core/decimal";
+import { formatYen } from "@/core/decimal";
 import { cn } from "@/lib/utils";
 
 import { cashCardCopy, cashEntryRowText } from "../rules/cash";
@@ -31,7 +31,7 @@ export function CashCard({
         <>
           <div className="flex items-center gap-4 text-sm">
             <span>{copy.balanceLabel}</span>
-            <span className="tabular-nums">{formatN0(Decimal.fromInt(unit.partnerBalance))} 円</span>
+            <span className="tabular-nums">{formatYen(unit.partnerBalance)}</span>
             {canApply && (
               <Button type="button" variant="outline" size="sm" onClick={onApply}>
                 {copy.applyLabel}

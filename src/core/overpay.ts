@@ -1,9 +1,7 @@
 // 責務: 過入金・過出金の知らせの型と文言（WinUI Overpay と同じ）。settlements・仕入・販売の画面が使う
-import { Decimal, formatN0 } from "./decimal";
+import { formatYen as yen } from "./decimal";
 
 export type Overpay = { side: "receivable" | "payable"; amount: number; balance: number };
-
-const yen = (n: number) => `${formatN0(Decimal.fromInt(n))} 円`;
 
 export function overpayCopy(o: Overpay) {
   const cash = o.side === "receivable" ? "入金" : "出金";

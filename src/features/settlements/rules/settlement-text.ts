@@ -1,6 +1,6 @@
 // 責務: 請求／支払の画面の見せ方（対象取引の表・選択のカード・調整行・サマリ・一覧の金額・決済の表示）と、確認のダイアログ・空の表示の文言。
 //       WinUI 版 SettlementUnitDetailPage・DisplayLabels・SettlementBalanceService.ToCashDisplayStatus と同じ文字列
-import { Decimal, formatN0, formatN1 } from "@/core/decimal";
+import { Decimal, formatN0, formatN1, formatYen as yen } from "@/core/decimal";
 import { AMOUNT_UNCONFIRMED, documentTotals, formatLineAmount, totalLines } from "@/core/document-amounts";
 import { itemSpecLabel } from "@/core/list-query";
 
@@ -91,7 +91,6 @@ export const DOCUMENT_PICKER_COPY = {
   empty: "この取引先の未登録取引がありません。",
 } as const;
 
-const yen = (n: number) => `${formatN0(Decimal.fromInt(n))} 円`;
 const slashDate = (date: string) => date.replaceAll("-", "/");
 
 /** `標準税率 (10%)`。0% の区分は名前だけ */

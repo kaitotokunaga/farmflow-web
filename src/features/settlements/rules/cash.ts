@@ -2,7 +2,7 @@
 //       WinUI 版 SettlementBalanceService（RecalculateUnit・UnallocateExcess・PostCash・ApplyPartnerBalance）と UiCopy と同じ結果。純粋関数だけ
 import { z } from "zod";
 
-import { Decimal, formatN0 } from "@/core/decimal";
+import { Decimal, formatN0, formatYen as yen } from "@/core/decimal";
 import { formatDateSlash } from "@/core/date-only";
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { Id } from "@/core/id";
@@ -26,7 +26,6 @@ export type FifoSource = { id: string; entryDate: DateOnly; createdAt: string; u
 type Kept = { cashEntryId: string; amount: number; allocationDate: DateOnly };
 
 const cmp = <T>(a: T, b: T) => (a < b ? -1 : a > b ? 1 : 0);
-const yen = (n: number) => `${formatN0(Decimal.fromInt(n))} 円`;
 
 /** 超過の充当を外す計画。入金日の新しい順 → 入金の作成時刻 → 充当の作成時刻 → id（どれも新しい方から）。一部なら取消＋残す額の行（充当日は元のまま） */
 export function planUnallocation(
@@ -132,15 +131,31 @@ export const CASH_MESSAGES = {
   allocationDateRequired: "充当日を入力してください。",
   // 伝票の AMOUNT_TOO_LARGE_MESSAGE（数量と単価）は入出金に合わないので別の文言（Web で足した）
   amountTooLarge: "金額が大きすぎます。",
+  // 3b（返金・取消・修正。WinUI SettlementBalanceService の文言）
+  alreadyCancelled: "すでに取り消されています。",
+  refundNonPositive: "返す金額は0より大きくしてください。",
+  refundOverBalance: "未充当の残高を超えて返すことはできません。",
+  refundBeforeEntry: "返金日／返還日は、元の入金日／出金日より前にできません。",
 } as const;
 export const negativeCashMessage = (side: Side) =>
   side === "receivable"
     ? "お金を返す操作は、取引先詳細の返金から行ってください。"
     : "お金を戻してもらう操作は、取引先詳細の返還から行ってください。";
 export const entryDateRequiredMessage = (side: Side) => `${cashLabel(side)}日を入力してください。`;
+export const refundLabel = (side: Side) => (side === "receivable" ? "返金" : "返還");
+export const refundDateRequiredMessage = (side: Side) => `${refundLabel(side)}日を入力してください。`;
+export const defaultRefundMemo = (side: Side) => (side === "receivable" ? "未充当入金の返金" : "未充当出金の返還");
+/** 入出金の行の種別の語。負は返金／返還（WinUI PAS:237-280） */
+export const cashEntryKindLabel = (side: Side, amount: number) => (amount < 0 ? refundLabel(side) : cashLabel(side));
 export const registerCashLabel = (side: Side) => `${cashLabel(side)}を登録`;
 export const SETTLE_LABEL = "精算する";
-export const CASH_BUSY = { post: "登録しています…", apply: "充てています…" } as const;
+export const CASH_BUSY = {
+  post: "登録しています…",
+  apply: "充てています…",
+  replace: "修正しています…",
+  cancel: "取り消しています…",
+} as const;
+export const refundBusy = (side: Side) => `${refundLabel(side)}しています…`;
 
 export const registerCashCopy = (side: Side) => ({
   title: `${cashLabel(side)}の登録`,
@@ -230,7 +245,12 @@ export function cashErrorCopy(
   side: Side,
   e: { code: string; message: string },
 ): { title: string; description: string } {
-  const missing = [CASH_MESSAGES.zeroAmount, entryDateRequiredMessage(side), CASH_MESSAGES.allocationDateRequired];
+  const missing = [
+    CASH_MESSAGES.zeroAmount,
+    entryDateRequiredMessage(side),
+    CASH_MESSAGES.allocationDateRequired,
+    refundDateRequiredMessage(side),
+  ];
   if (missing.includes(e.message)) return { title: "入力不足", description: `${e.message}\n${INPUT_ERROR_CAPTION}` };
   if (e.message === negativeCashMessage(side) || e.message === CASH_MESSAGES.amountTooLarge)
     return { title: "登録できません", description: `${e.message}\n${INPUT_ERROR_CAPTION}` };
@@ -291,3 +311,248 @@ export const cashAmountFromField = (text: string): number => {
   const d = tryParseDecimalInput(text);
   return d === null ? NaN : roundHalfEven(d);
 };
+
+// ---- 3b: 返金・取消・修正 ----
+
+const n0 = (n: number) => formatN0(Decimal.fromInt(n));
+
+/** 1 万の倍数（0 を含む）は「{n}万」、ほかは「{n}円」（WinUI YenPhrase） */
+export const yenPhrase = (n: number): string => (n % 10000 === 0 ? `${n0(n / 10000)}万` : `${n0(n)}円`);
+
+export const shortageMessage = (side: Side, newAmount: number, claim: number, refund: number): string =>
+  `${cashLabel(side)}${yenPhrase(newAmount)}では${sideLabel(side)}へ${yenPhrase(claim)}・${refundLabel(side)}${yenPhrase(refund)}と記録されていて${yenPhrase(claim + refund - newAmount)}足りません`;
+
+export const cancelBlockedMessage = (side: Side, refundTotal: number): string =>
+  `実際に${side === "receivable" ? "返した" : "戻した"}${refundLabel(side)}${yenPhrase(refundTotal)}が残っているときは、この${cashLabel(side)}を取り消せません。`;
+
+/** 入出金の行の内容（取り消した行）の題 */
+export const cashSummaryTitle = (side: Side, amount: number) => `${cashEntryKindLabel(side, amount)}の内容`;
+
+export const cashEditCopy = (side: Side) => {
+  const cash = cashLabel(side);
+  return {
+    title: `${cash}の修正`,
+    fact: "金額・日付の打ち間違いを直します。現金を返す操作ではありません。",
+    caption: `現金を返すときは${cash}を減らさず、未充当の${refundLabel(side)}を使います。この${cash}自体が無かったときは取り消します。`,
+    dateLabel: `${cash}日 *`,
+    amountLabel: `${cash}額（円）`,
+    memoLabel: "メモ",
+    confirmLabel: "修正" as const,
+    cancelEntryLabel: `この${cash}を取り消す`,
+    cancelLabel: "キャンセル" as const,
+  };
+};
+
+/** 関連の返金の確認（WinUI PAD.xaml.cs:470-560）。はいは実行のボタンを消す */
+export const relatedRefundCopy = (
+  side: Side,
+  i: { forCancel: boolean; originalAmount: number; newAmount: number; refundTotal: number; count: number },
+) => {
+  const cash = cashLabel(side);
+  const refund = refundLabel(side);
+  const total = n0(i.refundTotal);
+  return {
+    title: i.forCancel ? `${cash}の取消` : `${cash}の修正`,
+    fact: i.forCancel
+      ? `この${cash}を取り消します。`
+      : `${cash}額を ${n0(i.originalAmount)}円 → ${n0(i.newAmount)}円 に変更します。`,
+    detail:
+      i.count <= 1
+        ? `この${cash}には、${total}円の${refund}記録があります。`
+        : `この${cash}には、合計 ${total}円の${refund}記録があります。`,
+    heading: `${refund}について`,
+    question: `この${total}円は、実際に相手へ返しましたか？`,
+    yesLabel: "はい、実際に返した",
+    yesCaption: `${refund}記録が残っているため、この${cash}は現在のままでは${i.forCancel ? "取り消せません" : "修正できません"}。先に${refund}を取り消す必要があります。`,
+    noLabel: "いいえ、返していない",
+    noCaption: i.forCancel
+      ? `${refund}記録を取り消したうえで、${cash}を取り消します。`
+      : `${refund}記録を取り消したうえで、${cash}を ${n0(i.newAmount)}円 に修正します。`,
+    noChoice: "どちらかを選んでください。実際に返しているときは、先に返金／返還を取り消す必要があります。",
+    noPicked: "「いいえ」を選んだので、下のボタンで進めます。",
+    confirmLabel: i.forCancel ? ("取り消す" as const) : ("修正する" as const),
+    cancelLabel: "キャンセル" as const,
+  };
+};
+
+/** 取消の確認（Web で足す。関連の返金が無いとき）。fact は取り消す行の種別の語 */
+export const cancelConfirmCopy = (side: Side, amount: number) => ({
+  title: `${cashLabel(side)}の取消`,
+  fact: `この${cashEntryKindLabel(side, amount)}を取り消します。`,
+  confirmLabel: "取り消す" as const,
+  cancelLabel: "キャンセル" as const,
+});
+
+export const refundCopy = (side: Side, i: { partnerName: string; balance: number }) => {
+  const cash = `未充当${cashLabel(side)}`;
+  const refund = refundLabel(side);
+  return {
+    title: `${cash}の${refund}`,
+    fact: `${cash}を現金で${refund}します。`,
+    detail: `取引先：${i.partnerName}\n現在の${cash}：${yen(i.balance)}`,
+    caption:
+      side === "receivable"
+        ? "返す額は下で変えられます。返金すると、未充当入金の残高から減ります。"
+        : "戻す額は下で変えられます。返還すると、未充当出金の残高から減ります。",
+    prompt: "この内容で実行しますか？",
+    dateLabel: `${refund}日 *`,
+    amountLabel: `${refund}する金額（円）`,
+    confirmLabel: refund,
+    cancelLabel: "キャンセル" as const,
+    empty: `${cash}はありません。`,
+  };
+};
+
+/** 取り消すと答えたもの以外は残す（WinUI KeptRelatedRefunds） */
+export const keptRefunds = <T extends { id: string }>(related: readonly T[], cancelRefundIds: readonly string[]): T[] =>
+  related.filter((r) => !cancelRefundIds.includes(r.id));
+
+/** 関連の返金を聞くか。newAmount null = 取消。正の入金で関連が 1 件以上、かつ取消か減額のときだけ（PAD.xaml.cs:461-470） */
+export const asksAboutRefunds = (i: { amount: number; newAmount: number | null; relatedCount: number }): boolean =>
+  i.amount > 0 && i.relatedCount > 0 && (i.newAmount === null || i.newAmount < i.amount);
+
+export type ReplaceClaim = { id: string; unitId: string; amount: number; allocationDate: DateOnly; createdAt: string };
+
+const byAllocation = (a: ReplaceClaim, b: ReplaceClaim) =>
+  cmp(a.allocationDate, b.allocationDate) || cmp(a.createdAt, b.createdAt) || cmp(a.id, b.id);
+
+/** 修正の試算（WinUI の事前の計算）。付け直す額は順に min(充当, 残り)、部屋は見ない。足りなければ文言、足りれば null */
+export function replaceShortage(
+  side: Side,
+  newAmount: number,
+  claims: readonly ReplaceClaim[],
+  keptRefundTotal: number,
+): string | null {
+  let remaining = newAmount;
+  let reapply = 0;
+  for (const c of [...claims].sort(byAllocation)) {
+    if (remaining <= 0) break;
+    const apply = Math.min(c.amount, remaining);
+    reapply += apply;
+    remaining -= apply;
+  }
+  return newAmount - reapply - keptRefundTotal < 0 ? shortageMessage(side, newAmount, reapply, keptRefundTotal) : null;
+}
+
+/** 修正の付け直し。充当日 → 充当の作成時刻 → id の順に min(充当, 残り, その請求の残りの部屋)。充当日は元と入金日の遅い方。0 の行は作らない */
+export function planReapply(
+  claims: readonly ReplaceClaim[],
+  newAmount: number,
+  entryDate: DateOnly,
+  rooms: Readonly<Record<string, number>>,
+): { unitId: string; amount: number; allocationDate: DateOnly }[] {
+  const left = { ...rooms };
+  const out: { unitId: string; amount: number; allocationDate: DateOnly }[] = [];
+  let remaining = newAmount;
+  for (const c of [...claims].sort(byAllocation)) {
+    if (remaining <= 0) break;
+    const amount = Math.min(c.amount, remaining, Math.max(0, left[c.unitId] ?? 0));
+    if (amount <= 0) continue;
+    out.push({ unitId: c.unitId, amount, allocationDate: c.allocationDate < entryDate ? entryDate : c.allocationDate });
+    left[c.unitId] = (left[c.unitId] ?? 0) - amount;
+    remaining -= amount;
+  }
+  return out;
+}
+
+export type BreakdownRow =
+  | { kind: "entry"; label: string; amount: number; date: DateOnly }
+  | { kind: "claim"; label: string; unitNumber: string; amount: number; date: DateOnly }
+  | { kind: "refund"; label: string; amount: number; date: DateOnly }
+  | { kind: "unallocated"; amount: number };
+
+/** 入出金の内訳の行（WinUI DescribeCashEntry）。未充当は正なら 額 − 充当 − 返金、負は 0。取り消した入金でも生きている充当だけで出す */
+export function cashEntryBreakdownRows(
+  e: { side: Side; amount: number; entryDate: DateOnly },
+  claims: readonly { unitNumber: string; amount: number; allocationDate: DateOnly }[],
+  refunds: readonly { amount: number; refundDate: DateOnly }[],
+): BreakdownRow[] {
+  const used = claims.reduce((a, c) => a + c.amount, 0) + refunds.reduce((a, r) => a + r.amount, 0);
+  return [
+    { kind: "entry", label: cashEntryKindLabel(e.side, e.amount), amount: e.amount, date: e.entryDate },
+    ...claims.map((c): BreakdownRow => ({
+      kind: "claim",
+      label: sideLabel(e.side),
+      unitNumber: c.unitNumber,
+      amount: c.amount,
+      date: c.allocationDate,
+    })),
+    ...refunds.map((r): BreakdownRow => ({
+      kind: "refund",
+      label: refundLabel(e.side),
+      amount: r.amount,
+      date: r.refundDate,
+    })),
+    { kind: "unallocated", amount: e.amount > 0 ? Math.max(0, e.amount - used) : 0 },
+  ];
+}
+
+/** 内訳の文（WinUI FormatCashEntryBreakdown。ダイアログの本文） */
+export function cashEntryBreakdownLines(side: Side, rows: readonly BreakdownRow[]): string[] {
+  const entry = rows.find((r) => r.kind === "entry");
+  const claims = rows.filter((r) => r.kind === "claim");
+  const refunds = rows.filter((r) => r.kind === "refund");
+  const unallocated = rows.find((r) => r.kind === "unallocated");
+  const lines: string[] = [];
+  if (entry) lines.push(`${entry.label} ${yen(entry.amount)}　${formatDateSlash(entry.date)}`);
+  const claimLabel = sideLabel(side);
+  if (claims.length > 0) {
+    lines.push(`充当（${claimLabel}）`);
+    for (const c of claims) lines.push(`  ${c.unitNumber}  ${yen(c.amount)}  ${formatDateSlash(c.date)}`);
+  } else lines.push(`充当（${claimLabel}） なし`);
+  if (refunds.length > 0) {
+    lines.push(refundLabel(side));
+    for (const r of refunds) lines.push(`  ${yen(r.amount)}  ${formatDateSlash(r.date)}`);
+  } else lines.push(`${refundLabel(side)} なし`);
+  lines.push(`未充当  ${yen(unallocated?.amount ?? 0)}`);
+  return lines;
+}
+
+// 3b の入力（誤りは 1 つだけ。path は []）
+export const RefundPartnerBalanceInput = z
+  .object({
+    partnerId: Id,
+    side: z.enum(["receivable", "payable"]),
+    amount: amountField,
+    refundDate: z.string(),
+    memo: z.string().optional(),
+  })
+  .superRefine((v, ctx) => {
+    const message =
+      !Number.isInteger(v.amount) || v.amount < 1
+        ? CASH_MESSAGES.refundNonPositive
+        : v.amount > INT32_MAX
+          ? CASH_MESSAGES.amountTooLarge
+          : !isDate(v.refundDate)
+            ? refundDateRequiredMessage(v.side)
+            : null;
+    if (message) ctx.addIssue({ code: "custom", message, path: [] });
+  })
+  .transform((v) => ({ ...v, refundDate: v.refundDate as DateOnly, memo: v.memo?.trim() || null }));
+export type RefundPartnerBalanceInput = z.infer<typeof RefundPartnerBalanceInput>;
+
+export const CancelCashEntryInput = z.object({ entryId: Id, cancelRefundIds: z.array(Id) });
+export type CancelCashEntryInput = z.infer<typeof CancelCashEntryInput>;
+
+export const ReplaceCashEntryInput = z
+  .object({
+    entryId: Id,
+    side: z.enum(["receivable", "payable"]),
+    amount: amountField,
+    entryDate: z.string(),
+    memo: z.string().optional(),
+    cancelRefundIds: z.array(Id),
+  })
+  .superRefine((v, ctx) => {
+    const message =
+      !Number.isInteger(v.amount) || v.amount === 0
+        ? CASH_MESSAGES.zeroAmount
+        : Math.abs(v.amount) > INT32_MAX
+          ? CASH_MESSAGES.amountTooLarge
+          : !isDate(v.entryDate)
+            ? entryDateRequiredMessage(v.side)
+            : null;
+    if (message) ctx.addIssue({ code: "custom", message, path: [] });
+  })
+  .transform((v) => ({ ...v, entryDate: v.entryDate as DateOnly, memo: v.memo?.trim() || null }));
+export type ReplaceCashEntryInput = z.infer<typeof ReplaceCashEntryInput>;

@@ -19,7 +19,6 @@ import {
   createSettlementUnit,
 } from "../entities/inventory-and-settlements";
 import type { SettlementEntry, SettlementUnit } from "../entities/inventory-and-settlements";
-import { cashEntryBreakdownClaimTotal, cashEntryBreakdownRefundTotal } from "../models/read-models";
 import type { InMemoryAppDataStore } from "../store/in-memory-app-data-store";
 import { purchase, sale, standardLine, TestCatalog } from "../testing/test-catalog";
 import * as PartnerActivityService from "./partner-activity-service";
@@ -816,25 +815,6 @@ describe("SettlementBalanceTests", () => {
     expect(store.findSettlement(refund.id)!.isCancelled).toBe(false);
   });
 
-  it("Refund_fifo_links_multiple_sources_in_full", () => {
-    const store = C.create();
-    receipt(store, "2026-08-01", 30000, null);
-    receipt(store, "2026-08-02", 20000, null);
-
-    SettlementBalanceService.refundPartnerBalance(
-      store,
-      C.CustomerId,
-      PartnerBalanceKind.UnallocatedReceipt,
-      50000,
-      "2026-08-10",
-    );
-
-    expect(balance(store)).toBe(0);
-    expect(store.refundAllocations.filter((a) => !a.isCancelled)).toHaveLength(2);
-    for (const source of store.settlements.filter((e) => e.amount > 0))
-      expect(SettlementBalanceService.unallocatedOf(store, source)).toBe(0);
-  });
-
   it("Refund_rejects_date_before_source_receipt", () => {
     const store = C.create();
     receipt(store, "2026-08-20", 50000, null);
@@ -849,23 +829,6 @@ describe("SettlementBalanceTests", () => {
       ),
     ).toThrow("返金日");
     expect(store.settlements.some((e) => e.amount < 0)).toBe(false);
-  });
-
-  it("Cash_entry_breakdown_includes_claim_refund_and_unallocated", () => {
-    const store = C.create();
-    const { receipt: r } = overpaidReceipt(store);
-    refund200000(store);
-
-    const breakdown = SettlementBalanceService.describeCashEntry(store, store.findSettlement(r.id)!);
-    expect(breakdown.amount).toBe(700000);
-    expect(breakdown.entryDate).toBe("2026-08-20");
-    expect(cashEntryBreakdownClaimTotal(breakdown)).toBe(500000);
-    expect(breakdown.claims).toHaveLength(1);
-    expect(breakdown.claims[0].allocationDate).toBe("2026-08-20");
-    expect(cashEntryBreakdownRefundTotal(breakdown)).toBe(200000);
-    expect(breakdown.refunds).toHaveLength(1);
-    expect(breakdown.refunds[0].refundDate).toBe("2026-08-21");
-    expect(breakdown.unallocated).toBe(0);
   });
 
   it("S16_cancel_rejects_when_related_refund_is_kept", () => {
@@ -912,26 +875,6 @@ describe("SettlementBalanceTests", () => {
   });
 
   describe("Web 版のみ", () => {
-    it("cash_entry_breakdown_rows_carry_label_amount_date", () => {
-      // C# にテストが無い FormatCashEntryBreakdown 相当の内訳。domain は行データで返し、書式は画面側
-      const store = C.create();
-      const { unit, receipt: r } = overpaidReceipt(store);
-      refund200000(store);
-      const rows = SettlementBalanceService.cashEntryBreakdownRows(store, store.findSettlement(r.id)!);
-      expect(rows).toEqual([
-        { kind: "entry", label: "入金", amount: 700000, date: "2026-08-20" },
-        {
-          kind: "claim",
-          label: "請求",
-          unitNumber: unitOf(store, unit.id).unitNumber,
-          amount: 500000,
-          date: "2026-08-20",
-        },
-        { kind: "refund", label: "返金", amount: 200000, date: "2026-08-21" },
-        { kind: "unallocated", amount: 0 },
-      ]);
-    });
-
     it("fk_linked_documents_follow_ef_rule", () => {
       // 前の状態が rev 1・DocumentIds [p1]、DB の紐づきは [p1, p2]
       const setup = () => {
