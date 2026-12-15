@@ -227,6 +227,41 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
     expect(await unitRow(u2.unitId)).toMatchObject({ allocatedTotal: 0, cashProgress: "unpaid" });
   });
 
+  it("入金の無い取引先: 充当がロックの文を終えた後に入金ができ、別の充当がそれをロックしたとき、先の充当はロックしていない入金を使わない（入金の充当は入金額まで）", async () => {
+    const s = await seedCustomer();
+    const u1 = await s.invoice("10");
+    const u2 = await s.invoice("10");
+    // 未充当の読み取り（ビューが返金充当の表を読む）で 2 つの充当を止める。入金のロックの文は表のロックに触れないので先に終わる
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const hold = holder.transaction(async (tx) => {
+      await tx.execute(sql`LOCK TABLE cash_refund_allocations IN ACCESS EXCLUSIVE MODE`);
+      locked();
+      await released;
+    });
+    await isLocked;
+    const first = settle(apply(a, u1.unitId, 1000)); // 入金のロックは 0 行
+    await waitForWaiters(1);
+    // 別の請求の過入金がコミットされた形（請求に充てていない入金 1,000）
+    const { entryId } = await seedCash(seed, {
+      side: "receivable",
+      partnerId: s.customerId,
+      amount: 1000,
+      entryDate: "2099-02-01",
+    });
+    const second = settle(apply(b, u2.unitId, 1000)); // この入金をロックする
+    await waitForWaiters(2);
+    release();
+    await hold;
+    const [r1, r2] = [await first, await second];
+
+    expect(r1.ok ? null : r1.error.message).toBe(CASH_MESSAGES.overBalance);
+    expect(r2.ok).toBe(true);
+    expect(await liveSum(eq(cashAllocations.cashEntryId, entryId))).toBe(1000);
+  });
+
   for (const cashFirst of [true, false]) {
     it(`入金 4,500 と販売の 5,000 → 4,000 の減額を同時（${cashFirst ? "入金" : "販売"}が先）: どちらの順でも充当 4,000・差額 0・未充当 500`, async () => {
       const s = await seedCustomer();

@@ -171,10 +171,11 @@ describe("postCash", () => {
     });
   });
 
-  test("Posted_cash_transaction_amount_is_not_rewritten・Billed_sale_increase_via_use_case_needs_settlement: 入金済の後に販売を増額 → 入金の行はそのまま・要精算。要精算の請求には登録できる", async () => {
+  test("Posted_cash_transaction_amount_is_not_rewritten・Billed_sale_increase_via_use_case_needs_settlement: 交付済・入金済の後に販売を増額 → 入金の行はそのまま・要精算・再交付必要。要精算の請求には登録できる", async () => {
     await withRollback(async (db) => {
       const s = await seedInvoices(db, "2098");
       const x = await s.invoice("100");
+      await setDeliveryStatus(USER, { id: x.unitId, version: 1, to: "delivered" }, db);
       await post(db, x.unitId, 10000);
       await x.edit("120");
       expect(await entriesOf(db, s.customerId)).toEqual([expect.objectContaining({ amount: 10000, cancelled: false })]);
@@ -183,6 +184,7 @@ describe("postCash", () => {
         difference: 2000,
         needsSettlement: true,
         hasBeenFullySettled: true,
+        deliveryStatus: "needs_redelivery",
       });
 
       await post(db, x.unitId, 2000, { entryDate: "2098-02-10" });
@@ -333,6 +335,39 @@ describe("postCash", () => {
       expect(await post(db, unit.id, unit.targetAmount, { entryDate: "2098-04-20" })).toEqual({ overpay: null });
       expect(await unitRow(db, unit.id)).toMatchObject({ cashProgress: "paid", difference: 0 });
       expect(await readPartnerBalance(db, customerId, "receivable")).toBe(0);
+    });
+  });
+
+  test("Pipeline_via_auto_create_then_cash（支払の半分）: 自動作成した支払に満額を出金 → 決済済み・未充当出金 0", async () => {
+    await withRollback(async (db) => {
+      const s = await seedBills(db);
+      const c = await seedCategory(db);
+      await savePurchase(
+        USER,
+        purchaseForm({
+          categoryId: c.categoryId,
+          partnerId: s.partnerId,
+          purchaseDate: "2098-03-10",
+          lines: [lineForm({ specId: c.specId, quantity: "80", unitPrice: "100", unitPriceTaxMode: "inclusive" })],
+        }),
+        db,
+      );
+      await autoCreateSettlementUnits(
+        USER,
+        AutoCreateInput.parse({
+          side: "payable",
+          from: "2098-03-01",
+          to: "2098-03-31",
+          selections: [{ partnerId: s.partnerId, categoryIds: [c.categoryId] }],
+        }),
+        "2098-04-15",
+        db,
+      );
+      const [unit] = await db.select().from(settlementUnits).where(eq(settlementUnits.partnerId, s.partnerId));
+      expect(unit).toMatchObject({ side: "payable", targetAmount: 8000, cashProgress: "unpaid" });
+      expect(await post(db, unit.id, 8000, { side: "payable", entryDate: "2098-04-20" })).toEqual({ overpay: null });
+      expect(await unitRow(db, unit.id)).toMatchObject({ cashProgress: "paid", difference: 0 });
+      expect(await readPartnerBalance(db, s.partnerId, "payable")).toBe(0);
     });
   });
 });
