@@ -3,7 +3,7 @@
 | 項目 | 内容 |
 |---|---|
 | 日付 | 2026-12-15 |
-| 状態 | 自走の仮決定（§10。`docs/findings.md` には F-059 として未起票） |
+| 状態 | 決定（[ADR 024](../../decisions/024-settlements-cash.md)。依頼者 2026-12-15。F-059 はクローズ） |
 | 前提 | [清算 1 の設計](2026-12-14-settlements-close-design.md)（ADR 022）、[清算 2 の設計](2026-12-14-settlements-pending-design.md)（ADR 023）、[P2 の UX 設計](2026-12-03-farmflow-web-p2-ux-design.md) §2・§5.1・§5.4・§7・§8（承認済み）、[データモデル](2026-12-05-data-model-redesign-design.md) §3.7・§4.4、ADR 006（F-013）・009・010 |
 | 申し送り | F-051（清算 3 へ）の 3 点は §4.4・§4.5・§8.2 で受ける |
 | 業務仕様の正 | `../FarmFlow/docs/requirements/functional/settlements.md`（以下 S.md）、`../FarmFlow/docs/specs/009-settlements.md`（以下 SPEC-009）、`glossary.md`:139-153、`open-questions.md` Q-032・Q-053・Q-054・Q-056・Q-062・Q-063・Q-067・Q-068 |
@@ -477,9 +477,9 @@ BalTests の `SettlementBalanceTests` 45 件・Web 版のみ 4 件と `CashDispl
 
 ## 10. 決めたこと・聞くこと（`docs/findings.md` に載せる）
 
-ADR はこの設計の仮決定を依頼者が決めた後に 024 として書く（清算 1・2 と同じ流れ）。
+依頼者が 2026-12-15 に決め、ADR 024 に書いた。下は決めたことの全部の記録（`docs/findings.md` の F-059 はクローズ）。清算 3b で増える判断は F-061 に載せる。
 
-### F-059 清算 3 の仮決定と依頼者に聞くこと（状態: 仮決定）
+### F-059 清算 3 で決めたことと依頼者に聞いたこと（状態: 決定。ADR 024。聞いた 11 点は推奨のとおり）
 
 自走の仮決定（このまま進める。変えるなら直すタスク）
 1. 入口は WinUI の置き場所（§3 案 A）。お金の配下の入金・出金のメニューは作らず、清算 4 の精算の画面で満たす
