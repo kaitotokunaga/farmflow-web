@@ -14,8 +14,10 @@ import {
 import { requireUser } from "@/platform/auth/require-user";
 
 import {
+  applyPartnerBalanceAction,
   deleteSettlementUnitAction,
   listSettlementCandidatesAction,
+  postCashAction,
   saveSettlementUnitAction,
   setDeliveryStatusAction,
 } from "@/app/(app)/settlement-actions";
@@ -36,13 +38,14 @@ export default async function PaymentDetailPage({ params, searchParams }: PagePr
   return (
     <>
       <SettlementForm
-        key={`${id}:${data.unit.version}`}
         data={data}
         today={today}
         save={saveSettlementUnitAction}
         remove={deleteSettlementUnitAction}
         setDelivery={setDeliveryStatusAction}
         listCandidates={listSettlementCandidatesAction}
+        postCash={postCashAction}
+        applyBalance={applyPartnerBalanceAction}
         listQuery={listQuery}
       />
       <EditPresence

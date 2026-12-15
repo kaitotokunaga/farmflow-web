@@ -6,8 +6,10 @@ import { getSettlementForm, SettlementForm } from "@/features/settlements";
 import { requireUser } from "@/platform/auth/require-user";
 
 import {
+  applyPartnerBalanceAction,
   deleteSettlementUnitAction,
   listSettlementCandidatesAction,
+  postCashAction,
   saveSettlementUnitAction,
   setDeliveryStatusAction,
 } from "@/app/(app)/settlement-actions";
@@ -24,6 +26,8 @@ export default async function NewPaymentPage() {
       remove={deleteSettlementUnitAction}
       setDelivery={setDeliveryStatusAction}
       listCandidates={listSettlementCandidatesAction}
+      postCash={postCashAction}
+      applyBalance={applyPartnerBalanceAction}
     />
   );
 }

@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
-
 import { deriveSettlementState } from "./settlement-close";
 import {
   applyBalanceCopy,
@@ -13,6 +11,7 @@ import {
   cashCardCopy,
   cashClosedCopy,
   cashEntryRowText,
+  cashAmountText,
   cashErrorCopy,
   defaultCashAmount,
   isCashClosed,
@@ -271,7 +270,9 @@ describe("PostCashInput", () => {
 
   it("0・小数・NaN は 0 の文言、int32 超えは大きすぎる", () => {
     for (const amount of [0, 1.5, Number.NaN]) expect(first({ ...ok, amount })?.message).toBe(CASH_MESSAGES.zeroAmount);
-    expect(first({ ...ok, amount: 2147483648 })?.message).toBe(AMOUNT_TOO_LARGE_MESSAGE);
+    // 入出金の場面は数量・単価に触れない文言（伝票の AMOUNT_TOO_LARGE_MESSAGE とは別）
+    expect(first({ ...ok, amount: 2147483648 })?.message).toBe("金額が大きすぎます。");
+    expect(CASH_MESSAGES.amountTooLarge).toBe("金額が大きすぎます。");
   });
 
   it("日付は side ごとの文言。負かつ日付なしは負が先", () => {
@@ -382,9 +383,23 @@ describe("文言", () => {
     });
     expect(neg.title).toBe("登録できません");
     expect(neg.description.endsWith(caption)).toBe(true);
+    expect(cashErrorCopy("receivable", { code: "invalid_input", message: CASH_MESSAGES.amountTooLarge })).toEqual({
+      title: "登録できません",
+      description: `${CASH_MESSAGES.amountTooLarge}\n${caption}`,
+    });
     expect(cashErrorCopy("receivable", { code: "rule_violation", message: CASH_MESSAGES.overBalance })).toEqual({
       title: "登録できません",
       description: `${CASH_MESSAGES.overBalance}\n内容を確認して、もう一度操作してください。`,
     });
+  });
+});
+
+describe("cashAmountText", () => {
+  it("数字と - だけを残す（小数点・カンマ・指数は打てない）", () => {
+    expect(cashAmountText("3,000")).toBe("3000");
+    expect(cashAmountText("1.5")).toBe("15");
+    expect(cashAmountText("1e3")).toBe("13");
+    expect(cashAmountText("-200")).toBe("-200");
+    expect(cashAmountText("")).toBe("");
   });
 });

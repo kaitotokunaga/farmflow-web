@@ -1,4 +1,4 @@
-// 責務: 請求／支払の Server Action（セッション → 入力の検証 → settlements のユースケース → 画面の読み直し）
+// 責務: 請求／支払と入金／出金の Server Action（セッション → 入力の検証 → settlements のユースケース → 画面の読み直し）
 "use server";
 
 import { z } from "zod";
@@ -8,11 +8,15 @@ import { todayJst } from "@/core/date-only";
 import { Id } from "@/core/id";
 import type { Overpay } from "@/core/overpay";
 import {
+  ApplyPartnerBalanceInput,
+  applyPartnerBalance,
   AutoCreateInput,
   autoCreateSettlementUnits,
   countUnpricedLines,
   DeleteSettlementUnitInput,
   listSettlementCandidates,
+  PostCashInput,
+  postCash,
   SaveSettlementUnitInput,
   saveSettlementUnit,
   SetDeliveryStatusInput,
@@ -32,7 +36,7 @@ export async function setDeliveryStatusAction(input: unknown): Promise<ActionRes
 
 export async function saveSettlementUnitAction(
   input: unknown,
-): Promise<ActionResult<{ id: string; unitNumber: string; version: number }>> {
+): Promise<ActionResult<{ id: string; unitNumber: string; version: number; overpay: Overpay | null }>> {
   const { userId } = await requireUser();
   return refreshOnOk(await handleAction(SaveSettlementUnitInput, input, (i) => saveSettlementUnit(userId, i)));
 }
@@ -60,4 +64,14 @@ export async function autoCreateSettlementUnitsAction(input: unknown): Promise<A
 export async function countUnpricedLinesAction(input: unknown): Promise<ActionResult<number>> {
   await requireUser();
   return handleAction(AutoCreateInput, input, (i) => countUnpricedLines(i));
+}
+
+export async function postCashAction(input: unknown): Promise<ActionResult<{ overpay: Overpay | null }>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(await handleAction(PostCashInput, input, (i) => postCash(userId, i)));
+}
+
+export async function applyPartnerBalanceAction(input: unknown): Promise<ActionResult<void>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(await handleAction(ApplyPartnerBalanceInput, input, (i) => applyPartnerBalance(userId, i)));
 }

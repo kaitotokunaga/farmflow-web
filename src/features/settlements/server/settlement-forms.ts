@@ -4,9 +4,12 @@ import "server-only";
 import { and, asc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 
 import { itemSpecLabel } from "@/core/list-query";
+import type { DateOnly } from "@/core/primitives";
 import type { RevisionPrice } from "@/core/unit-price";
 import { getDb, type Db } from "@/platform/db/client";
 import {
+  cashAllocations,
+  cashEntries,
   itemCategories,
   items,
   partners,
@@ -21,6 +24,7 @@ import {
   units,
 } from "@/platform/db/schema";
 
+import type { UnitAllocation } from "../rules/cash";
 import type { DeliveryStatus } from "../rules/delivery-status";
 import {
   needsStatusResetWarning,
@@ -42,9 +46,33 @@ import {
   readSourceDocuments,
   readTaxCategories,
 } from "./close-settlement-unit";
+import { readPartnerBalance, readUnitAllocations, sortableTime } from "./cash-state";
 import { listSettlementPartners } from "./settlement-list";
 
 type UnitRow = typeof settlementUnits.$inferSelect;
+type CashEntryRow = { id: string; entryDate: DateOnly; amount: number; memo: string | null; cancelled: boolean };
+
+/** 充当（取消を問わない）から辿った入金すべて（取り消した入金も）。WinUI FindCashEntries */
+function readUnitCashEntries(db: Db, unitId: string): Promise<CashEntryRow[]> {
+  return db
+    .select({
+      id: cashEntries.id,
+      entryDate: cashEntries.entryDate,
+      amount: cashEntries.amount,
+      memo: cashEntries.memo,
+      cancelled: cashEntries.cancelled,
+    })
+    .from(cashEntries)
+    .where(
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(cashAllocations)
+          .where(and(eq(cashAllocations.cashEntryId, cashEntries.id), eq(cashAllocations.settlementUnitId, unitId))),
+      ),
+    )
+    .orderBy(asc(cashEntries.entryDate), asc(sortableTime(cashEntries.createdAt)), asc(cashEntries.id));
+}
 
 export type SettlementFormData = {
   side: Side;
@@ -73,6 +101,15 @@ export type SettlementFormData = {
         printLayout: PrintLayout;
         /** id は保存済みの行の id（保存の入力に返すと、変えていない行は保存済みの金額のまま） */
         adjustments: (AdjustmentLine & { id: string })[];
+        /** 締めた金額の列（入出金の状態はこの額で出す） */
+        targetAmount: number;
+        difference: number;
+        /** 取引先の未充当（請求なら未充当入金、支払なら未充当出金） */
+        partnerBalance: number;
+        /** 取り消していない充当（サマリの入金額・残額） */
+        allocations: UnitAllocation[];
+        /** 充当（取消を問わない）から辿った入金すべて。入金日 → 作成時刻 → id（設計 §4.9） */
+        cashEntries: CashEntryRow[];
       });
   partners: { id: string; name: string }[];
   documents: SourceDocument[];
@@ -220,6 +257,11 @@ export async function getSettlementForm(
           statusResetWarning: await readStatusResetWarning(db, unit.id),
           printLayout: parseLayout(unit.printLayout),
           adjustments,
+          targetAmount: unit.targetAmount,
+          difference: unit.difference,
+          partnerBalance: await readPartnerBalance(db, unit.partnerId, side),
+          allocations: await readUnitAllocations(db, unit.id),
+          cashEntries: await readUnitCashEntries(db, unit.id),
         }
       : null,
     partners: partnerRows,

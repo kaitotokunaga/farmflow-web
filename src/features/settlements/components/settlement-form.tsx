@@ -1,6 +1,6 @@
 "use client";
 
-// 責務: 請求／支払の詳細（新規・編集）。基本情報・対象取引（選択のダイアログ）・調整項目・浮かぶサマリ・保存／キャンセル／削除・交付の切替（設計 §6.3・§6.4、WinUI SettlementUnitDetailPage）
+// 責務: 請求／支払の詳細（新規・編集）。基本情報・対象取引（選択のダイアログ）・調整項目・入金情報・浮かぶサマリ・保存／キャンセル／削除・交付の切替・入金／出金の登録と未充当の充当・過入金の知らせ（設計 §6、WinUI SettlementUnitDetailPage）
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import type { z } from "zod";
 
 import { BusyOverlay } from "@/components/form/busy-overlay";
 import { ConfirmDialog } from "@/components/form/confirm-dialog";
+import { OverpayNotice } from "@/components/form/overpay-notice";
 import { DANGER_BUTTON } from "@/components/form/danger";
 import { Field, FormMessage } from "@/components/form/field";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,17 @@ import { REDUCED_TAX_CATEGORY_ID } from "@/core/tax-categories";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
+import {
+  balanceApplyAmount,
+  balanceBandCopy,
+  canApplyBalance,
+  isCashClosed,
+  needsSettlementText,
+  noRoomCopy,
+  registerCashLabel,
+  SETTLE_LABEL,
+  settleWithCash,
+} from "../rules/cash";
 import { closeSettlement } from "../rules/settlement-close";
 import {
   CANNOT_UNINVOICE,
@@ -57,6 +69,9 @@ import {
 import { rateOn, type SourceDocument } from "../rules/version-content";
 import type { SettlementFormData } from "../server/settlement-forms";
 import { AdjustmentLines, type AdjustmentRow } from "./adjustment-lines";
+import { ApplyBalanceDialog, type ApplyBalance } from "./apply-balance-dialog";
+import { CashCard } from "./cash-card";
+import { CashEntryDialog, type PostCash } from "./cash-entry-dialog";
 import { DocumentLinesTable, DocumentPickerDialog, type ListCandidates } from "./document-picker-dialog";
 import { SettlementSummary } from "./settlement-summary";
 
@@ -67,18 +82,12 @@ type Amount = { sign: "add" | "subtract"; amount: number };
 
 const SEALS = Object.keys(SEAL_LABEL) as (keyof typeof SEAL_LABEL)[];
 
-export function SettlementForm({
-  data,
-  today,
-  save,
-  remove,
-  setDelivery,
-  listCandidates,
-  listQuery = "",
-}: {
+type Props = {
   data: SettlementFormData;
   today: string;
-  save: (input: RawSaveInput) => Promise<ActionResult<{ id: string; unitNumber: string; version: number }>>;
+  save: (
+    input: RawSaveInput,
+  ) => Promise<ActionResult<{ id: string; unitNumber: string; version: number; overpay: Overpay | null }>>;
   remove: (input: { id: string; version: number }) => Promise<ActionResult<{ overpay: Overpay | null }>>;
   setDelivery: (input: {
     id: string;
@@ -86,9 +95,50 @@ export function SettlementForm({
     to: "undelivered" | "delivered";
   }) => Promise<ActionResult<{ version: number }>>;
   listCandidates: ListCandidates;
+  postCash: PostCash;
+  applyBalance: ApplyBalance;
   /** 一覧の条件（検証済み）。戻る・削除のあとに一覧へ渡して条件を残す */
   listQuery?: string;
-}) {
+};
+type Notify = (overpay: Overpay, then?: () => void) => void;
+
+/**
+ * 版が上がると（保存・交付の切替）中身を作り直す。過入金の知らせはその外に持ち、保存で作り直しても消えない。
+ * 知らせを閉じてから移る（設計 §9.1 の 1）
+ */
+export function SettlementForm(props: Props) {
+  const [notice, setNotice] = useState<{ overpay: Overpay; then?: () => void } | null>(null);
+  const { unit } = props.data;
+  return (
+    <>
+      <SettlementFormBody
+        key={unit ? `${unit.id}:${unit.version}` : "new"}
+        {...props}
+        notify={(overpay, then) => setNotice({ overpay, then })}
+      />
+      <OverpayNotice
+        overpay={notice?.overpay ?? null}
+        onClose={() => {
+          setNotice(null);
+          notice?.then?.();
+        }}
+      />
+    </>
+  );
+}
+
+function SettlementFormBody({
+  data,
+  today,
+  save,
+  remove,
+  setDelivery,
+  listCandidates,
+  postCash,
+  applyBalance,
+  listQuery = "",
+  notify,
+}: Props & { notify: Notify }) {
   const router = useRouter();
   const { side, unit } = data;
   const label = sideLabel(side);
@@ -182,8 +232,17 @@ export function SettlementForm({
   } catch {
     close = null;
   }
+  // 入金額・残額は今の充当から（保存と同じ 2 回の計算）。バッジ・帯・カードは保存済みの状態の列（props）
   const lines = close
-    ? summaryLines(close)
+    ? summaryLines({
+        ...close,
+        state: settleWithCash({
+          targetAmount: close.amounts.targetAmount,
+          amountUnconfirmed: close.amounts.amountUnconfirmed,
+          hasBeenFullySettled: unit?.hasBeenFullySettled ?? false,
+          allocations: unit?.allocations ?? [],
+        }).state,
+      })
     : {
         subtotal: AMOUNT_TOO_LARGE_MESSAGE,
         subtotalByRate: [],
@@ -282,7 +341,9 @@ export function SettlementForm({
       const r = await save(input);
       if (r.ok) {
         toast.success(`${label}を保存しました。`);
-        router.push(detailHref(r.data.id));
+        const go = () => router.push(detailHref(r.data.id));
+        if (r.data.overpay) notify(r.data.overpay, go);
+        else go();
       } else if (r.error.message === RENUMBER_REQUIRED_MESSAGE) setDialog("renumber");
       else setErrors(toFormErrors(r.error));
     });
@@ -319,6 +380,43 @@ export function SettlementForm({
     });
   }
 
+  // 入出金（設計 §6.1）。値は保存済みの状態の列（props）。入出金の後は版が変わらないので画面は作り直さず、props だけが新しくなる
+  const cashClosed = unit === null || isCashClosed(unit);
+  const canApply =
+    unit !== null &&
+    canApplyBalance(side, {
+      balance: unit.partnerBalance,
+      difference: unit.difference,
+      cashProgress: unit.cashProgress,
+    });
+  const band = canApply
+    ? balanceBandCopy(side, unit.partnerBalance, balanceApplyAmount(unit.partnerBalance, unit.difference))
+    : null;
+  const [cashOpen, setCashOpen] = useState(false);
+  const [applyOpen, setApplyOpen] = useState(false);
+
+  /** 未確定の支払は画面が先に止める（サーバーの文言に頼らない） */
+  function blockedByWeight(action: "出金" | "充当") {
+    if (side !== "payable" || !amountUnconfirmed) return false;
+    const blocked = payableWeightBlocked(action);
+    toast.error(blocked.title, { description: `${blocked.fact}${blocked.caption}` });
+    return true;
+  }
+
+  function startCash() {
+    if (!blockedByWeight("出金")) setCashOpen(true);
+  }
+
+  function startApply() {
+    if (blockedByWeight("充当")) return;
+    if (balanceApplyAmount(unit!.partnerBalance, unit!.difference) <= 0) {
+      const c = noRoomCopy(side);
+      toast.error(c.title, { description: c.message });
+      return;
+    }
+    setApplyOpen(true);
+  }
+
   const deleteCopy = deleteConfirmCopy(side);
   const resetCopy = statusResetWarningCopy(side);
   const deliveryCopy = deliveryToggleCopy(side, deliveryTo);
@@ -336,6 +434,10 @@ export function SettlementForm({
             </Button>
           </>
         )}
+        {/* 新規・クローズ扱いでは押せない（要精算中は押せる）。直しかけでも押せる */}
+        <Button type="button" variant="outline" disabled={pending || cashClosed} onClick={startCash}>
+          {registerCashLabel(side)}
+        </Button>
         <Button type="button" variant="outline" disabled={pending} onClick={() => setDialog("cancel")}>
           キャンセル
         </Button>
@@ -344,6 +446,42 @@ export function SettlementForm({
         </Button>
       </div>
       <FormMessage message={errors.message} />
+
+      {unit?.needsSettlement && (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-2 text-sm text-destructive sm:flex-row sm:items-center"
+        >
+          <p className="flex-1">
+            <span className="mr-2 font-semibold">要精算</span>
+            {needsSettlementText(side, unit.difference)}
+          </p>
+          <Button type="button" size="sm" className="self-end sm:self-auto" disabled={pending} onClick={startCash}>
+            {SETTLE_LABEL}
+          </Button>
+        </div>
+      )}
+      {band && (
+        <div
+          role="status"
+          className="flex flex-col gap-2 rounded-lg border border-notice-border bg-notice px-4 py-2 text-sm text-notice-foreground sm:flex-row sm:items-center"
+        >
+          <p className="flex-1">
+            <span className="mr-2 font-semibold">{band.title}</span>
+            {band.text}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="self-end sm:self-auto"
+            disabled={pending}
+            onClick={startApply}
+          >
+            {band.confirmLabel}
+          </Button>
+        </div>
+      )}
 
       <section aria-label="基本情報" className="flex flex-col gap-4 rounded-xl border bg-card p-4">
         <div
@@ -359,6 +497,8 @@ export function SettlementForm({
               id="unit-partner"
               value={header.partnerId}
               aria-invalid={!!errors.fields.partnerId}
+              // 充当のある請求／支払は取引先を変えられない（サーバーも止める）
+              disabled={(unit?.allocations.length ?? 0) > 0}
               onChange={(e) => selectPartner(e.target.value)}
             >
               <option value="">（選択）</option>
@@ -469,6 +609,8 @@ export function SettlementForm({
         onRemove={(key) => setRows((rs) => rs.filter((r) => r.key !== key))}
       />
 
+      <CashCard side={side} unit={unit} canApply={canApply} onApply={startApply} />
+
       {unit && (
         <div>
           <Button type="button" className={DANGER_BUTTON} disabled={pending} onClick={() => setDialog("delete")}>
@@ -499,6 +641,28 @@ export function SettlementForm({
             setPicker(false);
           }}
           onClose={() => setPicker(false)}
+        />
+      )}
+      {unit && cashOpen && (
+        <CashEntryDialog
+          side={side}
+          unit={unit}
+          postCash={postCash}
+          onDone={(overpay) => {
+            setCashOpen(false);
+            if (overpay) notify(overpay);
+          }}
+          onClose={() => setCashOpen(false)}
+        />
+      )}
+      {unit && applyOpen && (
+        <ApplyBalanceDialog
+          side={side}
+          unit={unit}
+          balance={unit.partnerBalance}
+          applyBalance={applyBalance}
+          onDone={() => setApplyOpen(false)}
+          onClose={() => setApplyOpen(false)}
         />
       )}
 

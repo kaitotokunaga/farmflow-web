@@ -21,9 +21,17 @@ import {
   USER,
 } from "@/testing/purchase-fixtures";
 import { seedPurchaseLine } from "@/testing/sales-fixtures";
-import { seedAdjustmentCategory, seedCash, seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
+import {
+  seedAdjustmentCategory,
+  seedCash,
+  seedInvoices,
+  seedPurchase,
+  settlementForm,
+} from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
+import { PostCashInput } from "../rules/cash";
+import { postCash } from "./post-cash";
 import { saveSettlementUnit } from "./save-settlement-unit";
 import { setDeliveryStatus } from "./set-delivery-status";
 import { getSettlementForm, listSettlementCandidates, readStatusResetWarning } from "./settlement-forms";
@@ -188,6 +196,72 @@ describe("readStatusResetWarning と入金（設計 §4.5）", () => {
       expect(await readStatusResetWarning(db, r.id)).toBe(true);
       await db.update(cashEntries).set({ cancelled: true }).where(eq(cashEntries.id, entryId));
       expect(await readStatusResetWarning(db, r.id)).toBe(false);
+    });
+  });
+});
+
+describe("getSettlementForm の入金（設計 §4.9）", () => {
+  test("入金情報は充当（取消を問わない）から辿った入金すべてを入金日の順に。未充当・取り消していない充当・差額", async () => {
+    await withRollback(async (db) => {
+      const s = await seedInvoices(db, "2098");
+      const { unitId, edit } = await s.invoice("50");
+      // 取り消した 1,000 の入金（充当も取消）。状態の列は書かない
+      const cancelled = await seedCash(db, {
+        side: "receivable",
+        partnerId: s.customerId,
+        amount: 1000,
+        entryDate: "2098-02-01",
+        unitId,
+      });
+      await db.update(cashEntries).set({ cancelled: true }).where(eq(cashEntries.id, cancelled.entryId));
+      await db.update(cashAllocations).set({ cancelled: true }).where(eq(cashAllocations.id, cancelled.allocationId!));
+      await postCash(
+        USER,
+        PostCashInput.parse({
+          unitId,
+          side: "receivable",
+          amount: 7000,
+          entryDate: "2098-02-03",
+          memo: "振込",
+        }),
+        db,
+      );
+
+      const u = (await getSettlementForm("receivable", unitId, db))!.unit!;
+      expect(u.targetAmount).toBe(5000);
+      expect(u.difference).toBe(0);
+      expect(u.partnerBalance).toBe(2000);
+      expect(u.allocations).toEqual([expect.objectContaining({ amount: 5000 })]);
+      expect(u.cashEntries).toEqual([
+        { id: cancelled.entryId, entryDate: "2098-02-01", amount: 1000, memo: null, cancelled: true },
+        { id: expect.any(String), entryDate: "2098-02-03", amount: 7000, memo: "振込", cancelled: false },
+      ]);
+
+      // 4,000 に減らして締め直す → 超過の充当は外れる（取消＋残す行）が、入金の行は同じ 2 行のまま
+      await edit("40");
+      const after = (await getSettlementForm("receivable", unitId, db))!.unit!;
+      expect(after.targetAmount).toBe(4000);
+      expect(after.partnerBalance).toBe(3000);
+      expect(after.allocations).toEqual([expect.objectContaining({ amount: 4000 })]);
+      expect(after.cashEntries.map((e) => [e.amount, e.cancelled])).toEqual([
+        [1000, true],
+        [7000, false],
+      ]);
+    });
+  });
+
+  test("新しい請求は入金なし・差額は対象額・未充当は 0", async () => {
+    await withRollback(async (db) => {
+      const s = await seedInvoices(db, "2098");
+      const { unitId } = await s.invoice("30");
+      const u = (await getSettlementForm("receivable", unitId, db))!.unit!;
+      expect(u).toMatchObject({
+        targetAmount: 3000,
+        difference: 3000,
+        partnerBalance: 0,
+        allocations: [],
+        cashEntries: [],
+      });
     });
   });
 });

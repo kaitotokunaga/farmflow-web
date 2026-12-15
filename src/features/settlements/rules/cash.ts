@@ -4,7 +4,6 @@ import { z } from "zod";
 
 import { Decimal, formatN0 } from "@/core/decimal";
 import { formatDateSlash } from "@/core/date-only";
-import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 import { Id } from "@/core/id";
 import type { DateOnly } from "@/core/primitives";
 
@@ -129,6 +128,8 @@ export const CASH_MESSAGES = {
   nonPositive: "充てる金額は0より大きくしてください。",
   zeroAmount: "金額は0より大きい値を入力してください。",
   allocationDateRequired: "充当日を入力してください。",
+  // 伝票の AMOUNT_TOO_LARGE_MESSAGE（数量と単価）は入出金に合わないので別の文言（Web で足した）
+  amountTooLarge: "金額が大きすぎます。",
 } as const;
 export const negativeCashMessage = (side: Side) =>
   side === "receivable"
@@ -218,7 +219,7 @@ export function cashErrorCopy(
 ): { title: string; description: string } {
   const missing = [CASH_MESSAGES.zeroAmount, entryDateRequiredMessage(side), CASH_MESSAGES.allocationDateRequired];
   if (missing.includes(e.message)) return { title: "入力不足", description: `${e.message}\n${INPUT_ERROR_CAPTION}` };
-  if (e.message === negativeCashMessage(side))
+  if (e.message === negativeCashMessage(side) || e.message === CASH_MESSAGES.amountTooLarge)
     return { title: "登録できません", description: `${e.message}\n${INPUT_ERROR_CAPTION}` };
   return { title: "登録できません", description: `${e.message}\n内容を確認して、もう一度操作してください。` };
 }
@@ -244,7 +245,7 @@ export const PostCashInput = z
         : !Number.isInteger(v.amount) || v.amount === 0
           ? CASH_MESSAGES.zeroAmount
           : v.amount > INT32_MAX
-            ? AMOUNT_TOO_LARGE_MESSAGE
+            ? CASH_MESSAGES.amountTooLarge
             : !isDate(v.entryDate)
               ? entryDateRequiredMessage(v.side)
               : null;
@@ -271,3 +272,6 @@ export const ApplyPartnerBalanceInput = z
   })
   .transform((v) => ({ ...v, allocationDate: v.allocationDate as DateOnly }));
 export type ApplyPartnerBalanceInput = z.infer<typeof ApplyPartnerBalanceInput>;
+
+/** 金額の欄に打てる文字。整数だけ（小数点・カンマなどは落とす）。負の文言を出すため「-」は残す */
+export const cashAmountText = (text: string): string => text.replace(/[^0-9-]/g, "");
