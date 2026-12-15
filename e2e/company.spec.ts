@@ -106,10 +106,6 @@ test("組織情報を必須で止め、保存して開き直すと欄が分か�
     await page.getByLabel("登録番号").fill("1234567890123");
     await page.getByRole("button", { name: "保存" }).click();
     await expect(page.getByText("組織情報を保存しました。")).toBeVisible();
-    await page.screenshot({
-      path: "C:/Users/Tokunaga/AppData/Local/Temp/claude/s/628065157350/scratchpad/company-form.png",
-      fullPage: true,
-    });
   } finally {
     // 元の値へ戻す（行が無かった DB では必須を満たせないので、そのまま）
     if (hadRow) {

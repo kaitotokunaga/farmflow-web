@@ -1,7 +1,7 @@
 "use client";
 
 // 責務: 取引先詳細の入出金の行のダイアログ（設計 §6.5、WinUI PAD.xaml.cs:304-585）。取り消していない行は修正・関連の返金の問い・取消の確認、
-//       取り消した行は内容だけ。閉じる・成功で closeHref（?entry= なし）へ移る。成功の後に読み直した detail で開き直さないよう、閉じた状態を持つ
+//       取り消した行は内容だけ。閉じる・成功で closeHref（?entry= なし）へ移る。衝突・取消済の誤りも閉じて読み直す。成功の後に読み直した detail で開き直さないよう、閉じた状態を持つ
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -23,10 +23,12 @@ import {
   CancelCashEntryInput,
   cancelConfirmCopy,
   CASH_BUSY,
+  CASH_MESSAGES,
   cashAmountFromField,
   cashEditCopy,
   cashEntryBreakdownLines,
   cashEntryBreakdownRows,
+  cashEntrySeen,
   cashErrorCopy,
   cashSummaryTitle,
   relatedRefundCopy,
@@ -66,6 +68,8 @@ export function CashEditDialog({
   const [amount, setAmount] = useState(String(detail.amount));
   const [memo, setMemo] = useState(detail.memo ?? "");
   const [pending, startTransition] = useTransition();
+  // 開いた時点に見た充当先と関連の返金。server はこれに無いものが増えていたら衝突で止める
+  const [seen] = useState(() => cashEntrySeen(detail));
 
   const close = () => {
     setStep("done");
@@ -85,6 +89,7 @@ export function CashEditDialog({
     entryDate,
     memo,
     cancelRefundIds,
+    ...seen,
   });
 
   /** 問い・確認は閉じて修正のダイアログの上で待つ（二度押しさせない） */
@@ -95,9 +100,11 @@ export function CashEditDialog({
       const r =
         kind === "replace"
           ? await replace(replaceInput(cancelRefundIds))
-          : await cancel({ entryId: detail.id, cancelRefundIds });
+          : await cancel({ entryId: detail.id, cancelRefundIds, ...seen });
       if (!r.ok) {
         fail(r.error);
+        // 衝突・取消済は古い内訳のまま開いておかない（閉じて読み直す）。不足・日付などは直して押し直せるよう残す
+        if (r.error.code === "conflict" || r.error.message === CASH_MESSAGES.alreadyCancelled) close();
       } else if (r.data.overpay) {
         setStep("done");
         setOverpay(r.data.overpay);

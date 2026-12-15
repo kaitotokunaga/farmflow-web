@@ -338,7 +338,7 @@ export type CashEntryDetail = {
   memo: string | null;
   cancelled: boolean;
   /** 取り消していない充当（充当日 → 作成時刻 → id） */
-  claims: { unitNumber: string; amount: number; allocationDate: DateOnly }[];
+  claims: { unitId: string; unitNumber: string; amount: number; allocationDate: DateOnly }[];
   /** この入金を原資とする取り消していない返金充当（作成時刻 → id）。日付は返金の入金日 */
   refunds: { amount: number; refundDate: DateOnly }[];
   /** 関連の返金（修正・取消の問いに使う） */
@@ -364,6 +364,7 @@ export async function getCashEntryDetail(entryId: string, db: Db = getDb()): Pro
   const [claims, refunds, related] = await Promise.all([
     db
       .select({
+        unitId: settlementUnits.id,
         unitNumber: settlementUnits.unitNumber,
         amount: cashAllocations.amount,
         allocationDate: cashAllocations.allocationDate,
@@ -380,7 +381,14 @@ export async function getCashEntryDetail(entryId: string, db: Db = getDb()): Pro
       .select({ amount: cashRefundAllocations.amount, refundDate: refundEntries.entryDate })
       .from(cashRefundAllocations)
       .innerJoin(refundEntries, eq(refundEntries.id, cashRefundAllocations.refundEntryId))
-      .where(and(eq(cashRefundAllocations.sourceEntryId, entryId), eq(cashRefundAllocations.cancelled, false)))
+      // 返金の入金そのものが取り消されていれば出さない（WinUI SBS:1491）
+      .where(
+        and(
+          eq(cashRefundAllocations.sourceEntryId, entryId),
+          eq(cashRefundAllocations.cancelled, false),
+          eq(refundEntries.cancelled, false),
+        ),
+      )
       .orderBy(asc(sortableTime(cashRefundAllocations.createdAt)), asc(cashRefundAllocations.id)),
     readRelatedRefunds(db, entryId),
   ]);

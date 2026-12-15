@@ -29,7 +29,7 @@ export async function replaceCashEntry(
   db: Db = getDb(),
 ): Promise<{ id: string; overpay: Overpay | null }> {
   return runInTransaction(db, userId, async (tx) => {
-    const { entry, related, unitIds } = await lockCashEntryScope(tx, input.entryId);
+    const { entry, related, unitIds } = await lockCashEntryScope(tx, input.entryId, input);
     if (entry.side !== input.side) throw notFound();
     const before = await readPartnerBalance(tx, entry.partnerId, entry.side);
 

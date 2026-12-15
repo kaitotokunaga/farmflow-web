@@ -27,8 +27,10 @@ import {
   seedCash,
   seedInvoices,
   seedPurchase,
+  seenOf,
   settlementForm,
 } from "@/testing/settlement-fixtures";
+import { CANCEL_MARK } from "@/platform/tx/cancel-mark";
 import { withRollback } from "@/testing/with-rollback";
 
 import { CancelCashEntryInput, PostCashInput, RefundPartnerBalanceInput } from "../rules/cash";
@@ -312,12 +314,20 @@ describe("getCashEntryDetail", () => {
         entryDate: "2098-08-20",
         memo: entry.memo,
         cancelled: false,
-        claims: [{ unitNumber: unit.unitNumber, amount: 500000, allocationDate: "2098-08-20" }],
+        claims: [{ unitId: x.unitId, unitNumber: unit.unitNumber, amount: 500000, allocationDate: "2098-08-20" }],
         refunds: [{ amount: 200000, refundDate: "2098-08-21" }],
         related: [{ id: refund.id, amount: -200000 }],
       });
 
-      await cancelCashEntry(USER, CancelCashEntryInput.parse({ entryId: entry.id, cancelRefundIds: [refund.id] }), db);
+      await cancelCashEntry(
+        USER,
+        CancelCashEntryInput.parse({
+          entryId: entry.id,
+          cancelRefundIds: [refund.id],
+          ...(await seenOf(db, entry.id)),
+        }),
+        db,
+      );
       expect(await getCashEntryDetail(entry.id, db)).toMatchObject({
         cancelled: true,
         claims: [],
@@ -325,6 +335,34 @@ describe("getCashEntryDetail", () => {
         related: [],
       });
       expect(await getCashEntryDetail(crypto.randomUUID(), db)).toBeNull();
+    });
+  });
+
+  test("返金の入金そのものが取り消されていれば（返金充当は生きている旧データ）、内訳の返金に出さない（WinUI SBS:1491）", async () => {
+    await withRollback(async (db) => {
+      const s = await seedInvoices(db, "2098");
+      const x = await s.invoice("10");
+      const entryId = await seedCash(db, {
+        side: "receivable",
+        partnerId: s.customerId,
+        amount: 3000,
+        entryDate: "2098-08-20",
+        unitId: x.unitId,
+        allocated: 1000,
+      }).then((r) => r.entryId);
+      await refundPartnerBalance(
+        USER,
+        RefundPartnerBalanceInput.parse({
+          partnerId: s.customerId,
+          side: "receivable",
+          amount: 500,
+          refundDate: "2098-08-21",
+        }),
+        db,
+      );
+      expect((await getCashEntryDetail(entryId, db))!.refunds).toHaveLength(1);
+      await db.update(cashEntries).set(CANCEL_MARK).where(lt(cashEntries.amount, 0));
+      expect((await getCashEntryDetail(entryId, db))!.refunds).toEqual([]);
     });
   });
 });

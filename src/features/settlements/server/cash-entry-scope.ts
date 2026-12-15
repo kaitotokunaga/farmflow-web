@@ -1,6 +1,7 @@
 // 責務: 入金／出金から始まる取消・修正のロック（設計 §5.4）。取消・修正は必ずここを通す。
 //       ① ロックせずに充当先と関連の返金を読む → ② 充当先を ID 昇順でロック → ③ 入金と関連の返金を ID 昇順でロック → ④ 読み直す。
-//       取消済は「すでに取り消されています。」、①に無い充当先・関連の返金が増えていれば衝突。充当・返金充当の行は呼び手が④の後に読む
+//       取消済は「すでに取り消されています。」、①に無い充当先・関連の返金が増えていれば衝突。画面が見ていない（seen* に無い）生きている充当の先・関連の返金があっても衝突
+//       （画面を開いた後の充当・返金を黙って外さない・聞いていない返金で止めない）。充当・返金充当の行は呼び手が④の後に読む
 import "server-only";
 
 import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
@@ -97,7 +98,10 @@ export async function cancelCashRows(tx: Db, ids: string[]): Promise<void> {
     .where(and(inArray(cashEntries.id, ids), eq(cashEntries.cancelled, false)));
 }
 
-export async function lockCashEntryScope(tx: Db, entryId: string): Promise<CashEntryScope> {
+/** 画面が開いたときに見たもの（CancelCashEntryInput・ReplaceCashEntryInput の seen*） */
+export type CashEntrySeen = { seenUnitIds: readonly string[]; seenRefundIds: readonly string[] };
+
+export async function lockCashEntryScope(tx: Db, entryId: string, seen: CashEntrySeen): Promise<CashEntryScope> {
   const first = await readScope(tx, entryId);
   if (!first) throw notFound();
   if (first.unitIds.length > 0) {
@@ -121,6 +125,18 @@ export async function lockCashEntryScope(tx: Db, entryId: string): Promise<CashE
   // ①の後に取り消された返金は落ちるだけ。増えたもの（ロックしていない請求／支払・返金）は衝突
   const knownRelated = new Set(first.related.map((r) => r.id));
   if (now.unitIds.some((id) => !first.unitIds.includes(id)) || now.related.some((r) => !knownRelated.has(r.id)))
+    throw conflict();
+  // 画面が見ていないものが増えていれば衝突（減っているだけなら通す）
+  const liveUnitIds = (
+    await tx
+      .selectDistinct({ id: cashAllocations.settlementUnitId })
+      .from(cashAllocations)
+      .where(and(eq(cashAllocations.cashEntryId, entryId), eq(cashAllocations.cancelled, false)))
+  ).map((u) => u.id);
+  if (
+    liveUnitIds.some((id) => !seen.seenUnitIds.includes(id)) ||
+    now.related.some((r) => !seen.seenRefundIds.includes(r.id))
+  )
     throw conflict();
   const { id, side, partnerId, amount, entryDate, memo } = now.entry;
   return { entry: { id, side, partnerId, amount, entryDate, memo }, related: now.related, unitIds: now.unitIds };

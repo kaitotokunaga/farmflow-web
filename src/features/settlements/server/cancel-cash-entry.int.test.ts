@@ -12,7 +12,8 @@ import {
   settlementUnitVersions,
 } from "@/platform/db/schema";
 import { lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
-import { seedCash, seedInvoices, settlementForm } from "@/testing/settlement-fixtures";
+import { seedCash, seedInvoices, seenOf, settlementForm } from "@/testing/settlement-fixtures";
+import { CONFLICT_MESSAGE } from "@/platform/errors";
 import { withRollback } from "@/testing/with-rollback";
 
 import {
@@ -32,8 +33,18 @@ import { saveSettlementUnit } from "./save-settlement-unit";
 const unitRow = async (db: Db, id: string) =>
   (await db.select().from(settlementUnits).where(eq(settlementUnits.id, id)))[0];
 const entryRow = async (db: Db, id: string) => (await db.select().from(cashEntries).where(eq(cashEntries.id, id)))[0];
-const cancel = (db: Db, entryId: string, cancelRefundIds: string[] = []) =>
-  cancelCashEntry(USER, CancelCashEntryInput.parse({ entryId, cancelRefundIds }), db);
+/** seen を渡さなければ、今その入金を開いた画面が見るもの */
+const cancel = async (
+  db: Db,
+  entryId: string,
+  cancelRefundIds: string[] = [],
+  seen?: Awaited<ReturnType<typeof seenOf>>,
+) =>
+  cancelCashEntry(
+    USER,
+    CancelCashEntryInput.parse({ entryId, cancelRefundIds, ...(seen ?? (await seenOf(db, entryId))) }),
+    db,
+  );
 /** 請求／支払から入金を登録し、その入金の id を返す */
 async function post(db: Db, unitId: string, amount: number, entryDate = "2098-08-20") {
   const { partnerId } = await unitRow(db, unitId);
@@ -263,6 +274,59 @@ describe("cancelCashEntry", () => {
       expect(await cancel(db, entryId)).toEqual({ overpay: null });
       expect(await unitRow(db, u.id)).toEqual(before);
       expect(await readPartnerBalance(db, partnerId, "payable")).toBe(0);
+    });
+  });
+
+  // 画面（?entry=）を開いた後に増えたもの（Review Focus 2）
+  test("画面が見ていない充当先がある（開いた後に未充当を別の請求へ充当）: 衝突で止まり、何も書かない", async () => {
+    await withRollback(async (db) => {
+      const s = await seedInvoices(db, "2098");
+      const a = await s.invoice("10");
+      const entryId = await post(db, a.unitId, 3000);
+      const seen = await seenOf(db, entryId);
+      const b = await s.invoice("20");
+      await applyPartnerBalance(
+        USER,
+        ApplyPartnerBalanceInput.parse({
+          unitId: b.unitId,
+          side: "receivable",
+          amount: 500,
+          allocationDate: "2098-09-05",
+        }),
+        db,
+      );
+      const before = await liveAllocationCount(db);
+      await expect(cancel(db, entryId, [], seen)).rejects.toMatchObject({
+        code: "conflict",
+        message: CONFLICT_MESSAGE,
+      });
+      expect((await entryRow(db, entryId)).cancelled).toBe(false);
+      expect(await liveAllocationCount(db)).toBe(before);
+      expect(await unitRow(db, b.unitId)).toMatchObject({ allocatedTotal: 500 });
+    });
+  });
+
+  test("画面が見ていない関連の返金がある（開いた後に返金）: 返すかを聞いていないので衝突で止まり、何も書かない", async () => {
+    await withRollback(async (db) => {
+      const s = await seedInvoices(db, "2098");
+      const x = await s.invoice("10");
+      const entryId = await post(db, x.unitId, 3000);
+      const seen = await seenOf(db, entryId);
+      const refundId = await refund(db, s.customerId, 500, "2098-08-21");
+      await expect(cancel(db, entryId, [refundId], seen)).rejects.toMatchObject({ code: "conflict" });
+      expect((await entryRow(db, entryId)).cancelled).toBe(false);
+      expect((await entryRow(db, refundId)).cancelled).toBe(false);
+    });
+  });
+
+  test("画面が見たものが減っているだけ（開いた後に関連の返金が取り消された）なら通る", async () => {
+    await withRollback(async (db) => {
+      const x = await overpaidAndRefunded(db);
+      const seen = await seenOf(db, x.entryId);
+      expect(seen.seenRefundIds).toEqual([x.refundId]);
+      await cancel(db, x.refundId);
+      await cancel(db, x.entryId, [x.refundId], seen);
+      expect((await entryRow(db, x.entryId)).cancelled).toBe(true);
     });
   });
 });

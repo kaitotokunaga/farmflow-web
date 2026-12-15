@@ -1,4 +1,4 @@
-// 責務: 取引先の画面と入出金の修正・取消・返金の主要フロー（過入金の知らせの［取引先を開く］→ 取引先詳細のカード → 返金 → 関連の返金がある入金の修正 → 取消 → 請求は未決済に戻る → 取引先一覧の絞り込みと 3 行 → 詳細へ、スマホの幅の修正のダイアログ）
+// 責務: 取引先の画面と入出金の修正・取消・返金の主要フロー（過入金の知らせの［取引先を開く］→ 取引先詳細のカード → 返金 → 関連の返金がある入金の修正 → 取消 → 請求は未決済に戻る → 取引先一覧の絞り込みと 3 行 → 詳細へ、スマホの幅の修正のダイアログ）。入口（返金の行・別の取引先の id・?entry= と ?refund= の重なり・取り消した id を URL で）
 import { expect, test, type Page } from "@playwright/test";
 
 import { logIn, requireE2eUser } from "./log-in";
@@ -145,5 +145,75 @@ test("取引先: 過入金 →［取引先を開く］→ 返金 → 関連の�
     await rows.getByRole("link", { name: `${s.customer} の詳細` }).click();
     await expect(page).toHaveURL(new RegExp(`/partners/${UUID}$`), { timeout: 30_000 });
     await expect(page.getByRole("heading", { name: s.customer })).toBeVisible();
+  });
+});
+
+test("取引先詳細の入口（Review Focus 3・5）: 返金の行は修正のダイアログ、別の取引先の入金 id は開かない、?entry= と ?refund= は重ねない、取り消した入金は URL で開いても内容だけ", async ({
+  page,
+}) => {
+  test.setTimeout(420_000);
+  await logIn(page);
+  const s = await seed(page);
+  await page.goto("/settings/partners");
+  await page.getByRole("link", { name: s.supplier }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/settings/partners/${UUID}$`), { timeout: 30_000 });
+  const supplierId = page.url().split("/").pop()!;
+  await createSales(page, s);
+  const invoice = await createInvoice(page, s.customer, await page.getByLabel("販売番号").inputValue());
+  await registerCash(page, invoice.target + 1000);
+  await overpayNotice(page).getByRole("button", { name: "取引先を開く" }).click();
+  await expect(page).toHaveURL(new RegExp(`/partners/${UUID}$`), { timeout: 30_000 });
+  const partnerUrl = page.url();
+
+  await page.getByRole("region", { name: "販売" }).getByRole("link", { name: "返金" }).click();
+  const refundDialog = page.getByRole("dialog", { name: "未充当入金の返金" });
+  await refundDialog.getByLabel("返金する金額（円）").fill("400");
+  await refundDialog.getByRole("button", { name: "返金", exact: true }).click();
+  await expect(refundDialog).toHaveCount(0, { timeout: 30_000 });
+  await expect(page).not.toHaveURL(/refund=/);
+
+  await test.step("返金の行（負）を押すと修正のダイアログ（額は -400）", async () => {
+    // カードの［返金］と同じ名前なので、ログの表の中から引く
+    await page.getByRole("table").getByRole("link", { name: "返金", exact: true }).click();
+    await expect(page).toHaveURL(/entry=/);
+    const edit = page.getByRole("dialog", { name: "入金の修正" });
+    await expect(edit.getByLabel("入金額（円）")).toHaveValue("-400");
+    await expect(edit.getByRole("button", { name: "この入金を取り消す" })).toBeVisible();
+    await edit.getByRole("button", { name: "キャンセル" }).click();
+    await expect(page).not.toHaveURL(/entry=/);
+  });
+
+  let entryId = "";
+  await test.step("入金の id を別の取引先（仕入先）の詳細の ?entry= に入れても何も開かない", async () => {
+    await logLink(page, "入金").click();
+    await expect(page).toHaveURL(/entry=/);
+    entryId = new URL(page.url()).searchParams.get("entry")!;
+    await page.goto(`/partners/${supplierId}?entry=${entryId}`);
+    await expect(page.getByRole("heading", { name: s.supplier })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
+  await test.step("?entry= と ?refund= を両方入れると入金の修正だけが出て、返金のダイアログは出ない", async () => {
+    await page.goto(`${partnerUrl}?entry=${entryId}&refund=receivable`);
+    await expect(page.getByRole("dialog", { name: "入金の修正" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "未充当入金の返金" })).toHaveCount(0);
+  });
+
+  await test.step("入金を取り消す（返金は返していない）→ その id を URL で直接開くと内容だけ（修正・取消のボタンが無い）", async () => {
+    await page.goto(`${partnerUrl}?entry=${entryId}`);
+    await page.getByRole("dialog", { name: "入金の修正" }).getByRole("button", { name: "この入金を取り消す" }).click();
+    const ask = page.getByRole("alertdialog", { name: "入金の取消" });
+    await ask.getByRole("radio", { name: /いいえ、返していない/ }).check();
+    await expect(ask.getByRole("button", { name: "取り消す" })).toBeEnabled({ timeout: 10_000 });
+    await ask.getByRole("button", { name: "取り消す" }).click();
+    await expect(ask).toHaveCount(0, { timeout: 30_000 });
+    await expect(page).not.toHaveURL(/entry=/);
+
+    await page.goto(`${partnerUrl}?entry=${entryId}`);
+    const summaryDialog = page.getByRole("dialog", { name: "入金の内容" });
+    await expect(summaryDialog).toBeVisible();
+    await expect(summaryDialog.getByRole("button", { name: "修正", exact: true })).toHaveCount(0);
+    await expect(summaryDialog.getByRole("button", { name: "この入金を取り消す" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "入金の修正" })).toHaveCount(0);
   });
 });

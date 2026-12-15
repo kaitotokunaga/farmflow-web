@@ -19,7 +19,7 @@ import { cashAllocations, cashEntries, partners, purchaseDocuments, settlementUn
 import { CANCEL_MARK } from "@/platform/tx/cancel-mark";
 import { insertSale, lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
 import { seedPurchaseLine } from "@/testing/sales-fixtures";
-import { seedCash, seedInvoices, seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
+import { seedCash, seedInvoices, seedPurchase, seenOf, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { PARTNER_LOG_KINDS, type PartnerLogFilter, type PartnerLogKind } from "../rules/partner-activity";
@@ -80,7 +80,11 @@ describe("PATests", () => {
       const s = await seedInvoices(db, "2098");
       const x = await s.invoice("10");
       const entryId = await post(db, x.unitId, 1000, "2098-08-20", "receivable");
-      await cancelCashEntry(USER, CancelCashEntryInput.parse({ entryId, cancelRefundIds: [] }), db);
+      await cancelCashEntry(
+        USER,
+        CancelCashEntryInput.parse({ entryId, cancelRefundIds: [], ...(await seenOf(db, entryId)) }),
+        db,
+      );
 
       const rows = await ofKind(db, s.customerId, "receipt");
       expect(rows).toHaveLength(1);
@@ -106,6 +110,7 @@ describe("PATests", () => {
           amount: 500000,
           entryDate: "2098-08-20",
           cancelRefundIds: [refundId],
+          ...(await seenOf(db, entryId)),
         }),
         db,
       );

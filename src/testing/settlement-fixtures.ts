@@ -2,7 +2,7 @@
 import type { DateOnly } from "@/core/primitives";
 import { savePurchase } from "@/features/purchases";
 import { saveSales } from "@/features/sales";
-import { saveSettlementUnit, SaveSettlementUnitInput } from "@/features/settlements";
+import { cashEntrySeen, getCashEntryDetail, saveSettlementUnit, SaveSettlementUnitInput } from "@/features/settlements";
 import type { Db } from "@/platform/db/client";
 import { cashAllocations, cashEntries } from "@/platform/db/schema";
 
@@ -141,4 +141,10 @@ export async function seedInvoices(db: Db, year: string) {
     return { unitId: u.id, edit };
   };
   return { ...c, customerId, supplierId, invoice };
+}
+
+/** 取消・修正の入力の seen*（画面が今その入金を開いたときに見るもの） */
+export async function seenOf(db: Db, entryId: string) {
+  const detail = await getCashEntryDetail(entryId, db);
+  return detail ? cashEntrySeen(detail) : { seenUnitIds: [], seenRefundIds: [] };
 }

@@ -29,7 +29,7 @@ import {
   units,
 } from "@/platform/db/schema";
 import { USER } from "@/testing/purchase-fixtures";
-import { seedCash, seedInvoices } from "@/testing/settlement-fixtures";
+import { seedCash, seedInvoices, seenOf } from "@/testing/settlement-fixtures";
 import { testDatabaseUrl } from "@/testing/test-database";
 
 import {
@@ -126,12 +126,24 @@ const refund = (db: Db, partnerId: string, amount: number) =>
     RefundPartnerBalanceInput.parse({ partnerId, side: "receivable", amount, refundDate: "2099-02-10" }),
     db,
   );
-const cancel = (db: Db, entryId: string) =>
-  cancelCashEntry(USER, CancelCashEntryInput.parse({ entryId, cancelRefundIds: [] }), db);
-const replace = (db: Db, entryId: string, amount: number) =>
+// seen は呼んだ時点（相手はロック待ちでまだコミットしていない）に画面が見るもの
+const cancel = async (db: Db, entryId: string) =>
+  cancelCashEntry(
+    USER,
+    CancelCashEntryInput.parse({ entryId, cancelRefundIds: [], ...(await seenOf(db, entryId)) }),
+    db,
+  );
+const replace = async (db: Db, entryId: string, amount: number) =>
   replaceCashEntry(
     USER,
-    ReplaceCashEntryInput.parse({ entryId, side: "receivable", amount, entryDate: "2099-02-01", cancelRefundIds: [] }),
+    ReplaceCashEntryInput.parse({
+      entryId,
+      side: "receivable",
+      amount,
+      entryDate: "2099-02-01",
+      cancelRefundIds: [],
+      ...(await seenOf(db, entryId)),
+    }),
     db,
   );
 /** その入金の取り消していない 請求充当 ＋ 原資としての返金充当 */

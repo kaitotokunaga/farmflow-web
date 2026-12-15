@@ -19,7 +19,7 @@ export async function cancelCashEntry(
   db: Db = getDb(),
 ): Promise<{ overpay: Overpay | null }> {
   return runInTransaction(db, userId, async (tx) => {
-    const { entry, related, unitIds } = await lockCashEntryScope(tx, input.entryId);
+    const { entry, related, unitIds } = await lockCashEntryScope(tx, input.entryId, input);
     const before = await readPartnerBalance(tx, entry.partnerId, entry.side);
     // 額は返金の行の全額（WinUI keepRefunds.Sum(r => -r.Amount)。返金充当の額ではない）
     const kept = keptRefunds(related, input.cancelRefundIds);

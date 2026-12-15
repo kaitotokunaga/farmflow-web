@@ -29,6 +29,7 @@ export { PendingClose } from "./components/pending-close";
 export {
   ApplyPartnerBalanceInput,
   CancelCashEntryInput,
+  cashEntrySeen,
   PostCashInput,
   RefundPartnerBalanceInput,
   ReplaceCashEntryInput,

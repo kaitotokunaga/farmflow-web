@@ -532,7 +532,19 @@ export const RefundPartnerBalanceInput = z
   .transform((v) => ({ ...v, refundDate: v.refundDate as DateOnly, memo: v.memo?.trim() || null }));
 export type RefundPartnerBalanceInput = z.infer<typeof RefundPartnerBalanceInput>;
 
-export const CancelCashEntryInput = z.object({ entryId: Id, cancelRefundIds: z.array(Id) });
+/** 画面が見た 生きている充当の先と関連の返金（seen*）。server はそれに無いものが増えていたら衝突で止める（開いた後の充当・返金を黙って外さない） */
+const seenFields = { seenUnitIds: z.array(Id), seenRefundIds: z.array(Id) };
+
+/** 内訳から seen* を作る（画面が開いた時点のもの） */
+export const cashEntrySeen = (d: {
+  claims: readonly { unitId: string }[];
+  related: readonly { id: string }[];
+}): { seenUnitIds: string[]; seenRefundIds: string[] } => ({
+  seenUnitIds: [...new Set(d.claims.map((c) => c.unitId))],
+  seenRefundIds: d.related.map((r) => r.id),
+});
+
+export const CancelCashEntryInput = z.object({ entryId: Id, cancelRefundIds: z.array(Id), ...seenFields });
 export type CancelCashEntryInput = z.infer<typeof CancelCashEntryInput>;
 
 export const ReplaceCashEntryInput = z
@@ -543,6 +555,7 @@ export const ReplaceCashEntryInput = z
     entryDate: z.string(),
     memo: z.string().optional(),
     cancelRefundIds: z.array(Id),
+    ...seenFields,
   })
   .superRefine((v, ctx) => {
     const message = !isDate(v.entryDate)

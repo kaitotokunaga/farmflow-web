@@ -37,6 +37,7 @@ import {
   cashEntryRowText,
   cashAmountFromField,
   cashErrorCopy,
+  cashEntrySeen,
   defaultCashAmount,
   isCashClosed,
   listCashBlocked,
@@ -486,6 +487,8 @@ describe("直しかけのバッジ（プレビューの settleWithCash の cashP
 
 const E1 = "bbbbbbbb-0000-4000-8000-000000000001";
 const R1 = "cccccccc-0000-4000-8000-000000000001";
+const U1 = "dddddddd-0000-4000-8000-000000000001";
+const U2 = "dddddddd-0000-4000-8000-000000000002";
 const R2 = "cccccccc-0000-4000-8000-000000000002";
 
 describe("SettlementBalanceTests", () => {
@@ -727,11 +730,29 @@ describe("RefundPartnerBalanceInput", () => {
 });
 
 describe("CancelCashEntryInput・ReplaceCashEntryInput", () => {
-  it("CancelCashEntryInput", () => {
-    expect(CancelCashEntryInput.safeParse({ entryId: E1, cancelRefundIds: [R1] }).success).toBe(true);
-    expect(CancelCashEntryInput.safeParse({ entryId: "x", cancelRefundIds: [] }).success).toBe(false);
+  const seen = { seenUnitIds: [U1], seenRefundIds: [R1] };
+  it("CancelCashEntryInput（画面が見た充当先と関連の返金は必須）", () => {
+    expect(CancelCashEntryInput.safeParse({ entryId: E1, cancelRefundIds: [R1], ...seen }).success).toBe(true);
+    expect(CancelCashEntryInput.safeParse({ entryId: "x", cancelRefundIds: [], ...seen }).success).toBe(false);
+    expect(CancelCashEntryInput.safeParse({ entryId: E1, cancelRefundIds: [] }).success).toBe(false);
+    expect(
+      CancelCashEntryInput.safeParse({ entryId: E1, cancelRefundIds: [], ...seen, seenUnitIds: ["x"] }).success,
+    ).toBe(false);
   });
-  const ok = { entryId: E1, side: "receivable", amount: 1000, entryDate: "2098-08-20", cancelRefundIds: [] };
+  it("ReplaceCashEntryInput も見たものが必須", () => {
+    expect(ReplaceCashEntryInput.safeParse({ ...ok, seenRefundIds: undefined }).success).toBe(false);
+    expect(ReplaceCashEntryInput.parse(ok)).toMatchObject(seen);
+  });
+  it("cashEntrySeen: 生きている充当の先（重ねない）と関連の返金の id", () => {
+    expect(
+      cashEntrySeen({
+        claims: [{ unitId: U1 }, { unitId: U2 }, { unitId: U1 }],
+        related: [{ id: R1 }],
+      }),
+    ).toEqual({ seenUnitIds: [U1, U2], seenRefundIds: [R1] });
+    expect(cashEntrySeen({ claims: [], related: [] })).toEqual({ seenUnitIds: [], seenRefundIds: [] });
+  });
+  const ok = { entryId: E1, side: "receivable", amount: 1000, entryDate: "2098-08-20", cancelRefundIds: [], ...seen };
   const first = (v: unknown) => {
     const r = ReplaceCashEntryInput.safeParse(v);
     return r.success ? null : r.error.issues[0].message;

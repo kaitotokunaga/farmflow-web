@@ -14,7 +14,7 @@ import {
 } from "@/platform/db/schema";
 import { NOT_FOUND_MESSAGE } from "@/platform/errors";
 import { lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
-import { seedCash, seedInvoices, settlementForm } from "@/testing/settlement-fixtures";
+import { seedCash, seedInvoices, seenOf, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import {
@@ -50,10 +50,18 @@ const unallocatedOf = async (db: Db, entryId: string) =>
 const versionCount = async (db: Db, unitId: string) =>
   (await db.select().from(settlementUnitVersions).where(eq(settlementUnitVersions.unitId, unitId))).length;
 
-const replace = (
+/** seen を渡さなければ、今その入金を開いた画面が見るもの */
+const replace = async (
   db: Db,
   entryId: string,
-  o: { amount: number; entryDate: string; memo?: string; cancelRefundIds?: string[]; side?: Side },
+  o: {
+    amount: number;
+    entryDate: string;
+    memo?: string;
+    cancelRefundIds?: string[];
+    side?: Side;
+    seen?: Awaited<ReturnType<typeof seenOf>>;
+  },
 ) =>
   replaceCashEntry(
     USER,
@@ -64,6 +72,7 @@ const replace = (
       entryDate: o.entryDate,
       memo: o.memo,
       cancelRefundIds: o.cancelRefundIds ?? [],
+      ...(o.seen ?? (await seenOf(db, entryId))),
     }),
     db,
   );
@@ -442,6 +451,22 @@ describe("replaceCashEntry", () => {
       expect(await liveAllocationsOf(db, r.id)).toMatchObject([{ amount: 800 }]);
       expect(await unitRow(db, x.unitId)).toMatchObject({ version: before.version });
       expect(await versionCount(db, x.unitId)).toBe(versions);
+    });
+  });
+
+  test("画面が見ていない充当先がある（開いた後に未充当を別の請求へ充当）: 衝突で止まり、何も書かない（Review Focus 2）", async () => {
+    await withRollback(async (db) => {
+      const s = await seedInvoices(db, "2098");
+      const a = await s.invoice("10");
+      const entryId = await post(db, a.unitId, 3000);
+      const seen = await seenOf(db, entryId);
+      const b = await s.invoice("20");
+      await apply(db, b.unitId, 500, "2098-09-05");
+      await expect(replace(db, entryId, { amount: 3000, entryDate: "2098-08-22", seen })).rejects.toMatchObject({
+        code: "conflict",
+      });
+      expect((await entryRow(db, entryId)).cancelled).toBe(false);
+      expect(await unitRow(db, b.unitId)).toMatchObject({ allocatedTotal: 500 });
     });
   });
 });
