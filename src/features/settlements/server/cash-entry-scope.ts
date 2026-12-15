@@ -3,12 +3,13 @@
 //       取消済は「すでに取り消されています。」、①に無い充当先・関連の返金が増えていれば衝突。充当・返金充当の行は呼び手が④の後に読む
 import "server-only";
 
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 
 import type { DateOnly } from "@/core/primitives";
 import type { Db } from "@/platform/db/client";
 import { cashAllocations, cashEntries, cashRefundAllocations, settlementUnits } from "@/platform/db/schema";
 import { BusinessError, conflict, notFound } from "@/platform/errors";
+import { CANCEL_MARK } from "@/platform/tx/cancel-mark";
 
 import { CASH_MESSAGES } from "../rules/cash";
 import type { Side } from "../rules/settlement-close";
@@ -68,6 +69,27 @@ async function readScope(tx: Db, entryId: string) {
       .orderBy(asc(settlementUnits.id))
   ).map((u) => u.id);
   return { entry, related: related.map(({ id, amount, entryDate }) => ({ id, amount, entryDate })), unitIds };
+}
+
+/** 入金／出金の行と、その請求充当・返金充当（原資側・返金側の両方）を取消マーク。lockCashEntryScope の④の後に呼ぶ（前に読んだ充当の id では取り消さない） */
+export async function cancelCashRows(tx: Db, ids: string[]): Promise<void> {
+  await tx
+    .update(cashAllocations)
+    .set(CANCEL_MARK)
+    .where(and(inArray(cashAllocations.cashEntryId, ids), eq(cashAllocations.cancelled, false)));
+  await tx
+    .update(cashRefundAllocations)
+    .set(CANCEL_MARK)
+    .where(
+      and(
+        or(inArray(cashRefundAllocations.sourceEntryId, ids), inArray(cashRefundAllocations.refundEntryId, ids)),
+        eq(cashRefundAllocations.cancelled, false),
+      ),
+    );
+  await tx
+    .update(cashEntries)
+    .set(CANCEL_MARK)
+    .where(and(inArray(cashEntries.id, ids), eq(cashEntries.cancelled, false)));
 }
 
 export async function lockCashEntryScope(tx: Db, entryId: string): Promise<CashEntryScope> {

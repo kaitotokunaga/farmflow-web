@@ -38,12 +38,14 @@ import {
   CASH_MESSAGES,
   PostCashInput,
   RefundPartnerBalanceInput,
+  ReplaceCashEntryInput,
 } from "../rules/cash";
 import { applyPartnerBalance } from "./apply-partner-balance";
 import { cancelCashEntry } from "./cancel-cash-entry";
 import { readPartnerBalance } from "./cash-state";
 import { postCash } from "./post-cash";
 import { refundPartnerBalance } from "./refund-partner-balance";
+import { replaceCashEntry } from "./replace-cash-entry";
 
 const url = testDatabaseUrl();
 const seed = createDb(url);
@@ -126,6 +128,12 @@ const refund = (db: Db, partnerId: string, amount: number) =>
   );
 const cancel = (db: Db, entryId: string) =>
   cancelCashEntry(USER, CancelCashEntryInput.parse({ entryId, cancelRefundIds: [] }), db);
+const replace = (db: Db, entryId: string, amount: number) =>
+  replaceCashEntry(
+    USER,
+    ReplaceCashEntryInput.parse({ entryId, side: "receivable", amount, entryDate: "2099-02-01", cancelRefundIds: [] }),
+    db,
+  );
 /** その入金の取り消していない 請求充当 ＋ 原資としての返金充当 */
 const usedOf = async (entryId: string) =>
   (await liveSum(eq(cashAllocations.cashEntryId, entryId))) +
@@ -495,6 +503,60 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
       expect(r1.ok).toBe(true);
       expect(message(r2)).toBe(refundFirst ? CONFLICT_MESSAGE : CASH_MESSAGES.refundOverBalance);
       expect((await balancesOf(s.customerId)).reduce((sum, e) => sum + e.unlinkedRefundAmount, 0)).toBe(0);
+    });
+  }
+
+  // ---- 3b: 修正（Task 3）----
+
+  for (const replaceFirst of [true, false]) {
+    it(`入金 3,000（請求 U1 に 1,000・未充当 2,000）の 1,000 への修正と U2 への充当を同時（${replaceFirst ? "修正" : "充当"}が先）: 後の方が止まり、知らない充当を外さない`, async () => {
+      const s = await seedCustomer();
+      const u1 = await s.invoice("10");
+      const u2 = await s.invoice("20");
+      const { entryId } = await seedCash(seed, {
+        side: "receivable",
+        partnerId: s.customerId,
+        amount: 3000,
+        entryDate: "2099-02-01",
+        unitId: u1.unitId,
+        allocated: 1000,
+      });
+      const doReplace = (): Promise<unknown> => replace(a, entryId, 1000);
+      const doApply = (): Promise<unknown> => apply(b, u2.unitId, 2000);
+      const [r1, r2] = await race(
+        lockEntry(entryId),
+        replaceFirst ? doReplace : doApply,
+        replaceFirst ? doApply : doReplace,
+      );
+      expect(r1.ok).toBe(true);
+      if (replaceFirst) {
+        expect(message(r2)).toBe(CASH_MESSAGES.overBalance);
+        expect(await liveSum(eq(cashAllocations.settlementUnitId, u2.unitId))).toBe(0);
+        expect(await liveSum(eq(cashAllocations.settlementUnitId, u1.unitId))).toBe(1000);
+      } else {
+        expect(message(r2)).toBe(CONFLICT_MESSAGE);
+        expect((await seed.select().from(cashEntries).where(eq(cashEntries.id, entryId)))[0].cancelled).toBe(false);
+        expect(await liveSum(eq(cashAllocations.settlementUnitId, u2.unitId))).toBe(2000);
+      }
+      expect((await balancesOf(s.customerId)).every((e) => e.unallocatedAmount >= 0)).toBe(true);
+    });
+  }
+
+  for (const refundFirst of [true, false]) {
+    it(`5,000 の請求に 7,000 の入金の 5,000 への修正と 2,000 の返金を同時（${refundFirst ? "返金" : "修正"}が先）: 後の方が止まり、繋がっていない返金を残さない`, async () => {
+      const { s, entryId } = await postedEntry("50", 7000);
+      const doReplace = (): Promise<unknown> => replace(a, entryId, 5000);
+      const doRefund = (): Promise<unknown> => refund(b, s.customerId, 2000);
+      const [r1, r2] = await race(
+        lockEntry(entryId),
+        refundFirst ? doRefund : doReplace,
+        refundFirst ? doReplace : doRefund,
+      );
+      expect(r1.ok).toBe(true);
+      expect(message(r2)).toBe(refundFirst ? CONFLICT_MESSAGE : CASH_MESSAGES.refundOverBalance);
+      const balances = await balancesOf(s.customerId);
+      expect(balances.reduce((sum, e) => sum + e.unlinkedRefundAmount, 0)).toBe(0);
+      expect(balances.every((e) => e.unallocatedAmount >= 0)).toBe(true);
     });
   }
 });

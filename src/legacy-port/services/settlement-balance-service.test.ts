@@ -8,8 +8,6 @@ import {
   CashProgressStatus,
   DeliveryStatus,
   PartnerActivityLogKind,
-  PartnerBalanceKind,
-  ReconciliationStatus,
   SettlementEntryKind,
   SettlementUnitKind,
 } from "../enums/domain-enums";
@@ -76,26 +74,6 @@ const deliveredReceivable = (s: Store, docId: string, number: string | null, iss
   return u;
 };
 const unitOf = (s: Store, id: string) => s.findSettlementUnit(id)!;
-const balance = (s: Store) =>
-  SettlementBalanceService.computePartnerBalance(s, C.CustomerId, PartnerBalanceKind.UnallocatedReceipt);
-
-const receipts = (s: Store, liveOnly = false) =>
-  s.settlements.filter((e) => e.kind === SettlementEntryKind.Receipt && (!liveOnly || !e.isCancelled));
-/** 売上 500000 の請求に 700000 を入金（過入金 200000）。S16／S17 などの共通 */
-function overpaidReceipt(s: Store) {
-  const sl = saleOf(s, "2026-08-01", "S-202608-001", 50, 10000, 500000);
-  s.upsertSales(sl);
-  const unit = deliveredReceivable(s, sl.id, null, null);
-  return { unit, receipt: SettlementBalanceService.postCash(s, unitOf(s, unit.id), 700000, "2026-08-20") };
-}
-const refund200000 = (s: Store) =>
-  SettlementBalanceService.refundPartnerBalance(
-    s,
-    C.CustomerId,
-    PartnerBalanceKind.UnallocatedReceipt,
-    200000,
-    "2026-08-21",
-  );
 
 /** 売上 10000・仕入 5000 と、それぞれの請求／支払（相殺のテストの共通） */
 function offsetPair(s: Store) {
@@ -574,33 +552,6 @@ describe("SettlementBalanceTests", () => {
     expect(source.deliveryStatus).toBe(DeliveryStatus.Delivered);
   });
 
-  it("Replace_cash_entry_cancels_original_and_posts_new", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 50, 10000, 500000);
-    store.upsertSales(sl);
-    const unit = deliveredReceivable(store, sl.id, null, null);
-    const originalId = store.newId();
-    store.upsertSettlement(
-      entryOf(store, {
-        id: originalId,
-        kind: SettlementEntryKind.Receipt,
-        entryDate: "2026-08-20",
-        amount: 500000,
-        receivableUnitId: unit.id,
-      }),
-    );
-
-    const original = store.findSettlement(originalId)!;
-    const next = SettlementBalanceService.replaceCashEntry(store, original, 400000, "2026-08-21", "修正");
-
-    expect(store.findSettlement(originalId)!.isCancelled).toBe(true);
-    expect(next.amount).toBe(400000);
-    expect(next.isCancelled).toBe(false);
-    const after = unitOf(store, unit.id);
-    expect(after.difference).toBe(100000);
-    expect(after.reconciliationStatus).toBe(ReconciliationStatus.NeedsSettlement);
-  });
-
   it("Partner_activity_summary_keeps_unconfirmed_out_of_open", () => {
     const store = C.create();
     store.upsertSettlement(
@@ -635,73 +586,6 @@ describe("SettlementBalanceTests", () => {
         (r) => r.kind === PartnerActivityLogKind.Sales,
       ),
     ).toBe(false);
-  });
-
-  it("S17_replace_overpaid_receipt_and_cancel_matching_refund", () => {
-    const store = C.create();
-    const { unit, receipt: r } = overpaidReceipt(store);
-    expect(balance(store)).toBe(200000);
-    refund200000(store);
-    expect(balance(store)).toBe(0);
-
-    const original = store.findSettlement(r.id)!;
-    const related = SettlementBalanceService.findRelatedRefunds(store, original);
-    expect(related).toHaveLength(1);
-    const refund = related[0];
-    expect(refund.amount).toBe(-200000);
-    expect(SettlementBalanceService.shouldDefaultSelectRelatedRefund(refund, 200000)).toBe(true);
-
-    SettlementBalanceService.replaceCashEntry(store, original, 500000, original.entryDate, "打ち間違い", [
-      { refundEntryId: refund.id, actuallyRefunded: false },
-    ]);
-
-    expect(store.findSettlement(r.id)!.isCancelled).toBe(true);
-    expect(store.findSettlement(refund.id)!.isCancelled).toBe(true);
-    expect(receipts(store, true).reduce((sum, e) => sum + e.amount, 0)).toBe(500000);
-    expect(balance(store)).toBe(0);
-    const after = unitOf(store, unit.id);
-    expect(after.difference).toBe(0);
-    expect(after.cashProgress).toBe(CashProgressStatus.Paid);
-
-    const logs = PartnerActivityService.listLogs(store, C.CustomerId, [PartnerActivityLogKind.Receipt]);
-    expect(logs.some((e) => e.isCancelled && e.amount === 700000)).toBe(true);
-    expect(logs.some((e) => e.isCancelled && e.amount === -200000)).toBe(true);
-    expect(logs.some((e) => !e.isCancelled && e.amount === 500000)).toBe(true);
-  });
-
-  it("Replace_does_not_silently_cancel_related_refund", () => {
-    const store = C.create();
-    const { receipt: r } = overpaidReceipt(store);
-    refund200000(store);
-
-    const original = store.findSettlement(r.id)!;
-    const related = SettlementBalanceService.findRelatedRefunds(store, original);
-    expect(related).toHaveLength(1);
-    expect(related[0].amount).toBe(-200000);
-
-    expect(() => SettlementBalanceService.replaceCashEntry(store, original, 500000, "2026-08-20")).toThrow(
-      "足りません",
-    );
-    expect(store.findSettlement(r.id)!.isCancelled).toBe(false);
-    expect(receipts(store, true).some((e) => e.amount === -200000)).toBe(true);
-  });
-
-  it("S17_keep_refund_rejects_when_new_receipt_cannot_cover_claim_and_refund", () => {
-    const store = C.create();
-    const { receipt: r } = overpaidReceipt(store);
-    refund200000(store);
-
-    const original = store.findSettlement(r.id)!;
-    const related = SettlementBalanceService.findRelatedRefunds(store, original);
-    expect(related).toHaveLength(1);
-    const refund = related[0];
-    expect(() =>
-      SettlementBalanceService.replaceCashEntry(store, original, 600000, original.entryDate, null, [
-        { refundEntryId: refund.id, actuallyRefunded: true },
-      ]),
-    ).toThrow(new Error("入金60万では請求へ50万・返金20万と記録されていて10万足りません"));
-    expect(store.findSettlement(r.id)!.isCancelled).toBe(false);
-    expect(store.findSettlement(refund.id)!.isCancelled).toBe(false);
   });
 
   describe("Web 版のみ", () => {

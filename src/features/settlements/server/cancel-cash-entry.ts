@@ -3,18 +3,14 @@
 //       触れた請求／支払は状態だけ書き戻し（version・版は書かない。F-013）、充当が 0 になったら決済済みの旗を下ろす。未充当が増えたらその差を知らせの値にする
 import "server-only";
 
-import { and, eq, inArray, or } from "drizzle-orm";
-
 import type { Overpay } from "@/core/overpay";
 import { getDb, type Db } from "@/platform/db/client";
-import { cashAllocations, cashEntries, cashRefundAllocations } from "@/platform/db/schema";
 import { BusinessError } from "@/platform/errors";
-import { CANCEL_MARK } from "@/platform/tx/cancel-mark";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 
 import { cancelBlockedMessage, keptRefunds, type CancelCashEntryInput } from "../rules/cash";
 
-import { lockCashEntryScope } from "./cash-entry-scope";
+import { cancelCashRows, lockCashEntryScope } from "./cash-entry-scope";
 import { overpayOf, readPartnerBalance, writeSettlementState } from "./cash-state";
 
 export async function cancelCashEntry(
@@ -38,23 +34,7 @@ export async function cancelCashEntry(
 
     // 行は④の後のこの文で読む（ロックの前に読んだ id では取り消さない）
     const ids = [entry.id, ...related.map((r) => r.id)];
-    await tx
-      .update(cashAllocations)
-      .set(CANCEL_MARK)
-      .where(and(inArray(cashAllocations.cashEntryId, ids), eq(cashAllocations.cancelled, false)));
-    await tx
-      .update(cashRefundAllocations)
-      .set(CANCEL_MARK)
-      .where(
-        and(
-          or(inArray(cashRefundAllocations.sourceEntryId, ids), inArray(cashRefundAllocations.refundEntryId, ids)),
-          eq(cashRefundAllocations.cancelled, false),
-        ),
-      );
-    await tx
-      .update(cashEntries)
-      .set(CANCEL_MARK)
-      .where(and(inArray(cashEntries.id, ids), eq(cashEntries.cancelled, false)));
+    await cancelCashRows(tx, ids);
     for (const unitId of unitIds) await writeSettlementState(tx, unitId, { clearSettledIfNoCash: true });
 
     const increased = (await readPartnerBalance(tx, entry.partnerId, entry.side)) - before;

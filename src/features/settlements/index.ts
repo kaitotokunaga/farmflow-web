@@ -1,4 +1,4 @@
-// 責務: settlements 機能の公開面（他の機能・app が使うものだけ: 入力の検証・版のスナップショットの形・締め直し・保存・削除・交付・詳細と一覧の読み取り・締め待ちと自動作成・入金／出金の登録と未充当の充当・返金・取消、画面）。画面の部品は rules/ を直接 import する
+// 責務: settlements 機能の公開面（他の機能・app が使うものだけ: 入力の検証・版のスナップショットの形・締め直し・保存・削除・交付・詳細と一覧の読み取り・締め待ちと自動作成・入金／出金の登録と未充当の充当・返金・取消・修正、画面）。画面の部品は rules/ を直接 import する
 export { settlementVersionSnapshot } from "./rules/version-snapshot";
 export {
   DeleteSettlementUnitInput,
@@ -20,8 +20,15 @@ export { AutoCreateInput, parseClosingQuery } from "./rules/auto-create";
 export { countUnpricedLines, listPendingClose } from "./server/pending-close";
 export { autoCreateSettlementUnits } from "./server/auto-create-settlement-units";
 export { PendingClose } from "./components/pending-close";
-export { ApplyPartnerBalanceInput, CancelCashEntryInput, PostCashInput, RefundPartnerBalanceInput } from "./rules/cash";
+export {
+  ApplyPartnerBalanceInput,
+  CancelCashEntryInput,
+  PostCashInput,
+  RefundPartnerBalanceInput,
+  ReplaceCashEntryInput,
+} from "./rules/cash";
 export { postCash } from "./server/post-cash";
 export { applyPartnerBalance } from "./server/apply-partner-balance";
 export { refundPartnerBalance } from "./server/refund-partner-balance";
 export { cancelCashEntry } from "./server/cancel-cash-entry";
+export { replaceCashEntry } from "./server/replace-cash-entry";
