@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 
+import { deriveSettlementState } from "./settlement-close";
 import {
   applyBalanceCopy,
   ApplyPartnerBalanceInput,
@@ -41,6 +42,12 @@ const base = { amountUnconfirmed: false, hasBeenFullySettled: false };
 describe("settleWithCash（2 回の計算）", () => {
   it("Partial_receipt_then_invoice_decrease_auto_deposits: 一部入金の後に減額すると超過を未充当にして決済済み", () => {
     const a = alloc({ id: "a", amount: 500000 });
+    // 減額の前: 700000 に 500000 入金（一部・旗 false・要精算でない）
+    expect(deriveSettlementState({ ...base, targetAmount: 700000, allocations: [a] })).toMatchObject({
+      cashProgress: "partial",
+      hasBeenFullySettled: false,
+      needsSettlement: false,
+    });
     const r = settleWithCash({ ...base, targetAmount: 400000, allocations: [a] });
     expect(r.released).toBe(100000);
     expect(r.state).toMatchObject({ difference: 0, cashProgress: "paid", needsSettlement: false });
@@ -50,15 +57,27 @@ describe("settleWithCash（2 回の計算）", () => {
 
   it("Transfer_overpay_to_deposit_clears_difference_without_cash_move: 全額入金の後の減額は超過だけ外す", () => {
     const a = alloc({ id: "a", amount: 700000, allocationDate: "2098-08-21" });
-    const r = settleWithCash({ ...base, targetAmount: 500000, allocations: [a] });
+    // 元の筋: 700000 の全額入金（旗 true）の後に 500000 へ減額
+    const r = settleWithCash({
+      targetAmount: 500000,
+      amountUnconfirmed: false,
+      hasBeenFullySettled: true,
+      allocations: [a],
+    });
     expect(r.released).toBe(200000);
     expect(r.cancelIds).toEqual(["a"]);
     expect(r.keep).toEqual([{ cashEntryId: a.cashEntryId, amount: 500000, allocationDate: "2098-08-21" }]);
-    expect(r.state).toMatchObject({ allocatedTotal: 500000, difference: 0, cashProgress: "paid" });
+    expect(r.state).toMatchObject({
+      allocatedTotal: 500000,
+      difference: 0,
+      cashProgress: "paid",
+      needsSettlement: false,
+    });
   });
 
   it("Recalc_unallocates_existing_overpay_to_deposit: 締め直しでも同じ（充当 700000 → 対象 500000）", () => {
     const r = settleWithCash({ ...base, targetAmount: 500000, allocations: [alloc({ id: "a", amount: 700000 })] });
+    expect(r.released).toBe(200000);
     expect(r.state).toMatchObject({ allocatedTotal: 500000, difference: 0, cashProgress: "paid" });
   });
 
