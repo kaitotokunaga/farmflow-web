@@ -1,4 +1,4 @@
-// 責務: 請求／支払の主要フロー（仕入 2 件から支払を作る → 交付済 → 仕入を直すと再交付必要 → 削除で未算入に戻る、販売から請求を作る → 交付済 → 販売を直すと要精算の確認、スマホの幅の対象取引の選択、一覧の交付のメニュー）
+// 責務: 請求／支払の主要フロー（仕入 2 件から支払を作る → 交付済 → 仕入を直すと再交付必要 → 削除で未算入に戻る、販売から請求を作る → 交付済 → 販売を直すと要精算の確認、スマホの幅の対象取引の選択、一覧の交付のメニュー、入金と未充当の充当・過入金、未確定の支払の出金の止め）
 import { expect, test, type Page } from "@playwright/test";
 
 import { logIn, requireE2eUser } from "./log-in";
@@ -26,8 +26,8 @@ async function createPartner(page: Page, name: string, customer: boolean) {
   }
 }
 
-/** E2E の区分と、その区分の品目（規格は品目と一緒にできる「規格1」）を作る */
-async function createCategoryAndItem(page: Page) {
+/** E2E の区分と、その区分の品目（規格は品目と一緒にできる「規格1」）を作る。weight なら区分を重量清算にする */
+async function createCategoryAndItem(page: Page, { weight = false }: { weight?: boolean } = {}) {
   const category = unique("E2E清算区分");
   const item = unique("E2E清算品目");
 
@@ -38,6 +38,11 @@ async function createCategoryAndItem(page: Page) {
   await cDialog.getByLabel("名称").fill(category);
   await cDialog.getByRole("button", { name: "保存" }).click();
   await expect(page).toHaveURL(new RegExp(`/settings/item-categories/${UUID}$`), { timeout: 30_000 });
+  if (weight) {
+    await page.getByLabel("金額計算方式").selectOption({ label: "重量清算" });
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await expect(page.getByText("区分を保存しました。").first()).toBeVisible();
+  }
 
   await page.getByRole("link", { name: "品目", exact: true }).click();
   await expect(page).toHaveURL(/\/settings\/items(\?|$)/);
@@ -67,7 +72,7 @@ async function createPurchase(
   page: Page,
   seeded: Seed,
   unitPrice: string,
-  other: { category?: string; spec?: string; supplier?: string } = {},
+  other: { category?: string; spec?: string; supplier?: string; gross?: string } = {},
 ) {
   const s = { ...seeded, ...other };
   await page.goto("/");
@@ -88,7 +93,9 @@ async function createPurchase(
     await expect(unregistered).toHaveCount(0);
   }
   await card.getByLabel("税率").selectOption({ label: "標準税率（10%）" });
-  await card.getByLabel(/^数量/).fill("1");
+  // gross は重量清算の区分の総重量だけを入れる（清算重量は空のまま = 未確定）
+  if (s.gross) await card.getByLabel(/^総重量/).fill(s.gross);
+  else await card.getByLabel(/^数量/).fill("1");
   await card.getByLabel("単価(円)").fill(unitPrice);
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
@@ -420,4 +427,202 @@ test("締め待ち スマホの幅: 取引先のカードで出て、下に固�
   await expect(confirm.getByText("仕入先 1 件に支払を作成します。")).toBeVisible();
   await confirm.getByRole("button", { name: "キャンセル" }).click();
   await expect(confirm).toHaveCount(0);
+});
+
+const yen = (n: number) => `${n.toLocaleString("ja-JP")} 円`;
+const cashDialog = (page: Page, side: "入金" | "出金") => page.getByRole("dialog", { name: `${side}の登録` });
+const overpayNotice = (page: Page) => page.getByRole("alertdialog", { name: "未充当入金" });
+
+/** サマリの閉じた形（請求額と残額）を数で読む。販売の税率は区分の既定で決まるので額を固定しない */
+async function readAmounts(page: Page) {
+  const text =
+    (await summary(page)
+      .getByRole("button", { name: /^サマリを(開く|閉じる)$/ })
+      .textContent()) ?? "";
+  const num = (re: RegExp) => Number(text.match(re)![1].replace(/,/g, ""));
+  return { target: num(/請求額\s*(-?[\d,]+)\s*円/), remaining: num(/残額\s*(-?[\d,]+)\s*円/) };
+}
+
+/** 得意先の販売の番号から請求を作って保存し、詳細の URL・番号・請求額を返す */
+async function createInvoice(page: Page, customer: string, salesNumber: string) {
+  await createUnit(page, "/invoices", customer, [salesNumber]);
+  await page.getByRole("dialog", { name: "対象取引の選択" }).getByRole("button", { name: "反映" }).click();
+  await saveUnit(page, "/invoices");
+  const number = await page.getByLabel("請求番号").inputValue();
+  return { url: page.url(), number, target: (await readAmounts(page)).target };
+}
+
+/** 詳細の［入金を登録］→ 金額を入れて（省けば既定のまま）［登録］ */
+async function registerCash(page: Page, amount?: number) {
+  await page.getByRole("button", { name: "入金を登録", exact: true }).click();
+  const dialog = cashDialog(page, "入金");
+  if (amount !== undefined) await dialog.getByLabel("入金額（円）").fill(String(amount));
+  await dialog.getByRole("button", { name: "登録", exact: true }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+}
+
+test("入金: 一部の入金 → 一覧から残りを入金 → 直しかけのバッジ → 販売の増額で要精算 → 精算 → 過入金は未充当 → 別の請求へ充当 → 削除で未充当に戻る", async ({
+  page,
+}) => {
+  test.setTimeout(420_000);
+  await logIn(page);
+  const s = await seed(page);
+  const salesNumbers: string[] = [];
+  const salesUrls: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    salesUrls.push(await createSales(page, s));
+    salesNumbers.push(await page.getByLabel("販売番号").inputValue());
+  }
+  const a = await createInvoice(page, s.customer, salesNumbers[0]);
+
+  await test.step("請求 A: 1 円を入金 → 読み直さずに残額・入金額・未決済・入金情報の 1 行", async () => {
+    await registerCash(page, 1);
+    await expect.poll(async () => (await readAmounts(page)).remaining).toBe(a.target - 1);
+    const sum = await openSummary(page);
+    await expect(sum.getByText("入金額").locator("..")).toContainText("1 円");
+    await expect(sum.getByText("未決済", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "入金情報" }).getByRole("listitem")).toHaveCount(1);
+  });
+
+  await test.step("一覧の行の［入金を登録］→ 既定（= 残額）のまま登録 → 行は決済済み", async () => {
+    await page.goto(`/invoices?q=${encodeURIComponent(a.number)}`);
+    const row = page.getByRole("row").filter({ hasText: a.number });
+    await row.getByRole("button", { name: `${a.number} の入金を登録` }).click();
+    const dialog = cashDialog(page, "入金");
+    await expect(dialog.getByLabel("入金額（円）")).toHaveValue(String(a.target - 1));
+    await dialog.getByRole("button", { name: "登録", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+    await expect(overpayNotice(page)).toHaveCount(0);
+    await expect(row.getByText("決済済み", { exact: true })).toBeVisible();
+  });
+
+  await test.step("直しかけ: 決済済みの A に販売を足して［反映］すると、保存しなくてもバッジが未決済", async () => {
+    await page.goto(a.url);
+    await expect((await openSummary(page)).getByText("決済済み", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "選択", exact: true }).click();
+    const picker = page.getByRole("dialog", { name: "対象取引の選択" });
+    await picker.getByRole("checkbox", { name: `${salesNumbers[2]} を選ぶ` }).click();
+    await picker.getByRole("button", { name: "反映" }).click();
+    await expect(summary(page).getByText("未決済", { exact: true })).toBeVisible();
+  });
+
+  await test.step("A の販売を 2,000 円に増額して保存 → A に要精算の帯 →［精算する］の既定は差額 → 登録で決済済み・帯が消える", async () => {
+    await page.goto(salesUrls[0]);
+    await line(page, 1).getByLabel("単価(円)").fill("2000");
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByRole("alertdialog", { name: "要精算の確認" }).getByRole("button", { name: "続行して保存" }).click();
+    await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
+    await confirmShortage(page);
+    await expect(overpayNotice(page)).toHaveCount(0);
+
+    await page.goto(a.url);
+    const { target } = await readAmounts(page);
+    const diff = target - a.target;
+    expect(diff).toBeGreaterThan(0);
+    const band = page.getByRole("alert").filter({ hasText: "要精算" });
+    await expect(band).toContainText(`入金済のあとに金額が更新され、追加で受け取る差額が ${yen(diff)}あります。`);
+    await band.getByRole("button", { name: "精算する" }).click();
+    const dialog = cashDialog(page, "入金");
+    await expect(dialog.getByLabel("入金額（円）")).toHaveValue(String(diff));
+    await dialog.getByRole("button", { name: "登録", exact: true }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+    await expect(band).toHaveCount(0);
+    await expect((await openSummary(page)).getByText("決済済み", { exact: true })).toBeVisible();
+  });
+
+  const b = await createInvoice(page, s.customer, salesNumbers[1]);
+  await test.step("請求 B: 最初の入金で残額 + 1,000 → 過入金の知らせ →［閉じる］→ 決済済み・未充当入金 1,000 円", async () => {
+    await registerCash(page, b.target + 1000);
+    const notice = overpayNotice(page);
+    await expect(notice).toContainText("入金が対象額より多いため、余り 1,000 円を未充当入金にしました。");
+    await notice.getByRole("button", { name: "閉じる" }).click();
+    await expect(notice).toHaveCount(0);
+    await expect((await openSummary(page)).getByText("決済済み", { exact: true })).toBeVisible();
+    await expect(page.getByRole("region", { name: "入金情報" }).getByText("未充当入金").locator("..")).toContainText(
+      "1,000 円",
+    );
+  });
+
+  const c = await createInvoice(page, s.customer, salesNumbers[2]);
+  await test.step("請求 C: 青の帯 →［充当する］→ 確認 →［充当する］→ 残額は請求額 − 1,000", async () => {
+    const band = page.getByRole("status").filter({ hasText: "未充当入金の充当" });
+    await expect(band).toContainText("未充当入金が 1,000 円あります。");
+    await band.getByRole("button", { name: "充当する" }).click();
+    const dialog = page.getByRole("dialog", { name: "未充当入金の充当" });
+    await dialog.getByRole("button", { name: "充当する" }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+    await expect.poll(async () => (await readAmounts(page)).remaining).toBe(Math.max(0, c.target - 1000));
+    if (c.target <= 1000) await expect((await openSummary(page)).getByText("決済済み", { exact: true })).toBeVisible();
+  });
+
+  await test.step("C を削除 → 知らせは出ず一覧へ → B の未充当入金は 1,000 円に戻る", async () => {
+    await page.getByRole("button", { name: "この請求を削除" }).click();
+    const del = page.getByRole("alertdialog", { name: "削除の確認" });
+    await expect(del.getByRole("button", { name: "削除する" })).toBeEnabled({ timeout: 5000 });
+    await del.getByRole("button", { name: "削除する" }).click();
+    await expect(page).toHaveURL(/\/invoices$/, { timeout: 30_000 });
+    await expect(overpayNotice(page)).toHaveCount(0);
+    await page.goto(b.url);
+    await expect(page.getByRole("region", { name: "入金情報" }).getByText("未充当入金").locator("..")).toContainText(
+      "1,000 円",
+    );
+  });
+});
+
+test("出金: 清算重量が未確定の支払は一覧の［出金を登録］が止まる（説明は改行で出る）。スマホの幅で一覧の［入金を登録］の登録のダイアログが押せる", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await logIn(page);
+  const s = await seed(page);
+  const w = await createCategoryAndItem(page, { weight: true });
+  const p = await createPurchase(page, s, "100", { ...w, gross: "10" });
+
+  await test.step("未確定の仕入の支払 → 一覧の［出金を登録］で「清算重量未確定」のトースト・ダイアログは開かない → 出金情報は空", async () => {
+    await createUnit(page, "/payments", s.supplier, [p.number]);
+    await page.getByRole("dialog", { name: "対象取引の選択" }).getByRole("button", { name: "反映" }).click();
+    await saveUnit(page, "/payments");
+    const number = await page.getByLabel("支払番号").inputValue();
+    const url = page.url();
+    await page.goto(`/payments?q=${encodeURIComponent(number)}`);
+    await page
+      .getByRole("row")
+      .filter({ hasText: number })
+      .getByRole("button", { name: `${number} の出金を登録` })
+      .click();
+    const toast = page.locator("[data-sonner-toast]").filter({ hasText: "清算重量未確定" });
+    await expect(toast).toContainText("所属の仕入に清算重量未確定の明細があるため、出金できません。");
+    // 事実と補足の間の改行が改行として見える
+    await expect(toast.locator("[data-description]")).toHaveCSS("white-space", "pre-line");
+    expect(await toast.locator("[data-description]").evaluate((e) => (e as HTMLElement).innerText)).toContain("\n");
+    await expect(cashDialog(page, "出金")).toHaveCount(0);
+    await page.goto(url);
+    await expect(page.getByRole("region", { name: "出金情報" })).toContainText("登録はありません");
+  });
+
+  await test.step("幅 390: 未決済の請求の一覧の行の［入金を登録］→ ダイアログは画面いっぱい・［登録］は見えて押せる →［キャンセル］で閉じる", async () => {
+    await createSales(page, s);
+    const { number } = await createInvoice(page, s.customer, await page.getByLabel("販売番号").inputValue());
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/invoices?q=${encodeURIComponent(number)}`);
+    const button = page
+      .getByRole("row")
+      .filter({ hasText: number })
+      .getByRole("button", { name: `${number} の入金を登録` });
+    await expect(button).toBeInViewport();
+    await button.click();
+    const dialog = cashDialog(page, "入金");
+    // 開くときの拡大のアニメーションが終わってから測る
+    await expect
+      .poll(async () => {
+        const box = await dialog.boundingBox();
+        return box && [box.x, box.y, box.width];
+      })
+      .toEqual([0, 0, 390]);
+    const register = dialog.getByRole("button", { name: "登録", exact: true });
+    await expect(register).toBeInViewport();
+    await expect(register).toBeEnabled();
+    await dialog.getByRole("button", { name: "キャンセル" }).click();
+    await expect(dialog).toHaveCount(0);
+  });
 });

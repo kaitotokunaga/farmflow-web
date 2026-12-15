@@ -1,4 +1,4 @@
-// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降・E2E の仕入先の仕入・E2E の品目の収穫・E2E の区分の下書き・E2E の取引先と品目の販売・E2E の取引先の請求／支払・E2E の規格と仕入先の在庫の調整）を開発用 DB から消す（ADR 012 / F-021）
+// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降・E2E の仕入先の仕入・E2E の品目の収穫・E2E の区分の下書き・E2E の取引先と品目の販売・E2E の取引先の入出金と充当・請求／支払・E2E の規格と仕入先の在庫の調整）を開発用 DB から消す（ADR 012 / F-021）
 // 向け先は preview と同じ Hyperdrive の手元の接続。手元（localhost）の、旧データ（postgres）でない DB だけに流す
 import postgres from "postgres";
 
@@ -46,6 +46,16 @@ export default async function globalTeardown() {
         or partner_id in (select id from partners where name like 'E2E%')`;
       // E2E の取引先の請求／支払（調整行は連鎖で消える。削除したものも行は残るので状態で絞らない）。伝票が指すので伝票の後に消す
       const units = tx`select id from settlement_units where partner_id in (select id from partners where name like 'E2E%')`;
+      // 入出金と充当（返金充当も）。充当の FK が restrict なので請求／支払より先。どれも追記だけの表なので版と同じくトリガーを外す。
+      // 外すのはこのトランザクションの中だけで、途中で落ちればロールバックでトリガーも戻る（中止したトランザクションでは finally の enable は流せない）
+      const entries = tx`select id from cash_entries where partner_id in (select id from partners where name like 'E2E%')`;
+      for (const t of ["cash_refund_allocations", "cash_allocations", "cash_entries"])
+        await tx`alter table ${tx(t)} disable trigger guard_append_only`;
+      await tx`delete from cash_refund_allocations where source_entry_id in (${entries}) or refund_entry_id in (${entries})`;
+      await tx`delete from cash_allocations where cash_entry_id in (${entries}) or settlement_unit_id in (${units})`;
+      await tx`delete from cash_entries where id in (${entries})`;
+      for (const t of ["cash_refund_allocations", "cash_allocations", "cash_entries"])
+        await tx`alter table ${tx(t)} enable trigger guard_append_only`;
       await tx`alter table settlement_unit_versions disable trigger guard_append_only`;
       await tx`delete from settlement_unit_versions where unit_id in (${units})`;
       await tx`alter table settlement_unit_versions enable trigger guard_append_only`;

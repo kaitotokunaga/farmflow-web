@@ -29,6 +29,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         classNames: {
           toast: "cn-toast",
+          // 説明の `\n`（事実と補足の区切り）を改行で見せる
+          description: "whitespace-pre-line",
         },
       }}
       {...props}

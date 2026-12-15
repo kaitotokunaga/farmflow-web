@@ -73,12 +73,17 @@ async function race<T, U>(lock: (tx: Db) => Promise<unknown>, first: () => Promi
     await released;
   });
   await isLocked;
-  const p1 = settle(first());
-  await waitForWaiters(1);
-  const p2 = settle(second());
-  await waitForWaiters(2);
-  release();
-  await hold;
+  // 待ちの確かめで落ちてもロックを離す（離さないと hold が残り、後のテストが止まる）
+  const [p1, p2] = await (async () => {
+    const p1 = settle(first());
+    await waitForWaiters(1);
+    const p2 = settle(second());
+    await waitForWaiters(2);
+    return [p1, p2] as const;
+  })().finally(async () => {
+    release();
+    await hold;
+  });
   return [await p1, await p2] as const;
 }
 
@@ -242,19 +247,24 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
       await released;
     });
     await isLocked;
-    const first = settle(apply(a, u1.unitId, 1000)); // 入金のロックは 0 行
-    await waitForWaiters(1);
-    // 別の請求の過入金がコミットされた形（請求に充てていない入金 1,000）
-    const { entryId } = await seedCash(seed, {
-      side: "receivable",
-      partnerId: s.customerId,
-      amount: 1000,
-      entryDate: "2099-02-01",
+    // 待ちの確かめで落ちても表のロックを離す
+    const { first, second, entryId } = await (async () => {
+      const first = settle(apply(a, u1.unitId, 1000)); // 入金のロックは 0 行
+      await waitForWaiters(1);
+      // 別の請求の過入金がコミットされた形（請求に充てていない入金 1,000）
+      const { entryId } = await seedCash(seed, {
+        side: "receivable",
+        partnerId: s.customerId,
+        amount: 1000,
+        entryDate: "2099-02-01",
+      });
+      const second = settle(apply(b, u2.unitId, 1000)); // この入金をロックする
+      await waitForWaiters(2);
+      return { first, second, entryId };
+    })().finally(async () => {
+      release();
+      await hold;
     });
-    const second = settle(apply(b, u2.unitId, 1000)); // この入金をロックする
-    await waitForWaiters(2);
-    release();
-    await hold;
     const [r1, r2] = [await first, await second];
 
     expect(r1.ok ? null : r1.error.message).toBe(CASH_MESSAGES.overBalance);

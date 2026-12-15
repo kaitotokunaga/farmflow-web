@@ -400,7 +400,7 @@ function SettlementFormBody({
   function blockedByWeight(action: "出金" | "充当") {
     if (side !== "payable" || !unit?.amountUnconfirmed) return false;
     const blocked = payableWeightBlocked(action);
-    toast.error(blocked.title, { description: `${blocked.fact}${blocked.caption}` });
+    toast.error(blocked.title, { description: `${blocked.fact}\n${blocked.caption}` });
     return true;
   }
 
