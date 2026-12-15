@@ -94,8 +94,9 @@ async function overpaidAndRefunded(db: Db) {
   const s = await seedInvoices(db, "2098");
   const x = await s.invoice("5000");
   const entryId = await post(db, x.unitId, 700000);
+  const balanceBeforeRefund = await readPartnerBalance(db, s.customerId, "receivable");
   const refundId = await refund(db, s.customerId, 200000, "2098-08-21");
-  return { ...s, unitId: x.unitId, entryId, refundId };
+  return { ...s, unitId: x.unitId, entryId, refundId, balanceBeforeRefund };
 }
 
 describe("replaceCashEntry", () => {
@@ -169,6 +170,7 @@ describe("replaceCashEntry", () => {
   test("S17_replace_overpaid_receipt_and_cancel_matching_refund: 700,000 → 500,000 で返していない返金を取り消すと、生きている入金の和 500,000・未充当 0・請求は差額 0・決済済み", async () => {
     await withRollback(async (db) => {
       const x = await overpaidAndRefunded(db);
+      expect(x.balanceBeforeRefund).toBe(200000);
       expect(await readPartnerBalance(db, x.customerId, "receivable")).toBe(0);
 
       const r = await replace(db, x.entryId, {
@@ -368,6 +370,27 @@ describe("replaceCashEntry", () => {
       expect(await unallocatedOf(db, r.id)).toBe(500);
       expect(r.overpay).toEqual({ side: "receivable", partnerId: s.customerId, amount: 500, balance: 500 });
       expect(await unitRow(db, x.unitId)).toMatchObject({ allocatedTotal: 1000, difference: 0 });
+    });
+  });
+
+  test("削除済みの請求に生きた充当が残る入金（旧データ）を直すと、その請求には付け直さず、その分は未充当に残る（WinUI は見つからない請求を飛ばす）", async () => {
+    await withRollback(async (db) => {
+      const s = await seedInvoices(db, "2098");
+      const x = await s.invoice("10");
+      const { entryId } = await seedCash(db, {
+        side: "receivable",
+        partnerId: s.customerId,
+        amount: 1000,
+        entryDate: "2098-08-20",
+        unitId: x.unitId,
+      });
+      await db.update(settlementUnits).set({ voidedAt: new Date() }).where(eq(settlementUnits.id, x.unitId));
+      const before = await unitRow(db, x.unitId);
+
+      const r = await replace(db, entryId, { amount: 1000, entryDate: "2098-08-20" });
+      expect(await allocationsOf(db, r.id)).toHaveLength(0);
+      expect(await unallocatedOf(db, r.id)).toBe(1000);
+      expect(await unitRow(db, x.unitId)).toEqual(before);
     });
   });
 

@@ -33,17 +33,20 @@ export async function replaceCashEntry(
     if (entry.side !== input.side) throw notFound();
     const before = await readPartnerBalance(tx, entry.partnerId, entry.side);
 
-    // 充当・返金充当は④の後に読む
-    const claims: ReplaceClaim[] = await tx
+    // 充当・返金充当は④の後に読む。不足の試算は WinUI と同じく全部の充当で、付け直しは削除していない請求／支払（= ロックした unitIds）の充当だけ（WinUI は見つからない請求を飛ばす）
+    const claims = await tx
       .select({
         id: cashAllocations.id,
         unitId: cashAllocations.settlementUnitId,
         amount: cashAllocations.amount,
         allocationDate: cashAllocations.allocationDate,
         createdAt: sortableTime(cashAllocations.createdAt),
+        voided: sql<boolean>`${settlementUnits.voidedAt} IS NOT NULL`,
       })
       .from(cashAllocations)
+      .innerJoin(settlementUnits, eq(settlementUnits.id, cashAllocations.settlementUnitId))
       .where(and(eq(cashAllocations.cashEntryId, entry.id), eq(cashAllocations.cancelled, false)));
+    const liveClaims: ReplaceClaim[] = claims.filter((c) => !c.voided);
     const kept = keptRefunds(related, input.cancelRefundIds);
     // 残す額は元からその返金への返金充当の額（WinUI の返金の全額でない。F-061 の 12）
     const keptLinks =
@@ -91,7 +94,7 @@ export async function replaceCashEntry(
       .returning({ id: cashEntries.id });
 
     // 部屋 = 元を取り消して締め直した後の差額（WinUI は付け直しの前に RecalculateUnit して max(0, Difference)）
-    const claimUnitIds = [...new Set(claims.map((c) => c.unitId))].sort();
+    const claimUnitIds = [...new Set(liveClaims.map((c) => c.unitId))].sort();
     for (const unitId of claimUnitIds) await writeSettlementState(tx, unitId);
     const rooms =
       claimUnitIds.length === 0
@@ -105,7 +108,7 @@ export async function replaceCashEntry(
                 .orderBy(asc(settlementUnits.id))
             ).map((u) => [u.id, Math.max(0, u.difference)]),
           );
-    const reapply = planReapply(claims, input.amount, input.entryDate, rooms);
+    const reapply = planReapply(liveClaims, input.amount, input.entryDate, rooms);
     if (reapply.length > 0)
       await tx.insert(cashAllocations).values(
         reapply.map((r) => ({
