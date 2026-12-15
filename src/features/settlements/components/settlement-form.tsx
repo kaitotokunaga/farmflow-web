@@ -30,7 +30,7 @@ import {
   firstSaveIssue,
   newSettlementDefaults,
   partnerLabel,
-  PAYABLE_WEIGHT_BLOCKED,
+  payableWeightBlocked,
   RENUMBER_REQUIRED_MESSAGE,
   SaveSettlementUnitInput,
   sideLabel,
@@ -189,6 +189,8 @@ export function SettlementForm({
         tax: AMOUNT_TOO_LARGE_MESSAGE,
         taxByRate: [],
         total: AMOUNT_TOO_LARGE_MESSAGE,
+        offset: AMOUNT_TOO_LARGE_MESSAGE,
+        cash: AMOUNT_TOO_LARGE_MESSAGE,
         target: AMOUNT_TOO_LARGE_MESSAGE,
         remaining: AMOUNT_TOO_LARGE_MESSAGE,
       };
@@ -297,8 +299,9 @@ export function SettlementForm({
   const deliveryTo = unit?.deliveryStatus === "delivered" ? "undelivered" : "delivered";
   function startDelivery() {
     if (deliveryTo === "delivered" && side === "payable" && amountUnconfirmed) {
-      toast.error(PAYABLE_WEIGHT_BLOCKED.title, {
-        description: `${PAYABLE_WEIGHT_BLOCKED.fact}${PAYABLE_WEIGHT_BLOCKED.caption}`,
+      const blocked = payableWeightBlocked("交付");
+      toast.error(blocked.title, {
+        description: `${blocked.fact}${blocked.caption}`,
       });
       return;
     }

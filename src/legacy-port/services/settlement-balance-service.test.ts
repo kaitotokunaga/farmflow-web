@@ -1,5 +1,5 @@
-// 責務: 請求／支払の対象額・三軸ステータス・相殺／繰越・取消を固定する。WinUI 版 SettlementBalanceTests（FarmFlow.Domain.Tests/SettlementBalanceTests.cs）の 54 件（Partner_activity_summary_keeps_unconfirmed_out_of_open を含む）と
-//       CashDisplayAndNotificationTests.Cash_display_prefers_needs_settlement_then_carryover（8 行）の移植
+// 責務: 請求／支払の対象額・三軸ステータス・相殺／繰越・取消を固定する。WinUI 版 SettlementBalanceTests（FarmFlow.Domain.Tests/SettlementBalanceTests.cs）の移植。
+//       入出金の状態・超過外しの 6 件と CashDisplayAndNotificationTests の 8 行は 2026-12-15 に features/settlements/rules へ移して消した（台帳）
 import { describe, expect, it } from "vitest";
 import { addDays } from "@/core/date-only";
 import { Decimal } from "@/core/decimal";
@@ -406,67 +406,6 @@ describe("SettlementBalanceTests", () => {
     expect(SettlementBalanceService.isCarryoverSourceCandidate(store, a, b)).toBe(false);
   });
 
-  it("Settled_unit_can_enter_needs_settlement", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 10, 100, 1000);
-    store.upsertSales(sl);
-    const unit = deliveredReceivable(store, sl.id, null, null);
-    receipt(store, "2026-08-20", 1000, unit.id);
-    SettlementBalanceService.recalculateUnit(store, unitOf(store, unit.id));
-    expect(unitOf(store, unit.id).cashProgress).toBe(CashProgressStatus.Paid);
-    expect(unitOf(store, unit.id).hasBeenFullySettled).toBe(true);
-
-    sl.taxExcludedTotal = 1500;
-    sl.lines[0].lineAmount = 1500;
-    store.upsertSales(sl);
-    SettlementBalanceService.recalculateUnit(store, unitOf(store, unit.id));
-
-    const after = unitOf(store, unit.id);
-    expect(after.cashProgress).toBe(CashProgressStatus.Partial);
-    expect(after.reconciliationStatus).toBe(ReconciliationStatus.NeedsSettlement);
-    expect(after.hasBeenFullySettled).toBe(true);
-  });
-
-  it("Partial_receipt_then_invoice_decrease_auto_deposits", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 70, 10000, 700000);
-    store.upsertSales(sl);
-    const unit = deliveredReceivable(store, sl.id, null, null);
-    receipt(store, "2026-08-20", 500000, unit.id);
-    expect(unitOf(store, unit.id).hasBeenFullySettled).toBe(false);
-    expect(unitOf(store, unit.id).reconciliationStatus).toBe(ReconciliationStatus.Normal);
-
-    sl.taxExcludedTotal = 400000;
-    sl.lines[0].lineAmount = 400000;
-    store.upsertSales(sl);
-
-    const after = unitOf(store, unit.id);
-    expect(after.difference).toBe(0);
-    expect(after.cashProgress).toBe(CashProgressStatus.Paid);
-    expect(after.reconciliationStatus).toBe(ReconciliationStatus.Normal);
-    expect(balance(store)).toBe(100000);
-  });
-
-  it("Transfer_overpay_to_deposit_clears_difference_without_cash_move", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 70, 10000, 700000);
-    store.upsertSales(sl);
-    const unit = deliveredReceivable(store, sl.id, null, null);
-    receipt(store, "2026-08-20", 700000, unit.id);
-
-    sl.taxExcludedTotal = 500000;
-    sl.lines[0].lineAmount = 500000;
-    store.upsertSales(sl);
-
-    const after = unitOf(store, unit.id);
-    expect(after.difference).toBe(0);
-    expect(after.reconciliationStatus).toBe(ReconciliationStatus.Normal);
-    expect(after.cashProgress).toBe(CashProgressStatus.Paid);
-    expect(balance(store)).toBe(200000);
-    expect(store.settlements.filter((e) => e.kind === SettlementEntryKind.Receipt && !e.isCancelled)).toHaveLength(1);
-    expect(store.settlements.some((e) => e.kind === SettlementEntryKind.Receipt && e.amount < 0)).toBe(false);
-  });
-
   it("Carryover_sources_are_positive_difference_only", () => {
     const store = C.create();
     const saleOld = saleOf(store, "2026-07-01", "S-202607-001", 10, 1000, 10000);
@@ -492,50 +431,6 @@ describe("SettlementBalanceTests", () => {
     expect(() =>
       SettlementBalanceService.createCarryover(store, unitOf(store, overdue.id), dest, "2026-08-10"),
     ).toThrow();
-  });
-
-  it("Receipt_over_target_is_absorbed_on_save", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 50, 10000, 500000);
-    store.upsertSales(sl);
-    const unit = deliveredReceivable(store, sl.id, null, null);
-    receipt(store, "2026-08-20", 700000, unit.id);
-
-    const after = unitOf(store, unit.id);
-    expect(after.difference).toBe(0);
-    expect(after.cashProgress).toBe(CashProgressStatus.Paid);
-    expect(balance(store)).toBe(200000);
-    // C# の最後の検査（GetNotifications に PartnerBalance の通知がある）は移さない: GetNotifications は計画 2 の範囲外（通知画面の段階）
-  });
-
-  it("Recalc_unallocates_existing_overpay_to_deposit", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 50, 10000, 500000);
-    store.upsertSales(sl);
-    const unit = deliveredReceivable(store, sl.id, null, null);
-    const receiptId = store.newId();
-    store.upsertSettlement(
-      createSettlementEntry({
-        id: receiptId,
-        kind: SettlementEntryKind.Receipt,
-        entryDate: "2026-08-20",
-        primaryPartnerId: C.CustomerId,
-        amount: 700000,
-      }),
-      false,
-    );
-    store.upsertAllocation(
-      createSettlementAllocation({ id: store.newId(), entryId: receiptId, amount: 700000, receivableUnitId: unit.id }),
-    );
-
-    SettlementBalanceService.recalculateUnit(store, unit);
-
-    const after = unitOf(store, unit.id);
-    expect(after.difference).toBe(0);
-    expect(after.allocatedCashTotal).toBe(500000);
-    expect(after.cashProgress).toBe(CashProgressStatus.Paid);
-    expect(balance(store)).toBe(200000);
-    expect(store.settlements.some((e) => e.kind === SettlementEntryKind.Receipt && e.amount < 0)).toBe(false);
   });
 
   it("Void_unit_cancels_offset_and_carryover_without_removing_rows", () => {
@@ -744,30 +639,6 @@ describe("SettlementBalanceTests", () => {
       "清算重量未確定",
     );
     expect(store.settlements.some((e) => e.kind === SettlementEntryKind.Disbursement)).toBe(false);
-  });
-
-  it("Payable_with_disbursement_resets_delivery_when_weight_becomes_unconfirmed", () => {
-    const store = C.create();
-    const p = weightPurchase(store, 40, 3200);
-    store.upsertPurchase(p);
-    const unit = newUnit(store, SettlementUnitKind.Payable, C.SupplierId, [p.id]);
-    unit.deliveryStatus = DeliveryStatus.Delivered;
-    store.upsertSettlementUnit(unit);
-    const disbursement = SettlementBalanceService.postCash(store, unitOf(store, unit.id), 3200, "2026-08-15");
-
-    p.lines[0].quantity = D(0);
-    p.lines[0].lineAmount = 0;
-    store.upsertPurchase(p);
-    SettlementBalanceService.recalculateUnit(store, unitOf(store, unit.id));
-
-    const after = unitOf(store, unit.id);
-    // 重量未確定行は締め金額に含めない → 清算額0。過払は未充当出金へ吸収され cash=0。
-    expect(after.deliveryStatus).toBe(DeliveryStatus.Undelivered);
-    expect(after.clearingAmount).toBe(0);
-    expect(after.reconciliationStatus).toBe(ReconciliationStatus.Normal);
-    expect(after.cashProgress).toBe(CashProgressStatus.Unpaid);
-    expect(after.hasBeenFullySettled).toBe(false);
-    expect(store.findSettlement(disbursement.id)!.isCancelled).toBe(false);
   });
 
   it("Carryover_after_partial_cash_shows_partially_carried_over", () => {
@@ -1291,22 +1162,4 @@ describe("SettlementBalanceTests", () => {
       expect(() => store.upsertSettlementUnit(unitOf(store, u.id))).not.toThrow();
     });
   });
-});
-
-describe("CashDisplayAndNotificationTests", () => {
-  it.each([
-    [CashProgressStatus.Unpaid, ReconciliationStatus.Normal, false, false, CashDisplayStatus.Unpaid],
-    [CashProgressStatus.Partial, ReconciliationStatus.Normal, false, false, CashDisplayStatus.Unpaid],
-    [CashProgressStatus.Paid, ReconciliationStatus.Normal, false, false, CashDisplayStatus.Paid],
-    [CashProgressStatus.Partial, ReconciliationStatus.NeedsSettlement, false, false, CashDisplayStatus.Unpaid],
-    [CashProgressStatus.Unpaid, ReconciliationStatus.NeedsSettlement, false, false, CashDisplayStatus.Unpaid],
-    [CashProgressStatus.Paid, ReconciliationStatus.Normal, true, false, CashDisplayStatus.Paid],
-    [CashProgressStatus.Paid, ReconciliationStatus.Normal, true, true, CashDisplayStatus.Paid],
-    [CashProgressStatus.Paid, ReconciliationStatus.NeedsSettlement, true, true, CashDisplayStatus.Paid],
-  ] as const)(
-    "Cash_display_prefers_needs_settlement_then_carryover(%s, %s, %s, %s, %s)",
-    (progress, recon, hasOutgoingCarryover, hasPostedCash, expected) => {
-      expect(SettlementBalanceService.toCashDisplayStatusFromProgress(progress)).toBe(expected);
-    },
-  );
 });

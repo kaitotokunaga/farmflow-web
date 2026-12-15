@@ -5,10 +5,13 @@ import { REDUCED_TAX_CATEGORY_ID } from "@/core/tax-categories";
 
 import {
   adjustmentAmount,
+  cashLockedMessage,
   editedAdjustmentAmount,
   firstSaveIssue,
   newSettlementDefaults,
   normalizeTransferDueDate,
+  partnerLockedMessage,
+  payableWeightBlocked,
   SaveSettlementUnitInput,
   SELECTION_CHANGED_MESSAGE,
 } from "./settlement-input";
@@ -204,5 +207,22 @@ describe("調整行の品目と数量（WinUI IsCompleteLine・Detail.xaml.cs:34
       sign: "subtract",
       amount: 1001,
     });
+  });
+});
+
+describe("入出金まわりの文言", () => {
+  it("payableWeightBlocked は動作の語を差し込む", () => {
+    expect(payableWeightBlocked("出金")).toEqual({
+      title: "清算重量未確定",
+      fact: "所属の仕入に清算重量未確定の明細があるため、出金できません。",
+      caption: "仕入詳細で清算重量を入力し、重量を確定してから操作してください。",
+    });
+    expect(payableWeightBlocked("交付").fact).toBe("所属の仕入に清算重量未確定の明細があるため、交付できません。");
+  });
+
+  it("cashLockedMessage は相殺・繰越だけ、partnerLockedMessage は取引先を変えられない", () => {
+    expect(cashLockedMessage("receivable")).toBe("相殺・繰越のある請求は、まだ直せません。");
+    expect(partnerLockedMessage("receivable")).toBe("入金のある請求は、得意先を変えられません。");
+    expect(partnerLockedMessage("payable")).toBe("出金のある支払は、仕入先を変えられません。");
   });
 });

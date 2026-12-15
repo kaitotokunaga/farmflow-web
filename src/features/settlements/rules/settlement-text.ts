@@ -180,7 +180,17 @@ export function summaryLines(close: CloseResult) {
   const { amounts, taxBuckets, state } = close;
   if (amounts.amountUnconfirmed) {
     const u = AMOUNT_UNCONFIRMED;
-    return { subtotal: u, subtotalByRate: [], tax: u, taxByRate: [], total: u, target: u, remaining: u };
+    return {
+      subtotal: u,
+      subtotalByRate: [],
+      tax: u,
+      taxByRate: [],
+      total: u,
+      offset: summaryYen(amounts.offsetAmount),
+      cash: summaryYen(state.allocatedTotal),
+      target: u,
+      remaining: u,
+    };
   }
   return {
     // 浮かぶサマリの小計（WinUI CombinedSubtotalText）。取引 + 調整の税抜相当とは端数で違い得る
@@ -189,6 +199,8 @@ export function summaryLines(close: CloseResult) {
     tax: yen(amounts.taxTotal),
     taxByRate: byRate(taxBuckets, (b) => b.taxAmount),
     total: yen(amounts.clearingAmount),
+    offset: summaryYen(amounts.offsetAmount),
+    cash: summaryYen(state.allocatedTotal),
     target: yen(amounts.targetAmount),
     remaining: yen(state.difference),
   };

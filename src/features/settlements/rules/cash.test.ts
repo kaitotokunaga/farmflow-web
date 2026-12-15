@@ -1,0 +1,371 @@
+import { describe, expect, it } from "vitest";
+
+import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
+
+import {
+  applyBalanceCopy,
+  ApplyPartnerBalanceInput,
+  balanceApplyAmount,
+  balanceBandCopy,
+  canApplyBalance,
+  CASH_MESSAGES,
+  cashCardCopy,
+  cashClosedCopy,
+  cashEntryRowText,
+  cashErrorCopy,
+  defaultCashAmount,
+  isCashClosed,
+  needsSettlementText,
+  planFifo,
+  planUnallocation,
+  PostCashInput,
+  postCashAllocation,
+  registerCashCopy,
+  settleWithCash,
+  type FifoSource,
+  type UnitAllocation,
+} from "./cash";
+
+const UNIT = "aaaaaaaa-0000-4000-8000-000000000001";
+const alloc = (over: Partial<UnitAllocation> & { id: string }): UnitAllocation => ({
+  cashEntryId: `entry-${over.id}`,
+  entryDate: "2098-08-20",
+  entryCreatedAt: "2098-08-20T00:00:00.000Z",
+  createdAt: "2098-08-20T00:00:00.000Z",
+  amount: 0,
+  allocationDate: "2098-08-20",
+  ...over,
+});
+const base = { amountUnconfirmed: false, hasBeenFullySettled: false };
+
+describe("settleWithCash（2 回の計算）", () => {
+  it("Partial_receipt_then_invoice_decrease_auto_deposits: 一部入金の後に減額すると超過を未充当にして決済済み", () => {
+    const a = alloc({ id: "a", amount: 500000 });
+    const r = settleWithCash({ ...base, targetAmount: 400000, allocations: [a] });
+    expect(r.released).toBe(100000);
+    expect(r.state).toMatchObject({ difference: 0, cashProgress: "paid", needsSettlement: false });
+    expect(r.cancelIds).toEqual(["a"]);
+    expect(r.keep).toEqual([{ cashEntryId: a.cashEntryId, amount: 400000, allocationDate: a.allocationDate }]);
+  });
+
+  it("Transfer_overpay_to_deposit_clears_difference_without_cash_move: 全額入金の後の減額は超過だけ外す", () => {
+    const a = alloc({ id: "a", amount: 700000, allocationDate: "2098-08-21" });
+    const r = settleWithCash({ ...base, targetAmount: 500000, allocations: [a] });
+    expect(r.released).toBe(200000);
+    expect(r.cancelIds).toEqual(["a"]);
+    expect(r.keep).toEqual([{ cashEntryId: a.cashEntryId, amount: 500000, allocationDate: "2098-08-21" }]);
+    expect(r.state).toMatchObject({ allocatedTotal: 500000, difference: 0, cashProgress: "paid" });
+  });
+
+  it("Recalc_unallocates_existing_overpay_to_deposit: 締め直しでも同じ（充当 700000 → 対象 500000）", () => {
+    const r = settleWithCash({ ...base, targetAmount: 500000, allocations: [alloc({ id: "a", amount: 700000 })] });
+    expect(r.state).toMatchObject({ allocatedTotal: 500000, difference: 0, cashProgress: "paid" });
+  });
+
+  it("S1: 対象 5000・充当 7000 → 2000 を外して決済済み", () => {
+    const r = settleWithCash({ ...base, targetAmount: 5000, allocations: [alloc({ id: "a", amount: 7000 })] });
+    expect(r.released).toBe(2000);
+    expect(r.state.cashProgress).toBe("paid");
+  });
+
+  it("S4: 対象 10000 に 4000 入金 → 3000 に減額 → 1000 を外す", () => {
+    const r = settleWithCash({ ...base, targetAmount: 3000, allocations: [alloc({ id: "a", amount: 4000 })] });
+    expect(r.released).toBe(1000);
+    expect(r.state).toMatchObject({ allocatedTotal: 3000, cashProgress: "paid" });
+  });
+
+  it("Settled_unit_can_enter_needs_settlement（S3）: 決済済みの後の増額は外さず要精算", () => {
+    const r = settleWithCash({
+      targetAmount: 1500,
+      amountUnconfirmed: false,
+      hasBeenFullySettled: true,
+      allocations: [alloc({ id: "a", amount: 1000 })],
+    });
+    expect(r.released).toBe(0);
+    expect(r.cancelIds).toEqual([]);
+    expect(r.keep).toEqual([]);
+    expect(r.state).toMatchObject({
+      cashProgress: "partial",
+      needsSettlement: true,
+      hasBeenFullySettled: true,
+      difference: 500,
+    });
+  });
+
+  it("Payable_with_disbursement_resets_delivery_when_weight_becomes_unconfirmed: 未確定に戻すと全部外し、交付の戻しは残る", () => {
+    const r = settleWithCash({
+      targetAmount: 0,
+      amountUnconfirmed: true,
+      hasBeenFullySettled: true,
+      allocations: [alloc({ id: "a", amount: 3200 })],
+    });
+    expect(r.released).toBe(3200);
+    expect(r.state).toMatchObject({
+      resetsDelivery: true,
+      allocatedTotal: 0,
+      cashProgress: "unpaid",
+      needsSettlement: false,
+      hasBeenFullySettled: false,
+    });
+  });
+
+  it("超過が無ければ 1 回で終わる", () => {
+    const r = settleWithCash({ ...base, targetAmount: 1000, allocations: [alloc({ id: "a", amount: 400 })] });
+    expect(r).toMatchObject({ released: 0, cancelIds: [], keep: [] });
+    expect(r.state.difference).toBe(600);
+  });
+});
+
+describe("planUnallocation", () => {
+  const A = alloc({ id: "A", entryDate: "2098-08-01", entryCreatedAt: "2098-08-01T00:00:00Z", amount: 300 });
+  const B = alloc({
+    id: "B",
+    entryDate: "2098-08-05",
+    entryCreatedAt: "2098-08-05T01:00:00Z",
+    amount: 500,
+    allocationDate: "2098-08-07",
+  });
+  const C = alloc({ id: "C", entryDate: "2098-08-05", entryCreatedAt: "2098-08-05T02:00:00Z", amount: 200 });
+  const all = [A, B, C];
+
+  it("入金日の新しい順に外し、一部なら取消と残す行（充当日は元のまま）", () => {
+    expect(planUnallocation(all, 600)).toEqual({
+      cancelIds: ["C", "B"],
+      keep: [{ cashEntryId: B.cashEntryId, amount: 100, allocationDate: "2098-08-07" }],
+    });
+  });
+
+  it("ちょうどで外す", () => {
+    expect(planUnallocation(all, 200)).toEqual({ cancelIds: ["C"], keep: [] });
+  });
+
+  it("全部外す（超過が合計以上でも）", () => {
+    expect(planUnallocation(all, 1000)).toEqual({ cancelIds: ["C", "B", "A"], keep: [] });
+    expect(planUnallocation(all, 5000).cancelIds).toEqual(["C", "B", "A"]);
+  });
+
+  it("入金日と入金の作成時刻が同じなら充当の作成時刻の新しい順、さらに同じなら id の降順", () => {
+    const x = alloc({ id: "x", amount: 100, createdAt: "2098-08-20T01:00:00Z" });
+    const y = alloc({ id: "y", amount: 100, createdAt: "2098-08-20T02:00:00Z" });
+    expect(planUnallocation([x, y], 100).cancelIds).toEqual(["y"]);
+    const p = alloc({ id: "p", amount: 100 });
+    const q = alloc({ id: "q", amount: 100 });
+    expect(planUnallocation([p, q], 100).cancelIds).toEqual(["q"]);
+  });
+
+  it("超過 0 なら何もしない", () => {
+    expect(planUnallocation(all, 0)).toEqual({ cancelIds: [], keep: [] });
+  });
+});
+
+describe("planFifo", () => {
+  const E1: FifoSource = { id: "E1", entryDate: "2098-09-01", createdAt: "2098-09-01T00:00:00Z", unallocated: 300 };
+  const E2: FifoSource = { id: "E2", entryDate: "2098-09-03", createdAt: "2098-09-03T00:00:00Z", unallocated: 500 };
+  const E3: FifoSource = { id: "E3", entryDate: "2098-09-10", createdAt: "2098-09-10T00:00:00Z", unallocated: 1000 };
+
+  it("入金日の古い順に未充当から取る", () => {
+    expect(planFifo([E3, E2, E1], 600, "2098-09-05")).toEqual({
+      allocations: [
+        { cashEntryId: "E1", amount: 300 },
+        { cashEntryId: "E2", amount: 300 },
+      ],
+      remaining: 0,
+    });
+  });
+
+  it("充当日より後の入金日は飛ばし、足りなければ残りを返す", () => {
+    expect(planFifo([E1, E2, E3], 1000, "2098-09-05")).toEqual({
+      allocations: [
+        { cashEntryId: "E1", amount: 300 },
+        { cashEntryId: "E2", amount: 500 },
+      ],
+      remaining: 200,
+    });
+    expect(planFifo([E1, E2, E3], 600, "2098-08-31")).toEqual({ allocations: [], remaining: 600 });
+  });
+
+  it("未充当 0 の行は飛ばす", () => {
+    expect(planFifo([{ ...E1, unallocated: 0 }, E2], 100, "2098-09-05").allocations).toEqual([
+      { cashEntryId: "E2", amount: 100 },
+    ]);
+  });
+
+  it("同じ入金日は作成時刻 → id の順", () => {
+    const a: FifoSource = { id: "b", entryDate: "2098-09-01", createdAt: "2098-09-01T02:00:00Z", unallocated: 100 };
+    const b: FifoSource = { id: "a", entryDate: "2098-09-01", createdAt: "2098-09-01T01:00:00Z", unallocated: 100 };
+    expect(planFifo([a, b], 100, "2098-09-05").allocations).toEqual([{ cashEntryId: "a", amount: 100 }]);
+    const c: FifoSource = { ...a, id: "d", createdAt: "2098-09-01T01:00:00Z" };
+    expect(planFifo([c, b], 100, "2098-09-05").allocations).toEqual([{ cashEntryId: "a", amount: 100 }]);
+  });
+});
+
+describe("登録の充当・既定の金額・出せる条件", () => {
+  it("Receipt_over_target_is_absorbed_on_save: 登録の充当は差額まで、余りは未充当", () => {
+    expect(postCashAllocation(700000, 500000)).toBe(500000);
+    expect(postCashAllocation(1000, -200)).toBe(0);
+    expect(postCashAllocation(300, 500)).toBe(300);
+  });
+
+  it("balanceApplyAmount は min(未充当, 差額)", () => {
+    expect(balanceApplyAmount(2000, 3000)).toBe(2000);
+    expect(balanceApplyAmount(5000, 3000)).toBe(3000);
+    expect(balanceApplyAmount(5000, -1)).toBe(0);
+  });
+
+  it("defaultCashAmount: max(1, 差額 > 0 ? 差額 : 対象額)", () => {
+    expect(defaultCashAmount({ difference: 3000, targetAmount: 5000 })).toBe(3000);
+    expect(defaultCashAmount({ difference: 0, targetAmount: 5000 })).toBe(5000);
+    expect(defaultCashAmount({ difference: 0, targetAmount: 0 })).toBe(1);
+    expect(defaultCashAmount({ difference: -200, targetAmount: -500 })).toBe(1);
+  });
+
+  it("isCashClosed: 決済済みで要精算でないときだけ（対象 0 の請求は決済済みなので閉じる）", () => {
+    expect(isCashClosed({ cashProgress: "paid", needsSettlement: false })).toBe(true);
+    expect(isCashClosed({ cashProgress: "paid", needsSettlement: true })).toBe(false);
+    expect(isCashClosed({ cashProgress: "partial", needsSettlement: false })).toBe(false);
+    expect(isCashClosed({ cashProgress: "unpaid", needsSettlement: false })).toBe(false);
+  });
+
+  it("canApplyBalance: 請求は未充当 > 0 かつ差額 > 0、支払は決済済みでないことも見る", () => {
+    expect(canApplyBalance("receivable", { balance: 1, difference: 1, cashProgress: "paid" })).toBe(true);
+    expect(canApplyBalance("receivable", { balance: 0, difference: 1, cashProgress: "unpaid" })).toBe(false);
+    expect(canApplyBalance("receivable", { balance: 1, difference: 0, cashProgress: "unpaid" })).toBe(false);
+    expect(canApplyBalance("payable", { balance: 1, difference: 1, cashProgress: "partial" })).toBe(true);
+    expect(canApplyBalance("payable", { balance: 1, difference: 1, cashProgress: "paid" })).toBe(false);
+  });
+});
+
+describe("PostCashInput", () => {
+  const ok = { unitId: UNIT, side: "receivable", amount: 1000, entryDate: "2098-08-20" };
+  const first = (v: unknown) => {
+    const r = PostCashInput.safeParse(v);
+    return r.success ? null : { message: r.error.issues[0].message, path: r.error.issues[0].path };
+  };
+
+  it("負は side ごとの文言", () => {
+    expect(first({ ...ok, amount: -1 })?.message).toBe("お金を返す操作は、取引先詳細の返金から行ってください。");
+    expect(first({ ...ok, side: "payable", amount: -1 })?.message).toBe(
+      "お金を戻してもらう操作は、取引先詳細の返還から行ってください。",
+    );
+    expect(first({ ...ok, amount: -1 })?.path).toEqual([]);
+  });
+
+  it("0・小数・NaN は 0 の文言、int32 超えは大きすぎる", () => {
+    for (const amount of [0, 1.5, Number.NaN]) expect(first({ ...ok, amount })?.message).toBe(CASH_MESSAGES.zeroAmount);
+    expect(first({ ...ok, amount: 2147483648 })?.message).toBe(AMOUNT_TOO_LARGE_MESSAGE);
+  });
+
+  it("日付は side ごとの文言。負かつ日付なしは負が先", () => {
+    expect(first({ ...ok, entryDate: "" })?.message).toBe("入金日を入力してください。");
+    expect(first({ ...ok, side: "payable", entryDate: "" })?.message).toBe("出金日を入力してください。");
+    expect(first({ ...ok, amount: -5, entryDate: "" })?.message).toBe(
+      "お金を返す操作は、取引先詳細の返金から行ってください。",
+    );
+  });
+
+  it("memo は trim、空は null", () => {
+    expect(PostCashInput.parse({ ...ok, memo: "  振込 " }).memo).toBe("振込");
+    expect(PostCashInput.parse({ ...ok, memo: "" }).memo).toBeNull();
+    expect(PostCashInput.parse(ok).memo).toBeNull();
+    expect(PostCashInput.parse(ok).entryDate).toBe("2098-08-20");
+  });
+});
+
+describe("ApplyPartnerBalanceInput", () => {
+  const ok = { unitId: UNIT, side: "payable", amount: 500, allocationDate: "2098-08-20" };
+  const first = (v: unknown) => {
+    const r = ApplyPartnerBalanceInput.safeParse(v);
+    return r.success ? null : r.error.issues[0].message;
+  };
+  it("検証の順", () => {
+    expect(ApplyPartnerBalanceInput.safeParse(ok).success).toBe(true);
+    expect(first({ ...ok, amount: 0 })).toBe("充てる金額は0より大きくしてください。");
+    expect(first({ ...ok, amount: 1.5 })).toBe("充てる金額は0より大きくしてください。");
+    expect(first({ ...ok, allocationDate: "" })).toBe("充当日を入力してください。");
+    expect(first({ ...ok, amount: 0, allocationDate: "" })).toBe("充てる金額は0より大きくしてください。");
+  });
+});
+
+describe("文言", () => {
+  it("registerCashCopy", () => {
+    expect(registerCashCopy("payable")).toEqual({
+      title: "出金の登録",
+      fact: "この支払に出金を登録します。",
+      caption: "出金日は実際に払った日です。この支払へ充当します。余った額は未充当出金になります。",
+      prompt: "この内容で登録しますか？",
+      dateLabel: "出金日 *",
+      amountLabel: "出金額（円）",
+      confirmLabel: "登録",
+      cancelLabel: "キャンセル",
+    });
+    expect(registerCashCopy("receivable").caption).toBe(
+      "入金日は実際に受け取った日です。この請求へ充当します。余った額は未充当入金になります。",
+    );
+  });
+
+  it("applyBalanceCopy", () => {
+    const c = applyBalanceCopy("receivable", { unitNumber: "INV-209808-001", balance: 2000, room: 3000, amount: 2000 });
+    expect(c.title).toBe("未充当入金の充当");
+    expect(c.fact).toBe("未充当入金 2,000 円を、この請求の未入金に充てます。");
+    expect(c.detail).toBe(
+      "対象：INV-209808-001\n未充当入金：2,000 円\nまだ入金されていない額：3,000 円\n充てる額：2,000 円",
+    );
+    expect(c.caption).toBe("いま現金は動きません。すでに受け取っている入金を、この請求に割り当てます。");
+  });
+
+  it("要精算と充当の帯", () => {
+    expect(needsSettlementText("payable", 3000)).toBe(
+      "出金済のあとに金額が更新され、追加で支払う差額が 3,000 円あります。",
+    );
+    expect(needsSettlementText("receivable", 3000)).toBe(
+      "入金済のあとに金額が更新され、追加で受け取る差額が 3,000 円あります。",
+    );
+    expect(balanceBandCopy("payable", 2000, 1500).text).toBe(
+      "未決済の支払です。未充当出金が 2,000 円あり、今回の支払へ 1,500 円まで充当できます。",
+    );
+    expect(balanceBandCopy("receivable", 2000, 1500).text).toBe(
+      "未充当入金が 2,000 円あります。今回の請求へ 1,500 円まで充当できます。",
+    );
+  });
+
+  it("カード・行・クローズ扱い", () => {
+    expect(cashCardCopy("receivable")).toEqual({
+      title: "入金情報",
+      balanceLabel: "未充当入金",
+      applyLabel: "充当",
+      newUnit: "保存後にヘッダの登録ボタンから追加できます。",
+      empty: "登録はありません",
+    });
+    expect(cashEntryRowText({ entryDate: "2098-12-12", amount: 1000, cancelled: true })).toEqual({
+      dateText: "2098/12/12",
+      amountText: "1,000 円（取消済）",
+    });
+    expect(cashEntryRowText({ entryDate: "2098-12-12", amount: 1000, cancelled: false }).amountText).toBe("1,000 円");
+    expect(cashClosedCopy("receivable")).toEqual({
+      title: "登録できません",
+      fact: "入金済のため、追加の入金は登録できません。",
+      caption: "金額を変えるときは、取引先詳細から打ち間違いの修正をします。",
+    });
+  });
+
+  it("cashErrorCopy の 3 つの題", () => {
+    const caption = "入力を直してから、もう一度操作してください。";
+    expect(cashErrorCopy("receivable", { code: "invalid_input", message: CASH_MESSAGES.zeroAmount })).toEqual({
+      title: "入力不足",
+      description: `${CASH_MESSAGES.zeroAmount}\n${caption}`,
+    });
+    expect(cashErrorCopy("payable", { code: "invalid_input", message: "出金日を入力してください。" }).title).toBe(
+      "入力不足",
+    );
+    const neg = cashErrorCopy("receivable", {
+      code: "invalid_input",
+      message: "お金を返す操作は、取引先詳細の返金から行ってください。",
+    });
+    expect(neg.title).toBe("登録できません");
+    expect(neg.description.endsWith(caption)).toBe(true);
+    expect(cashErrorCopy("receivable", { code: "rule_violation", message: CASH_MESSAGES.overBalance })).toEqual({
+      title: "登録できません",
+      description: `${CASH_MESSAGES.overBalance}\n内容を確認して、もう一度操作してください。`,
+    });
+  });
+});

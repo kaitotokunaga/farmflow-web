@@ -202,7 +202,53 @@ describe("金額の書式", () => {
   });
 });
 
+describe("決済の表示（Cash_display_prefers_needs_settlement_then_carryover の 8 行）", () => {
+  // 詳細のバッジは決済の状態だけで決まる。要精算・繰越・入金の有無の列は結果を変えない
+  it.each([
+    ["unpaid", false, false, "未決済"],
+    ["partial", false, false, "未決済"],
+    ["paid", false, false, "決済済み"],
+    ["partial", true, false, "未決済"],
+    ["unpaid", true, false, "未決済"],
+    ["paid", false, true, "決済済み"],
+    ["paid", false, true, "決済済み"],
+    ["paid", true, true, "決済済み"],
+  ] as const)("%s（要精算 %s・繰越・入金 %s）→ %s", (progress, _needsSettlement, _hasCarryover, expected) => {
+    expect(detailCashLabel(progress)).toBe(expected);
+  });
+});
+
 describe("summaryLines", () => {
+  it("相殺額と入金額（出金額）は絶対値の円。未確定でも値を出す", () => {
+    const confirmed = closeSettlement({
+      side: "receivable",
+      issueDate: "2026-08-20",
+      roundingRules: [{ target: "receivable", effectiveFrom: "2000-01-01", method: "floor" }],
+      taxCategories: categories,
+      documents: [doc([line({ taxCategoryId: NON, lineAmount: 5000 })])],
+      adjustments: [],
+      allocations: [{ amount: 5000 }],
+      offsets: [],
+      carryovers: [],
+      hasBeenFullySettled: false,
+    });
+    expect(summaryLines(confirmed)).toMatchObject({ offset: "0 円", cash: "5,000 円" });
+
+    const unconfirmed = closeSettlement({
+      side: "payable",
+      issueDate: "2026-08-20",
+      roundingRules: [{ target: "payable", effectiveFrom: "2000-01-01", method: "floor" }],
+      taxCategories: categories,
+      documents: [doc([line({ quantity: null, lineAmount: null })])],
+      adjustments: [],
+      allocations: [{ amount: 3200 }],
+      offsets: [],
+      carryovers: [],
+      hasBeenFullySettled: false,
+    });
+    expect(summaryLines(unconfirmed)).toMatchObject({ target: "未確定", cash: "3,200 円" });
+  });
+
   it("小計は 清算額 − 税。率ごとの行は同じ率を区分をまたいで足し、0 円を除き、率の昇順", () => {
     const result = closeOf("receivable", [
       doc([
@@ -225,6 +271,8 @@ describe("summaryLines", () => {
         { label: "↳10%対象", amount: "200 円" },
       ],
       total: "3,580 円",
+      offset: "0 円",
+      cash: "0 円",
       target: "3,580 円",
       remaining: "3,580 円",
     });
@@ -270,6 +318,8 @@ describe("summaryLines", () => {
       tax: "未確定",
       taxByRate: [],
       total: "未確定",
+      offset: "0 円",
+      cash: "0 円",
       target: "未確定",
       remaining: "未確定",
     });

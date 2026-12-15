@@ -79,6 +79,8 @@ export type CloseResult = {
   };
 };
 
+export type SettlementState = CloseResult["state"];
+
 const HUNDRED = Decimal.fromInt(100);
 
 /**
@@ -120,6 +122,29 @@ export function deriveCashProgress(
   if (cash === 0) return target > 0 ? "unpaid" : "paid";
   if (difference < 0) return hasBeenFullySettled ? "paid" : "partial";
   return "partial";
+}
+
+/** 充当から決済の状態を導く（WinUI SettlementBalanceService の状態の部分）。締めと、入出金だけの書き戻しで同じものを使う */
+export function deriveSettlementState(i: {
+  targetAmount: number;
+  amountUnconfirmed: boolean;
+  allocations: readonly { amount: number }[];
+  hasBeenFullySettled: boolean;
+}): SettlementState {
+  const cash = i.allocations.reduce((s, a) => s + a.amount, 0);
+  const difference = i.targetAmount - cash;
+  const cashProgress = deriveCashProgress(i.targetAmount, cash, i.hasBeenFullySettled, i.amountUnconfirmed);
+  const hasBeenFullySettled =
+    i.amountUnconfirmed && cash === 0 ? false : cashProgress === "paid" ? true : i.hasBeenFullySettled;
+  const resetsDelivery = i.amountUnconfirmed && cash > 0;
+  return {
+    allocatedTotal: cash,
+    difference,
+    cashProgress,
+    needsSettlement: hasBeenFullySettled && (difference > 0 || resetsDelivery),
+    hasBeenFullySettled,
+    resetsDelivery,
+  };
 }
 
 type Acc = { taxCategoryId: string; rate: Decimal; exclusive: number; inclusive: number };
@@ -184,13 +209,13 @@ export function closeSettlement(input: CloseInput): CloseResult {
   const clearingAmount = taxBuckets.reduce((s, b) => s + b.taxIncluded, 0);
   const offsetAmount = input.offsets.reduce((s, o) => s + o.latestAmount, 0);
   const carryoverAmount = input.carryovers.reduce((s, c) => s + (c.direction === "in" ? c.amount : -c.amount), 0);
-  const cash = input.allocations.reduce((s, a) => s + a.amount, 0);
   const targetAmount = clearingAmount - offsetAmount + carryoverAmount;
-  const difference = targetAmount - cash;
-  const cashProgress = deriveCashProgress(targetAmount, cash, input.hasBeenFullySettled, amountUnconfirmed);
-  const hasBeenFullySettled =
-    amountUnconfirmed && cash === 0 ? false : cashProgress === "paid" ? true : input.hasBeenFullySettled;
-  const resetsDelivery = amountUnconfirmed && cash > 0;
+  const state = deriveSettlementState({
+    targetAmount,
+    amountUnconfirmed,
+    allocations: input.allocations,
+    hasBeenFullySettled: input.hasBeenFullySettled,
+  });
 
   return {
     amounts: {
@@ -204,14 +229,7 @@ export function closeSettlement(input: CloseInput): CloseResult {
       amountUnconfirmed,
     },
     taxBuckets,
-    state: {
-      allocatedTotal: cash,
-      difference,
-      cashProgress,
-      needsSettlement: hasBeenFullySettled && (difference > 0 || resetsDelivery),
-      hasBeenFullySettled,
-      resetsDelivery,
-    },
+    state,
   };
 }
 

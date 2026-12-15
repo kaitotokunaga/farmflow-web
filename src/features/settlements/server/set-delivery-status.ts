@@ -10,7 +10,7 @@ import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { bumpVersion } from "@/platform/tx/version";
 
 import { canTransition } from "../rules/delivery-status";
-import { CANNOT_UNINVOICE, PAYABLE_WEIGHT_BLOCKED, type SetDeliveryStatusInput } from "../rules/settlement-input";
+import { CANNOT_UNINVOICE, payableWeightBlocked, type SetDeliveryStatusInput } from "../rules/settlement-input";
 
 import { closeSettlementUnit } from "./close-settlement-unit";
 
@@ -47,7 +47,7 @@ export async function setDeliveryStatus(
     if (!canTransition(current.deliveryStatus, input.to))
       throw new BusinessError("rule_violation", CANNOT_UNINVOICE.fact);
     if (input.to === "delivered" && current.side === "payable" && (await hasUnconfirmedLine(tx, input.id)))
-      throw new BusinessError("rule_violation", PAYABLE_WEIGHT_BLOCKED.fact);
+      throw new BusinessError("rule_violation", payableWeightBlocked("交付").fact);
     await tx.update(settlementUnits).set({ deliveryStatus: input.to }).where(eq(settlementUnits.id, input.id));
     // WinUI の切替は計算し直して保存する（SettlementUnitListPage.xaml.cs:810-813）。印字の「前」は渡さないので、計算し直しで再交付必要にはならない
     return closeSettlementUnit(tx, input.id, "updated", { version });

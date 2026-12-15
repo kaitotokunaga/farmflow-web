@@ -37,17 +37,21 @@ export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要�
 /** Web で足す文言。選んだ伝票がほかに入った・変わった・細工された */
 export const SELECTION_CHANGED_MESSAGE =
   "選んだ取引の一部が、ほかの請求／支払に入ったか変わりました。選び直してください。";
-/** Web で足す文言。清算 1 では入出金・相殺・繰越のある請求／支払を直せない */
-export const cashLockedMessage = (side: Side) => `入出金・相殺・繰越のある${sideLabel(side)}は、まだ直せません。`;
+/** Web で足す文言。相殺・繰越のある請求／支払は清算 4 まで直せない */
+export const cashLockedMessage = (side: Side) => `相殺・繰越のある${sideLabel(side)}は、まだ直せません。`;
+/** Web で足す文言。有効な充当のある請求／支払は取引先を変える保存を止める */
+export const partnerLockedMessage = (side: Side) =>
+  `${cashLabel(side)}のある${sideLabel(side)}は、${partnerLabel(side)}を変えられません。`;
 export const CANNOT_UNINVOICE = {
   title: "変更できません",
   fact: "再交付が必要な帳票は未交付に戻せません。内容を渡したら交付済にしてください。",
 } as const;
-export const PAYABLE_WEIGHT_BLOCKED = {
+/** 清算重量が未確定の支払に、action（交付・出金・充当）はできない */
+export const payableWeightBlocked = (action: string) => ({
   title: "清算重量未確定",
-  fact: "所属の仕入に清算重量未確定の明細があるため、交付できません。",
+  fact: `所属の仕入に清算重量未確定の明細があるため、${action}できません。`,
   caption: "仕入詳細で清算重量を入力し、重量を確定してから操作してください。",
-} as const;
+});
 
 /** 要精算の確認（保存の形）。削除は caption だけを削除の確認に続ける */
 export const statusResetWarningCopy = (side: Side) => ({

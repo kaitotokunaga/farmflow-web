@@ -13,7 +13,7 @@ import type { ActionResult } from "@/platform/action-result";
 
 import { canTransition, DELIVERY_LABEL, type DeliveryStatus } from "../rules/delivery-status";
 import type { Side } from "../rules/settlement-close";
-import { CANNOT_UNINVOICE, PAYABLE_WEIGHT_BLOCKED } from "../rules/settlement-input";
+import { CANNOT_UNINVOICE, payableWeightBlocked } from "../rules/settlement-input";
 
 export type SetDelivery = (input: {
   id: string;
@@ -47,8 +47,9 @@ export function DeliveryBadgeMenu({
   function choose(to: "undelivered" | "delivered") {
     setOpen(false);
     if (to === "delivered" && side === "payable" && amountUnconfirmed) {
-      toast.error(PAYABLE_WEIGHT_BLOCKED.title, {
-        description: `${PAYABLE_WEIGHT_BLOCKED.fact}${PAYABLE_WEIGHT_BLOCKED.caption}`,
+      const blocked = payableWeightBlocked("交付");
+      toast.error(blocked.title, {
+        description: `${blocked.fact}${blocked.caption}`,
       });
       return;
     }

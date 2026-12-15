@@ -10,6 +10,7 @@ import {
   closeSettlement,
   computeBucketAmounts,
   deriveCashProgress,
+  deriveSettlementState,
   formatUnitNumber,
   needsStatusResetWarning,
   type CloseInput,
@@ -378,6 +379,25 @@ describe("SettlementBalanceTests", () => {
       expect(deriveCashProgress(target, cash, settled, unconfirmed)).toBe(expected);
     },
   );
+
+  it("deriveSettlementState は closeSettlement の state と同じ", () => {
+    for (const [side, line_, allocations, hasBeenFullySettled] of [
+      ["receivable", line(1000, NON), [{ amount: 400 }], true],
+      ["payable", line(null, NON), [{ amount: 100 }], false],
+    ] as const) {
+      const r = closeSettlement(
+        input({ side, documents: [doc("2026-08-01", line_)], allocations: [...allocations], hasBeenFullySettled }),
+      );
+      expect(
+        deriveSettlementState({
+          targetAmount: r.amounts.targetAmount,
+          amountUnconfirmed: r.amounts.amountUnconfirmed,
+          allocations,
+          hasBeenFullySettled,
+        }),
+      ).toEqual(r.state);
+    }
+  });
 
   it("取引が無ければ決済済みになり旗が立つ", () => {
     const r = closeSettlement(input({}));

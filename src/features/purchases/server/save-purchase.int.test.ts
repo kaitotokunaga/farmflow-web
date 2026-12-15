@@ -356,7 +356,7 @@ describe("savePurchase", () => {
       });
       const before = await unitOf(db, u.id);
       await expect(savePurchase(USER, purchaseForm({ ...s, id, version: 1, memo: "x", lines }), db)).rejects.toThrow(
-        "入出金・相殺・繰越のある支払は、まだ直せません。",
+        "相殺・繰越のある支払は、まだ直せません。",
       );
       expect(await doc(db, id)).toMatchObject({ version: 1, memo: null });
       expect(await versionsOf(db, id)).toHaveLength(1);

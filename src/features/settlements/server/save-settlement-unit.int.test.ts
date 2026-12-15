@@ -34,7 +34,7 @@ import { withRollback } from "@/testing/with-rollback";
 
 import {
   CANNOT_UNINVOICE,
-  PAYABLE_WEIGHT_BLOCKED,
+  payableWeightBlocked,
   RENUMBER_REQUIRED_MESSAGE,
   SELECTION_CHANGED_MESSAGE,
 } from "../rules/settlement-input";
@@ -614,9 +614,9 @@ describe("saveSettlementUnit", () => {
           settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [s.p1], id: r.id, version: 1 }),
           db,
         ),
-      ).rejects.toThrow("入出金・相殺・繰越のある支払は、まだ直せません。");
+      ).rejects.toThrow("相殺・繰越のある支払は、まだ直せません。");
       await expect(voidSettlementUnit(USER, { id: r.id, version: 1 }, db)).rejects.toThrow(
-        "入出金・相殺・繰越のある支払は、まだ直せません。",
+        "相殺・繰越のある支払は、まだ直せません。",
       );
     });
   });
@@ -682,7 +682,7 @@ describe("saveSettlementUnit", () => {
         db,
       );
       await expect(setDeliveryStatus(USER, { id: u.id, version: 1, to: "delivered" }, db)).rejects.toThrow(
-        PAYABLE_WEIGHT_BLOCKED.fact,
+        payableWeightBlocked("交付").fact,
       );
       expect((await unitRow(db, u.id)).deliveryStatus).toBe("undelivered");
     });

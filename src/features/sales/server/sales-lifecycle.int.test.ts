@@ -150,7 +150,7 @@ describe("請求に入っている販売", () => {
       const before = await x.unit();
       await expect(
         saveSales(USER, salesForm({ customerId: x.s.customerId, id: x.r.id, version: 1, lines: x.lines }), db),
-      ).rejects.toThrow("入出金・相殺・繰越のある請求は、まだ直せません。");
+      ).rejects.toThrow("相殺・繰越のある請求は、まだ直せません。");
       expect((await salesRow(db, x.r.id)).version).toBe(1);
       expect(await x.unit()).toEqual(before);
     }));
