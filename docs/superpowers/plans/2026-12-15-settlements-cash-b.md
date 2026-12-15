@@ -280,14 +280,14 @@
 ### Task 7: E2E・台帳・F-061
 
 **Files:**
-- Create: `e2e/partners.spec.ts`
+- Create: `e2e/partner-activity.spec.ts`（`e2e/partners.spec.ts` は既存の取引先マスタのスペックと同じ名前のため）、`e2e/settlement-helpers.ts`（共通の手順）
 - Modify: `docs/superpowers/plans/2026-12-04-domain-port-test-ledger.md`、`docs/findings.md`（F-061 を起票）
 - 触らない: `playwright.config.ts`（一時の設定は別のファイルで作って消す）、`e2e/global-teardown.ts`（E2E の取引先の返金充当・入出金は 3a で消すようにしてある。足りなければ直す）
 
 **Interfaces:**
-- Consumes: Task 5・6 の画面。`e2e/settlements.spec.ts` の作り方（取引先は `E2E` で始めて一意、額は画面の請求額から計算、番号は正規表現）。同じ関数が要れば `partners.spec.ts` に写さず、`settlements.spec.ts` から export して使う
+- Consumes: Task 5・6 の画面。`e2e/settlements.spec.ts` の作り方（取引先は `E2E` で始めて一意、額は画面の請求額から計算、番号は正規表現）。同じ関数が要れば `partner-activity.spec.ts` に写さず、`e2e/settlement-helpers.ts` に移して両方から使う（Playwright はスペックから別のスペックを import できない）
 
-- [ ] **Step 1: E2E を書く**（`e2e/partners.spec.ts`）
+- [ ] **Step 1: E2E を書く**（`e2e/partner-activity.spec.ts`）
   - 販売 → 請求 → ［入金を登録］で「請求額 + 1000」→ 知らせ「…余り 1,000 円を未充当入金にしました。」→［取引先を開く］→ 取引先詳細（題が取引先名）・販売のカードの未充当入金 1,000 円（赤）
   - ［返金］→ 既定 1000 を 400 にして［返金］→ ログに「返金」・-400 円、未充当 600 円
   - 入金の行 → 修正で額を「請求額 + 600」に → 問い →「はい」で［修正する］が消える →「いいえ」→［修正する］→ ログに「入金（取消済）」「返金（取消済）」と新しい入金、未充当 600 円
@@ -298,11 +298,11 @@
   1. `netstat -ano | findstr :8788` で空いていることを確かめる
   2. `playwright.config.ts` を写した `playwright.tmp8788.config.ts` を作る（`use.baseURL`・`webServer.url` を `http://localhost:8788`、`webServer.command` を `pnpm exec opennextjs-cloudflare preview --port 8788`）
   3. `pnpm exec opennextjs-cloudflare build`
-  4. Playwright は全体 600 秒なので 3 回に分ける: `pnpm exec playwright test -c playwright.tmp8788.config.ts e2e/partners.spec.ts` → `… e2e/settlements.spec.ts`（知らせの部品を変えたので）→ `… e2e/purchases.spec.ts e2e/sales.spec.ts e2e/supplier-flow.spec.ts`（主要フロー）。webServer の出力に `localhost:8788` を見る。落ちたら文言・セレクタを設計に合わせて直す（画面を直したら Task 5・6 のファイルもこのコミットに入れる）
+  4. Playwright は全体 600 秒なので 3 回に分ける: `pnpm exec playwright test -c playwright.tmp8788.config.ts e2e/partner-activity.spec.ts` → `… e2e/settlements.spec.ts`（知らせの部品を変えたので）→ `… e2e/purchases.spec.ts e2e/sales.spec.ts e2e/supplier-flow.spec.ts`（主要フロー）。webServer の出力に `localhost:8788` を見る。落ちたら文言・セレクタを設計に合わせて直す（画面を直したら Task 5・6 のファイルもこのコミットに入れる）
   5. `playwright.tmp8788.config.ts` を消し、`git status` に残っていないことを確かめる。後片付けの後に開発用 DB に `E2E` の取引先の入出金・返金充当・請求が残っていない
 - [ ] **Step 3: 台帳と findings** — 台帳の数を合わせる: `SettlementBalance` は 3b の 13 件と Web 版のみ 1 件を移し終え、残りは清算 4 の 19 件（ファイルは残す）。`PartnerActivityService` は 12 件と Web 版のみ 3 件（移した 2・落とした 1）でファイルを消した。`SettlementQuery` は残り 1 件（清算 4）。`docs/findings.md` に F-061「清算 3b の計画・実装で決めたこと」（状態: 仮決定、起票 2026-12-15）を起票し、下の「計画で決めたこと」を 1 行ずつ書き、「依頼者に聞くこと」を案として足す。実装で増えた判断もここに足す
 - [ ] **Step 4: `node scripts/verify.mjs` を通す**（E2E が終わってから）
-- [ ] **Step 5: コミット** — `git add e2e/partners.spec.ts docs/superpowers/plans/2026-12-04-domain-port-test-ledger.md docs/findings.md && git commit`（「test: 取引先と入出金の修正・取消・返金の E2E」）
+- [ ] **Step 5: コミット** — `git add e2e/partner-activity.spec.ts e2e/settlement-helpers.ts e2e/settlements.spec.ts docs/superpowers/plans/2026-12-04-domain-port-test-ledger.md docs/findings.md && git commit`（「test: 取引先と入出金の修正・取消・返金の E2E」）
 
 レビュー（全タスク）: `harness:harness-reviewer`（ロックの順と読み直し、ロックした入金だけを原資、`writeSettlementState` だけが状態を書く、旗を下ろすのは取消だけ、app が薄い、client の部品の import、集計は SQL、index の出し過ぎ）と `winui-parity-reviewer`（返金の FIFO、取消で残す返金、修正の試算・付け直し・不足の文言、カードと 3 行、ログの並びと番号、知らせの場面と額、文言の写し）。
 
@@ -337,7 +337,7 @@
 25. 返金・取消・修正は期待の版を持たない（追記のイベント）。二重の取消は「すでに取り消されています。」
 26. 未充当 0 以下の［返金］／［返還］は押せない（WinUI どおり）。URL で `?refund=` を直接開いても出さない（WinUI の「未充当入金はありません。」は押せないボタンの先なので Web では出る道が無い）
 27. 修正の付け直しの充当日は、元の充当日と新しい入金日の遅い方（WinUI どおり）。順は 充当日 → 充当の作成時刻 → id
-28. E2E は `e2e/partners.spec.ts`（新）。8788 の一時の設定は `playwright.tmp8788.config.ts` を作って消す（3a の計画の「`playwright.config.ts` を書き換えて戻す」でなく §10 の 36 の形）
+28. E2E は `e2e/partner-activity.spec.ts`（新。`e2e/partners.spec.ts` は既存の取引先マスタのスペック）。8788 の一時の設定は `playwright.tmp8788.config.ts` を作って消す（3a の計画の「`playwright.config.ts` を書き換えて戻す」でなく §10 の 36 の形）
 
 ## 依頼者に聞くこと（案。F-061 に載せる）
 
