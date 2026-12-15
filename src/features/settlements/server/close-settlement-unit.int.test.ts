@@ -1,15 +1,27 @@
-// 責務: 締め直し（closeSettlementUnit）の結合テスト（設計 §6.7）。期待の版なしの締め直し・状態の列・端数処理の世代の凍結。日付は 2093 年
+// 責務: 締め直し（closeSettlementUnit）の結合テスト（設計 §6.7・清算 3 §4.4）。期待の版なしの締め直し・状態の列・端数処理の世代の凍結・入出金のある締め直し。日付は 2093 年（入出金は 2098 年）
 import { asc, eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
-import { deletePurchase } from "@/features/purchases";
+import { deletePurchase, savePurchase } from "@/features/purchases";
+import { saveSales } from "@/features/sales";
 import type { Db } from "@/platform/db/client";
-import { purchaseLines, roundingRules, settlementUnitVersions, settlementUnits } from "@/platform/db/schema";
-import { seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
-import { seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
+import {
+  carryovers,
+  cashAllocations,
+  cashEntries,
+  purchaseLines,
+  roundingRules,
+  settlementUnitVersions,
+  settlementUnits,
+} from "@/platform/db/schema";
+import { runInTransaction } from "@/platform/tx/run-in-transaction";
+import { lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
+import { salesForm, salesLine, seedPurchaseLine, setupSales } from "@/testing/sales-fixtures";
+import { seedCash, seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { settlementVersionSnapshot } from "../rules/version-snapshot";
+import { readPartnerBalance, writeSettlementState } from "./cash-state";
 import { closeSettlementUnit } from "./close-settlement-unit";
 import { saveSettlementUnit } from "./save-settlement-unit";
 import { setDeliveryStatus } from "./set-delivery-status";
@@ -42,7 +54,7 @@ describe("closeSettlementUnit", () => {
       );
       await setDeliveryStatus(USER, { id: r.id, version: 1, to: "delivered" }, db);
       const before = await unitRow(db, r.id);
-      expect(await closeSettlementUnit(db, r.id, "reclosed")).toEqual({ version: 3 });
+      expect(await closeSettlementUnit(db, r.id, "reclosed")).toEqual({ version: 3, overpay: null });
       const after = await unitRow(db, r.id);
       expect(after).toMatchObject({ version: 3, deliveryStatus: "needs_redelivery", clearingAmount: 1100 });
       expect(after.clearingAmount).toBe(before.clearingAmount);
@@ -149,6 +161,174 @@ describe("closeSettlementUnit", () => {
         db,
       );
       expect((await unitRow(db, r.id)).printLayout).toEqual({ mergeGroups: [], lineSpecs: [] });
+    });
+  });
+});
+
+describe("入出金のある請求／支払の締め直し（設計 §4.4）", () => {
+  const write = (db: Db, id: string) => runInTransaction(db, USER, (tx) => writeSettlementState(tx, id));
+
+  /** 内税 5,000 の販売 1 件を請求に入れて交付済にし、入金 7,000 のうち 5,000 を充当（決済済み）。請求の版は 2 */
+  async function paidInvoice(db: Db) {
+    const s = await setupSales(db);
+    const p = await seedPurchaseLine(db, s, { gross: "1000", date: "2098-01-10" });
+    const line = (q: string) =>
+      salesLine({
+        categoryId: s.categoryId,
+        specId: s.specId,
+        quantity: q,
+        unitPriceTaxMode: "inclusive",
+        allocations: [{ purchaseLineId: p.purchaseLineId, quantity: q }],
+      });
+    const sale = await saveSales(
+      USER,
+      salesForm({ customerId: s.customerId, salesDate: "2098-01-20", lines: [line("50")] }),
+      db,
+    );
+    const u = await saveSettlementUnit(
+      USER,
+      settlementForm({ side: "receivable", partnerId: s.customerId, documentIds: [sale.id], issueDate: "2098-01-31" }),
+      db,
+    );
+    await setDeliveryStatus(USER, { id: u.id, version: 1, to: "delivered" }, db);
+    const cash = await seedCash(db, {
+      side: "receivable",
+      partnerId: s.customerId,
+      amount: 7000,
+      entryDate: "2098-02-01",
+      unitId: u.id,
+      allocated: 5000,
+    });
+    await write(db, u.id);
+    expect(await unitRow(db, u.id)).toMatchObject({
+      targetAmount: 5000,
+      cashProgress: "paid",
+      hasBeenFullySettled: true,
+    });
+    const edit = (q: string) =>
+      saveSales(
+        USER,
+        salesForm({ customerId: s.customerId, id: sale.id, version: 1, salesDate: "2098-01-20", lines: [line(q)] }),
+        db,
+      );
+    return { ...s, unitId: u.id, entryId: cash.entryId, edit };
+  }
+
+  test("S1・S2・S4: 減額すると止まらずに締め直し、超過を外して未充当に。入金の行の金額は変えない。交付済は再交付必要", async () => {
+    await withRollback(async (db) => {
+      const x = await paidInvoice(db);
+      await x.edit("40");
+      expect(await unitRow(db, x.unitId)).toMatchObject({
+        targetAmount: 4000,
+        allocatedTotal: 4000,
+        difference: 0,
+        cashProgress: "paid",
+        needsSettlement: false,
+        deliveryStatus: "needs_redelivery",
+      });
+      expect((await versions(db, x.unitId)).filter((v) => v.change === "reclosed")).toHaveLength(1);
+      expect(await readPartnerBalance(db, x.customerId, "receivable")).toBe(3000);
+      expect(await db.select().from(cashEntries).where(eq(cashEntries.partnerId, x.customerId))).toEqual([
+        expect.objectContaining({ id: x.entryId, amount: 7000, cancelled: false }),
+      ]);
+    });
+  });
+
+  test("closeSettlementUnit は外した額を返す。相殺か繰越のある請求は止まる", async () => {
+    await withRollback(async (db) => {
+      const x = await paidInvoice(db);
+      await db.update(cashAllocations).set({ cancelled: true }).where(eq(cashAllocations.settlementUnitId, x.unitId));
+      await seedCash(db, {
+        side: "receivable",
+        partnerId: x.customerId,
+        amount: 6000,
+        entryDate: "2098-02-02",
+        unitId: x.unitId,
+      });
+      expect(await closeSettlementUnit(db, x.unitId, "reclosed")).toEqual({
+        version: 3,
+        // 最初の入金 7,000 は充当を外したので全部未充当。6,000 のうち 1,000 が超過
+        overpay: { side: "receivable", amount: 1000, balance: 7000 + 1000 },
+      });
+
+      const other = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "receivable", partnerId: x.customerId, issueDate: "2098-01-31" }),
+        db,
+      );
+      await db.insert(carryovers).values({
+        partnerId: x.customerId,
+        side: "receivable",
+        fromUnitId: other.id,
+        toUnitId: x.unitId,
+        amount: 100,
+        carryoverDate: "2098-02-10",
+      });
+      await expect(x.edit("40")).rejects.toThrow("相殺・繰越のある請求は、まだ直せません。");
+    });
+  });
+
+  test("BalTests:749: 出金のある交付済の支払の仕入を清算重量未確定に戻すと、未交付・充当は全部取消・旗 false・清算額 0・未充当出金", async () => {
+    await withRollback(async (db) => {
+      await db.insert(roundingRules).values({ target: "payable", method: "floor", effectiveFrom: "2098-01-01" });
+      const c = await seedCategory(db, { pricingMode: "weight_settlement" });
+      const partnerId = await seedPartner(db);
+      const line = (quantity: string) =>
+        lineForm({
+          specId: c.specId,
+          pricingMode: "weight_settlement",
+          quantity,
+          grossQuantity: "40",
+          unitPrice: "100",
+          unitPriceTaxMode: "inclusive",
+        });
+      const form = (quantity: string, version: number | null = null, id: string | null = null) =>
+        purchaseForm({
+          categoryId: c.categoryId,
+          partnerId,
+          purchaseDate: "2098-01-10",
+          id,
+          version,
+          lines: [line(quantity)],
+        });
+      const p = await savePurchase(USER, form("32"), db);
+      const u = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId, documentIds: [p.id], issueDate: "2098-01-31" }),
+        db,
+      );
+      await setDeliveryStatus(USER, { id: u.id, version: 1, to: "delivered" }, db);
+      const { entryId } = await seedCash(db, {
+        side: "payable",
+        partnerId,
+        amount: 3200,
+        entryDate: "2098-02-01",
+        unitId: u.id,
+      });
+      await write(db, u.id);
+      expect(await unitRow(db, u.id)).toMatchObject({
+        clearingAmount: 3200,
+        cashProgress: "paid",
+        hasBeenFullySettled: true,
+      });
+
+      await savePurchase(USER, form("", 1, p.id), db);
+      expect(await unitRow(db, u.id)).toMatchObject({
+        deliveryStatus: "undelivered",
+        clearingAmount: 0,
+        allocatedTotal: 0,
+        hasBeenFullySettled: false,
+        needsSettlement: false,
+      });
+      expect(
+        (await db.select().from(cashAllocations).where(eq(cashAllocations.settlementUnitId, u.id))).every(
+          (a) => a.cancelled,
+        ),
+      ).toBe(true);
+      expect(await readPartnerBalance(db, partnerId, "payable")).toBe(3200);
+      expect(await db.select().from(cashEntries).where(eq(cashEntries.partnerId, partnerId))).toEqual([
+        expect.objectContaining({ id: entryId, amount: 3200, cancelled: false }),
+      ]);
     });
   });
 });

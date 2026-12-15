@@ -1,10 +1,11 @@
 // 責務: 交付ステータスの手の切替（設計 §6.4）。WinUI と同じく今の端数処理・税率で締め直して版を 1 つ足す（header が交付ステータスを持つ）
 import "server-only";
 
-import { and, eq, exists, isNull, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
+import type { Overpay } from "@/core/overpay";
 import { getDb, type Db } from "@/platform/db/client";
-import { purchaseDocuments, purchaseLines, settlementUnits } from "@/platform/db/schema";
+import { settlementUnits } from "@/platform/db/schema";
 import { BusinessError, notFound } from "@/platform/errors";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { bumpVersion } from "@/platform/tx/version";
@@ -12,34 +13,13 @@ import { bumpVersion } from "@/platform/tx/version";
 import { canTransition } from "../rules/delivery-status";
 import { CANNOT_UNINVOICE, payableWeightBlocked, type SetDeliveryStatusInput } from "../rules/settlement-input";
 
-import { closeSettlementUnit } from "./close-settlement-unit";
-
-/** 所属の仕入に清算重量が未確定（金額 null）の明細があるか */
-async function hasUnconfirmedLine(tx: Db, unitId: string): Promise<boolean> {
-  const [row] = await tx
-    .select({ id: purchaseDocuments.id })
-    .from(purchaseDocuments)
-    .where(
-      and(
-        eq(purchaseDocuments.settlementUnitId, unitId),
-        eq(purchaseDocuments.kind, "purchase"),
-        exists(
-          tx
-            .select({ one: sql`1` })
-            .from(purchaseLines)
-            .where(and(eq(purchaseLines.documentId, purchaseDocuments.id), isNull(purchaseLines.lineAmount))),
-        ),
-      ),
-    )
-    .limit(1);
-  return row !== undefined;
-}
+import { closeSettlementUnit, hasUnconfirmedLine } from "./close-settlement-unit";
 
 export async function setDeliveryStatus(
   userId: string,
   input: SetDeliveryStatusInput,
   db: Db = getDb(),
-): Promise<{ version: number }> {
+): Promise<{ version: number; overpay: Overpay | null }> {
   return runInTransaction(db, userId, async (tx) => {
     const version = await bumpVersion(tx, settlementUnits, input.id, input.version);
     const [current] = await tx.select().from(settlementUnits).where(eq(settlementUnits.id, input.id));

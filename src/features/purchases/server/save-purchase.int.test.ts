@@ -5,8 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Db } from "@/platform/db/client";
 import {
   auxiliaryQuantityTypes,
-  cashAllocations,
-  cashEntries,
+  carryovers,
   inventoryBalances,
   itemCategories,
   items,
@@ -333,7 +332,7 @@ describe("savePurchase", () => {
       expect((await unitOf(db, u.id)).version).toBe(opened + 1);
     }));
 
-  it("出金の充当がある支払に入った仕入は保存を拒み、仕入も支払も変わらない", () =>
+  it("繰越のある支払に入った仕入は保存を拒み、仕入も支払も変わらない（清算 3 からは充当だけなら止めない）", () =>
     withRollback(async (db) => {
       const s = await setup(db);
       const lines = [lineForm({ specId: s.specId, taxCategoryId: STANDARD })];
@@ -343,16 +342,18 @@ describe("savePurchase", () => {
         settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [id], issueDate: "2090-01-31" }),
         db,
       );
-      const [entry] = await db
-        .insert(cashEntries)
-        .values({ side: "payable", partnerId: s.partnerId, entryDate: "2090-02-01", amount: 500 })
-        .returning({ id: cashEntries.id });
-      await db.insert(cashAllocations).values({
+      const other = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId: s.partnerId, issueDate: "2090-01-31" }),
+        db,
+      );
+      await db.insert(carryovers).values({
+        partnerId: s.partnerId,
         side: "payable",
-        cashEntryId: entry.id,
-        settlementUnitId: u.id,
-        amount: 500,
-        allocationDate: "2090-02-01",
+        fromUnitId: other.id,
+        toUnitId: u.id,
+        amount: 100,
+        carryoverDate: "2090-02-01",
       });
       const before = await unitOf(db, u.id);
       await expect(savePurchase(USER, purchaseForm({ ...s, id, version: 1, memo: "x", lines }), db)).rejects.toThrow(

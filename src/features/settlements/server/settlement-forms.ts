@@ -104,7 +104,7 @@ export async function readStatusResetWarning(db: Db, unitId: string | null): Pro
     .where(eq(settlementUnits.id, unitId));
   if (!u) return false;
   const a = await readCashActivity(db, unitId);
-  return needsStatusResetWarning({ ...u, hasCashOrOffset: a.allocations || a.offsets });
+  return needsStatusResetWarning({ ...u, hasCashOrOffset: a.liveCashEntries || a.offsets });
 }
 
 /** 詳細の値。side が違う・取り消した請求／支払は null。id が null なら新規（unit null） */

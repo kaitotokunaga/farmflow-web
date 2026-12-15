@@ -1,5 +1,5 @@
 // 責務: 請求／支払の保存・削除・交付の切替の結合テスト（設計 §6.3・§6.4・§6.7・§6.8）。日付は他のテストと重ならない 2093 年
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
 import { Decimal } from "@/core/decimal";
@@ -8,9 +8,11 @@ import type { DateOnly } from "@/core/primitives";
 import { deletePurchase, saveHarvest } from "@/features/purchases";
 import type { Db } from "@/platform/db/client";
 import {
+  carryovers,
   cashAllocations,
   cashEntries,
   partners,
+  salesDocuments,
   purchaseDocumentVersions,
   purchaseDocuments,
   roundingRules,
@@ -29,11 +31,12 @@ import {
   USER,
 } from "@/testing/purchase-fixtures";
 import { seedPurchaseLine } from "@/testing/sales-fixtures";
-import { seedAdjustmentCategory, seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
+import { seedAdjustmentCategory, seedCash, seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import {
   CANNOT_UNINVOICE,
+  partnerLockedMessage,
   payableWeightBlocked,
   RENUMBER_REQUIRED_MESSAGE,
   SELECTION_CHANGED_MESSAGE,
@@ -41,6 +44,7 @@ import {
 import { AutoCreateInput } from "../rules/auto-create";
 import { settlementVersionSnapshot } from "../rules/version-snapshot";
 import { autoCreateSettlementUnits } from "./auto-create-settlement-units";
+import { readPartnerBalance } from "./cash-state";
 import { closeSettlementUnit } from "./close-settlement-unit";
 import { saveSettlementUnit } from "./save-settlement-unit";
 import { setDeliveryStatus } from "./set-delivery-status";
@@ -589,7 +593,7 @@ describe("saveSettlementUnit", () => {
     });
   });
 
-  test("有効な充当がある支払は直せない", async () => {
+  test("繰越のある支払は直せない・消せない", async () => {
     await withRollback(async (db) => {
       const s = await setup(db);
       const r = await saveSettlementUnit(
@@ -597,16 +601,14 @@ describe("saveSettlementUnit", () => {
         settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [s.p1] }),
         db,
       );
-      const [entry] = await db
-        .insert(cashEntries)
-        .values({ side: "payable", partnerId: s.partnerId, entryDate: "2093-02-01", amount: 500 })
-        .returning({ id: cashEntries.id });
-      await db.insert(cashAllocations).values({
+      const other = await saveSettlementUnit(USER, settlementForm({ side: "payable", partnerId: s.partnerId }), db);
+      await db.insert(carryovers).values({
+        partnerId: s.partnerId,
         side: "payable",
-        cashEntryId: entry.id,
-        settlementUnitId: r.id,
-        amount: 500,
-        allocationDate: "2093-02-01",
+        fromUnitId: other.id,
+        toUnitId: r.id,
+        amount: 100,
+        carryoverDate: "2093-02-01",
       });
       await expect(
         saveSettlementUnit(
@@ -685,6 +687,106 @@ describe("saveSettlementUnit", () => {
         payableWeightBlocked("交付").fact,
       );
       expect((await unitRow(db, u.id)).deliveryStatus).toBe("undelivered");
+    });
+  });
+});
+
+describe("入出金のある請求の保存と削除（設計 §4.4）。日付は 2098 年", () => {
+  /** 得意先 1 つと、内税 5,000 の販売の請求 1 件 */
+  async function invoice(db: Db) {
+    await db.insert(roundingRules).values({ target: "receivable", method: "floor", effectiveFrom: "2098-01-01" });
+    const c = await seedCategory(db);
+    const customerId = await seedPartner(db, { isSupplier: false, isCustomer: true });
+    const documentNumber = `S-209801-${crypto.randomUUID().slice(0, 8)}`;
+    await insertSale(db, { documentNumber, salesDate: "2098-01-05", customerId }, [
+      { specId: c.specId, sourcePartnerId: null, quantity: "50", unitPriceTaxMode: "inclusive" },
+    ]);
+    const [sale] = await db
+      .select({ id: salesDocuments.id })
+      .from(salesDocuments)
+      .where(eq(salesDocuments.documentNumber, documentNumber));
+    const form = (o: Partial<Parameters<typeof settlementForm>[0]> = {}) =>
+      settlementForm({
+        side: "receivable",
+        partnerId: customerId,
+        documentIds: [sale.id],
+        issueDate: "2098-01-31",
+        ...o,
+      });
+    const r = await saveSettlementUnit(USER, form(), db);
+    expect(r.overpay).toBeNull();
+    expect((await unitRow(db, r.id)).targetAmount).toBe(5000);
+    const pay = (amount: number) =>
+      seedCash(db, { side: "receivable", partnerId: customerId, amount, entryDate: "2098-02-01", unitId: r.id });
+    return { customerId, id: r.id, form, pay };
+  }
+  const liveAllocations = (db: Db, unitId: string) =>
+    db
+      .select()
+      .from(cashAllocations)
+      .where(and(eq(cashAllocations.settlementUnitId, unitId), eq(cashAllocations.cancelled, false)));
+
+  test("入金のある請求の名称を変えて保存できる（超過なし）", async () => {
+    await withRollback(async (db) => {
+      const x = await invoice(db);
+      await x.pay(3000);
+      const r = await saveSettlementUnit(USER, x.form({ id: x.id, version: 1, name: "変えた" }), db);
+      expect(r.overpay).toBeNull();
+      expect(await unitRow(db, x.id)).toMatchObject({ name: "変えた", allocatedTotal: 3000, difference: 2000 });
+    });
+  });
+
+  test("調整行で対象額を下げると、外した額を返す", async () => {
+    await withRollback(async (db) => {
+      const x = await invoice(db);
+      const adj = await seedAdjustmentCategory(db);
+      await x.pay(5000);
+      const r = await saveSettlementUnit(
+        USER,
+        x.form({
+          id: x.id,
+          version: 1,
+          adjustments: [{ specId: adj.specId, quantity: "-10", unitPrice: "100", unitPriceTaxMode: "inclusive" }],
+        }),
+        db,
+      );
+      expect(r.overpay).toEqual({ side: "receivable", amount: 1000, balance: 1000 });
+      expect(await unitRow(db, x.id)).toMatchObject({ targetAmount: 4000, allocatedTotal: 4000, difference: 0 });
+    });
+  });
+
+  test("有効な充当がある請求は取引先を変えられない。充当が全部取り消し済みなら変えられる", async () => {
+    await withRollback(async (db) => {
+      const x = await invoice(db);
+      const other = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      const { allocationId } = await x.pay(3000);
+      await expect(
+        saveSettlementUnit(USER, x.form({ id: x.id, version: 1, partnerId: other, documentIds: [] }), db),
+      ).rejects.toThrow(partnerLockedMessage("receivable"));
+      expect((await unitRow(db, x.id)).partnerId).toBe(x.customerId);
+      expect((await liveAllocations(db, x.id)).map((a) => a.id)).toEqual([allocationId]);
+
+      await db.update(cashAllocations).set({ cancelled: true }).where(eq(cashAllocations.id, allocationId!));
+      await saveSettlementUnit(USER, x.form({ id: x.id, version: 1, partnerId: other, documentIds: [] }), db);
+      expect((await unitRow(db, x.id)).partnerId).toBe(other);
+    });
+  });
+
+  test("S7: 削除で充当は取り消され、入金の行は残って未充当になる。入出金の無い削除は知らせなし", async () => {
+    await withRollback(async (db) => {
+      const x = await invoice(db);
+      const { entryId } = await x.pay(3000);
+      expect(await voidSettlementUnit(USER, { id: x.id, version: 1 }, db)).toEqual({
+        overpay: { side: "receivable", amount: 3000, balance: 3000 },
+      });
+      expect(await liveAllocations(db, x.id)).toEqual([]);
+      expect(await db.select().from(cashEntries).where(eq(cashEntries.id, entryId))).toEqual([
+        expect.objectContaining({ amount: 3000, cancelled: false }),
+      ]);
+      expect(await readPartnerBalance(db, x.customerId, "receivable")).toBe(3000);
+
+      const empty = await saveSettlementUnit(USER, x.form({ documentIds: [] }), db);
+      expect(await voidSettlementUnit(USER, { id: empty.id, version: 1 }, db)).toEqual({ overpay: null });
     });
   });
 });

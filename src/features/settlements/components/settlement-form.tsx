@@ -18,6 +18,7 @@ import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 import { needsRenumber } from "@/core/document-number";
 import { resolveRoundingMethod } from "@/core/money-rounding";
+import type { Overpay } from "@/core/overpay";
 import { resolveUnitPrice } from "@/core/unit-price";
 import { REDUCED_TAX_CATEGORY_ID } from "@/core/tax-categories";
 import type { ActionResult } from "@/platform/action-result";
@@ -78,7 +79,7 @@ export function SettlementForm({
   data: SettlementFormData;
   today: string;
   save: (input: RawSaveInput) => Promise<ActionResult<{ id: string; unitNumber: string; version: number }>>;
-  remove: (input: { id: string; version: number }) => Promise<ActionResult<void>>;
+  remove: (input: { id: string; version: number }) => Promise<ActionResult<{ overpay: Overpay | null }>>;
   setDelivery: (input: {
     id: string;
     version: number;

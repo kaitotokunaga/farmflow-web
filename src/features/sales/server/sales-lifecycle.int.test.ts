@@ -5,8 +5,7 @@ import { describe, expect, it } from "vitest";
 import { saveSettlementUnit, setDeliveryStatus } from "@/features/settlements";
 import type { Db } from "@/platform/db/client";
 import {
-  cashAllocations,
-  cashEntries,
+  carryovers,
   salesDocuments,
   salesDocumentVersions,
   settlementUnits,
@@ -133,19 +132,21 @@ describe("請求に入っている販売", () => {
       expect(await x.lastChange()).toBe("reclosed");
     }));
 
-  it("入金の充当がある請求に入った販売は保存を拒み、販売も請求も変わらない", () =>
+  it("繰越のある請求に入った販売は保存を拒み、販売も請求も変わらない（清算 3 からは充当だけなら止めない）", () =>
     withRollback(async (db) => {
       const x = await invoiced(db);
-      const [entry] = await db
-        .insert(cashEntries)
-        .values({ side: "receivable", partnerId: x.s.customerId, entryDate: "2090-02-01", amount: 500 })
-        .returning({ id: cashEntries.id });
-      await db.insert(cashAllocations).values({
+      const other = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "receivable", partnerId: x.s.customerId, issueDate: "2090-01-31" }),
+        db,
+      );
+      await db.insert(carryovers).values({
+        partnerId: x.s.customerId,
         side: "receivable",
-        cashEntryId: entry.id,
-        settlementUnitId: x.unitId,
-        amount: 500,
-        allocationDate: "2090-02-01",
+        fromUnitId: other.id,
+        toUnitId: x.unitId,
+        amount: 100,
+        carryoverDate: "2090-02-01",
       });
       const before = await x.unit();
       await expect(

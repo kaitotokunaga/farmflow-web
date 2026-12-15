@@ -1,7 +1,9 @@
 // 責務: 請求／支払の結合テストの種（仕入・調整項目の区分）と、保存の入力の組み立て
+import type { DateOnly } from "@/core/primitives";
 import { savePurchase } from "@/features/purchases";
 import { SaveSettlementUnitInput } from "@/features/settlements";
 import type { Db } from "@/platform/db/client";
+import { cashAllocations, cashEntries } from "@/platform/db/schema";
 
 import { lineForm, purchaseForm, seedCategory, USER } from "./purchase-fixtures";
 
@@ -75,3 +77,34 @@ export async function seedPurchase(
 /** 「調整項目として利用する」区分（ほかのオプションは OFF）と、品目 1 つ・裏の規格 1 つ */
 export const seedAdjustmentCategory = (db: Db) =>
   seedCategory(db, { allowsSettlementAdjustment: true, tracksInventory: false });
+
+/** 入金／出金 1 行と、unitId があれば充当 1 行（額 allocated、充当日の既定は入金日）を直接入れる。状態の列は書かない */
+export async function seedCash(
+  db: Db,
+  o: {
+    side: "receivable" | "payable";
+    partnerId: string;
+    amount: number;
+    entryDate: DateOnly;
+    unitId?: string;
+    allocated?: number;
+    allocationDate?: DateOnly;
+  },
+): Promise<{ entryId: string; allocationId: string | null }> {
+  const [e] = await db
+    .insert(cashEntries)
+    .values({ side: o.side, partnerId: o.partnerId, entryDate: o.entryDate, amount: o.amount })
+    .returning({ id: cashEntries.id });
+  if (o.unitId === undefined) return { entryId: e.id, allocationId: null };
+  const [a] = await db
+    .insert(cashAllocations)
+    .values({
+      side: o.side,
+      cashEntryId: e.id,
+      settlementUnitId: o.unitId,
+      amount: o.allocated ?? o.amount,
+      allocationDate: o.allocationDate ?? o.entryDate,
+    })
+    .returning({ id: cashAllocations.id });
+  return { entryId: e.id, allocationId: a.id };
+}

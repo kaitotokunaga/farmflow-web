@@ -3,7 +3,14 @@ import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
 import { deletePurchase, saveHarvest } from "@/features/purchases";
-import { partners, purchaseDocuments, salesDocuments } from "@/platform/db/schema";
+import {
+  cashAllocations,
+  cashEntries,
+  partners,
+  purchaseDocuments,
+  roundingRules,
+  salesDocuments,
+} from "@/platform/db/schema";
 import {
   harvestForm,
   harvestLine,
@@ -14,7 +21,7 @@ import {
   USER,
 } from "@/testing/purchase-fixtures";
 import { seedPurchaseLine } from "@/testing/sales-fixtures";
-import { seedAdjustmentCategory, seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
+import { seedAdjustmentCategory, seedCash, seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { saveSettlementUnit } from "./save-settlement-unit";
@@ -147,6 +154,40 @@ describe("readStatusResetWarning", () => {
       await setDeliveryStatus(USER, { id: r.id, version: 1, to: "delivered" }, db);
       expect(await readStatusResetWarning(db, r.id)).toBe(true);
       expect(await readStatusResetWarning(db, null)).toBe(false);
+    });
+  });
+});
+
+describe("readStatusResetWarning と入金（設計 §4.5）", () => {
+  test("超過で充当を全部外された入金だけが残る請求でも true、その入金を取り消すと false", async () => {
+    await withRollback(async (db) => {
+      await db.insert(roundingRules).values({ target: "receivable", method: "floor", effectiveFrom: "2098-01-01" });
+      const c = await seedCategory(db);
+      const customerId = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      await insertSale(db, { documentNumber: "S-209801-T21", salesDate: "2098-01-05", customerId }, [
+        { specId: c.specId, sourcePartnerId: null, quantity: "50", unitPriceTaxMode: "inclusive" },
+      ]);
+      const [sale] = await db
+        .select({ id: salesDocuments.id })
+        .from(salesDocuments)
+        .where(eq(salesDocuments.documentNumber, "S-209801-T21"));
+      const r = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "receivable", partnerId: customerId, documentIds: [sale.id], issueDate: "2098-01-31" }),
+        db,
+      );
+      const { entryId } = await seedCash(db, {
+        side: "receivable",
+        partnerId: customerId,
+        amount: 3000,
+        entryDate: "2098-02-01",
+        unitId: r.id,
+      });
+      // 充当は取り消し済み（超過で外された形）。請求は未交付・未決済のまま
+      await db.update(cashAllocations).set({ cancelled: true }).where(eq(cashAllocations.settlementUnitId, r.id));
+      expect(await readStatusResetWarning(db, r.id)).toBe(true);
+      await db.update(cashEntries).set({ cancelled: true }).where(eq(cashEntries.id, entryId));
+      expect(await readStatusResetWarning(db, r.id)).toBe(false);
     });
   });
 });

@@ -7,6 +7,7 @@ import { needsRenumber, periodOf } from "@/core/document-number";
 import { itemSpecLabel } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
 import { resolveRoundingMethod } from "@/core/money-rounding";
+import type { Overpay } from "@/core/overpay";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   itemCategories,
@@ -30,6 +31,7 @@ import { pruneLayout } from "../rules/print-layout";
 import { formatUnitNumber, type Side } from "../rules/settlement-close";
 import {
   editedAdjustmentAmount,
+  partnerLockedMessage,
   RENUMBER_REQUIRED_MESSAGE,
   SELECTION_CHANGED_MESSAGE,
   type SaveSettlementUnitInput,
@@ -40,6 +42,7 @@ import {
   memberOf,
   parseLayout,
   readAdjustments,
+  readCashActivity,
   readPrintContent,
   readRoundingRules,
   withinYen,
@@ -152,7 +155,7 @@ export async function saveSettlementUnit(
   userId: string,
   input: SaveSettlementUnitInput,
   db: Db = getDb(),
-): Promise<{ id: string; unitNumber: string; version: number }> {
+): Promise<{ id: string; unitNumber: string; version: number; overpay: Overpay | null }> {
   return runInTransaction(db, userId, async (tx) => {
     const { side } = input;
 
@@ -186,7 +189,14 @@ export async function saveSettlementUnit(
       if (!ok) throw new BusinessError("rule_violation", SELECTION_CHANGED_MESSAGE);
     }
 
-    // 4. 取引先を変えるときは詳細の候補と同じ条件（変えないなら役割を見ない。WinUI と同じ。設計 §4.1）。調整の品目は調整の区分の規格だけ、税率区分は存在するもの
+    // 4. 有効な充当がある請求／支払は取引先を変えられない（前の取引先の入金が別の取引先に残るため。設計 §4.4）。
+    //    取引先を変えるときは詳細の候補と同じ条件（変えないなら役割を見ない。WinUI と同じ。設計 §4.1）。調整の品目は調整の区分の規格だけ、税率区分は存在するもの
+    if (
+      existing !== null &&
+      existing.partnerId !== input.partnerId &&
+      (await readCashActivity(tx, existing.id)).allocations
+    )
+      throw new BusinessError("rule_violation", partnerLockedMessage(side));
     if (existing?.partnerId !== input.partnerId) {
       const [partner] = await tx
         .select({ id: partners.id })
@@ -295,6 +305,6 @@ export async function saveSettlementUnit(
 
     // 7. 締め直す
     const closed = await closeSettlementUnit(tx, id, existing ? "updated" : "created", { version, printBefore });
-    return { id, unitNumber, version: closed.version };
+    return { id, unitNumber, version: closed.version, overpay: closed.overpay };
   });
 }

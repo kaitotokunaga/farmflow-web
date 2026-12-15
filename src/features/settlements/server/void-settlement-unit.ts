@@ -1,16 +1,21 @@
-// 責務: 請求／支払の削除（中身は取消: voided_at を入れ、載っていた伝票を未算入に戻し、版（voided）を足す。設計 §6.3）。締め直さない
+// 責務: 請求／支払の削除（中身は取消: voided_at を入れ、載っていた伝票を未算入に戻し、充当を取り消し、版（voided）を足す。設計 §6.3・§4.4）。
+//       締め直さず状態の列もそのまま（WinUI VoidUnit も取り消した請求／支払を計算し直さない）。入金の行は残り未充当になる
 import "server-only";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
+
+import type { Overpay } from "@/core/overpay";
 
 import { getDb, type Db } from "@/platform/db/client";
-import { purchaseDocuments, salesDocuments, settlementUnits } from "@/platform/db/schema";
+import { cashAllocations, purchaseDocuments, salesDocuments, settlementUnits } from "@/platform/db/schema";
 import { notFound } from "@/platform/errors";
+import { CANCEL_MARK } from "@/platform/tx/cancel-mark";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { appendVersion, bumpVersion } from "@/platform/tx/version";
 
 import type { DeleteSettlementUnitInput } from "../rules/settlement-input";
 
+import { readPartnerBalance } from "./cash-state";
 import { copyLatestSnapshot, guardCashActivity, memberOf } from "./close-settlement-unit";
 import { lockDocuments, readMemberIds } from "./save-settlement-unit";
 
@@ -18,8 +23,8 @@ export async function voidSettlementUnit(
   userId: string,
   input: DeleteSettlementUnitInput,
   db: Db = getDb(),
-): Promise<void> {
-  await runInTransaction(db, userId, async (tx) => {
+): Promise<{ overpay: Overpay | null }> {
+  return runInTransaction(db, userId, async (tx) => {
     const [found] = await tx
       .select({ side: settlementUnits.side })
       .from(settlementUnits)
@@ -39,5 +44,13 @@ export async function voidSettlementUnit(
     const table = unit.side === "receivable" ? salesDocuments : purchaseDocuments;
     await tx.update(table).set({ settlementUnitId: null }).where(memberOf(unit.side, input.id));
     await appendVersion(tx, "settlementUnit", input.id, version, "voided", await copyLatestSnapshot(tx, unit));
+    const released = await tx
+      .update(cashAllocations)
+      .set(CANCEL_MARK)
+      .where(and(eq(cashAllocations.settlementUnitId, input.id), eq(cashAllocations.cancelled, false)))
+      .returning({ amount: cashAllocations.amount });
+    const amount = released.reduce((sum, a) => sum + a.amount, 0);
+    if (amount === 0) return { overpay: null };
+    return { overpay: { side: unit.side, amount, balance: await readPartnerBalance(tx, unit.partnerId, unit.side) } };
   });
 }

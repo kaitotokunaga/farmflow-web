@@ -6,6 +6,7 @@ import { z } from "zod";
 import { refreshOnOk } from "@/app/(app)/refresh-on-ok";
 import { todayJst } from "@/core/date-only";
 import { Id } from "@/core/id";
+import type { Overpay } from "@/core/overpay";
 import {
   AutoCreateInput,
   autoCreateSettlementUnits,
@@ -36,7 +37,7 @@ export async function saveSettlementUnitAction(
   return refreshOnOk(await handleAction(SaveSettlementUnitInput, input, (i) => saveSettlementUnit(userId, i)));
 }
 
-export async function deleteSettlementUnitAction(input: unknown): Promise<ActionResult<void>> {
+export async function deleteSettlementUnitAction(input: unknown): Promise<ActionResult<{ overpay: Overpay | null }>> {
   const { userId } = await requireUser();
   return refreshOnOk(await handleAction(DeleteSettlementUnitInput, input, (i) => voidSettlementUnit(userId, i)));
 }

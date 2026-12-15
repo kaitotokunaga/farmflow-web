@@ -5,10 +5,12 @@ import "server-only";
 import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 
 import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
+import type { Overpay } from "@/core/overpay";
 import type { Db } from "@/platform/db/client";
 import {
   carryovers,
   cashAllocations,
+  cashEntries,
   consumptionTaxRates,
   itemCategories,
   items,
@@ -48,6 +50,11 @@ import {
   type PrintLayout,
   type SettlementVersionSnapshot,
 } from "../rules/version-snapshot";
+
+import { settleUnitCash } from "./cash-state";
+
+// 未確定の判定は cash-state の 1 つ（cash-state が締め直しを import しないよう、置き場はあちら）
+export { hasUnconfirmedLine } from "./cash-state";
 
 type UnitRow = typeof settlementUnits.$inferSelect;
 
@@ -250,15 +257,19 @@ export async function readCloseSources(tx: Db, unitId: string) {
   };
 }
 
-/** 有効な充当・相殺・繰越の有無。相殺は請求側・支払側のどちらでも、繰越は元・先のどちらでも */
-export async function readCashActivity(
-  db: Db,
-  unitId: string,
-): Promise<{ allocations: boolean; offsets: boolean; carryovers: boolean }> {
-  const [row] = await db.execute<{ allocations: boolean; offsets: boolean; carryovers: boolean }>(sql`
+type CashActivity = { allocations: boolean; liveCashEntries: boolean; offsets: boolean; carryovers: boolean };
+
+/**
+ * 有効な充当・相殺・繰越の有無。相殺は請求側・支払側のどちらでも、繰越は元・先のどちらでも。
+ * liveCashEntries は充当（取消を問わない）から辿った取り消していない入金があるか（WinUI FindCashEntries。超過で外された入金も数える）
+ */
+export async function readCashActivity(db: Db, unitId: string): Promise<CashActivity> {
+  const [row] = await db.execute<CashActivity>(sql`
     SELECT
       EXISTS (SELECT 1 FROM ${cashAllocations}
               WHERE ${cashAllocations.settlementUnitId} = ${unitId} AND NOT ${cashAllocations.cancelled}) AS allocations,
+      EXISTS (SELECT 1 FROM ${cashAllocations} JOIN ${cashEntries} ON ${cashEntries.id} = ${cashAllocations.cashEntryId}
+              WHERE ${cashAllocations.settlementUnitId} = ${unitId} AND NOT ${cashEntries.cancelled}) AS "liveCashEntries",
       EXISTS (SELECT 1 FROM ${offsets}
               WHERE (${offsets.receivableUnitId} = ${unitId} OR ${offsets.payableUnitId} = ${unitId})
                 AND NOT ${offsets.cancelled}) AS offsets,
@@ -268,10 +279,10 @@ export async function readCashActivity(
   return row;
 }
 
-/** 清算 1 では、有効な充当・相殺・繰越のある請求／支払を直せない（設計 §6.5） */
+/** 相殺・繰越のある請求／支払はまだ直せない（清算 4 で外す。設計 §4.4） */
 export async function guardCashActivity(db: Db, unitId: string, side: Side): Promise<void> {
   const a = await readCashActivity(db, unitId);
-  if (a.allocations || a.offsets || a.carryovers) throw new BusinessError("rule_violation", cashLockedMessage(side));
+  if (a.offsets || a.carryovers) throw new BusinessError("rule_violation", cashLockedMessage(side));
 }
 
 /** 印字に出る今の中身を、今の所属・調整行・端数処理・税率で締め直して出す（列の値は使わない）。WinUI は詳細を開くときに計算し直すので、保存の「前」はこの値（Detail.xaml.cs:389-390）。無ければ null */
@@ -297,7 +308,7 @@ export function withinYen<T>(f: () => T): T {
   }
 }
 
-/** 今の端数処理・税率で締める。清算 1 は充当・相殺・繰越が無い（guardCashActivity で確かめる） */
+/** 今の端数処理・税率で締める。使うのは金額だけ（状態は settleUnitCash が今の充当で出す）。相殺・繰越は guardCashActivity で無い */
 const closeOf = (src: CloseSources) =>
   withinYen(() =>
     closeSettlement({
@@ -355,14 +366,14 @@ export async function copyLatestSnapshot(tx: Db, unit: UnitRow): Promise<Settlem
 
 /**
  * 締め直す。opts.version が無ければ（伝票から呼ぶとき）今の version + 1 にする（行ロックを取る）。
- * 締めた金額と状態の列を書き、交付ステータスを決め、凍結の中身つきの版を 1 つ足す
+ * 締めた金額の列を書き、今の充当で状態の列を書き（超過は外す）、交付ステータスを決め、凍結の中身つきの版を 1 つ足す
  */
 export async function closeSettlementUnit(
   tx: Db,
   unitId: string,
   change: Extract<VersionChange, "created" | "updated" | "reclosed">,
   opts?: { version?: number; printBefore?: PrintContent | null },
-): Promise<{ version: number }> {
+): Promise<{ version: number; overpay: Overpay | null }> {
   let version = opts?.version;
   if (version === undefined) {
     const [row] = await tx
@@ -378,8 +389,7 @@ export async function closeSettlementUnit(
   const { unit, documents, adjustments } = src;
   await guardCashActivity(tx, unitId, unit.side);
 
-  const close = closeOf(src);
-  const { resetsDelivery, ...state } = close.state;
+  const amounts = closeOf(src);
   // 列の印刷調整も外れた伝票の分を落とす（WinUI は版を書くたびに prune したものを保存する。EfAppDataStore.cs:1852）
   const layout = pruneLayout(
     parseLayout(unit.printLayout),
@@ -387,13 +397,15 @@ export async function closeSettlementUnit(
   );
   await tx
     .update(settlementUnits)
-    .set({ ...amountColumns(close.amounts), ...state, printLayout: layout })
+    .set({ ...amountColumns(amounts.amounts), printLayout: layout })
     .where(eq(settlementUnits.id, unitId));
+  const { state, overpay } = await settleUnitCash(tx, unit, amounts.amounts);
+  const close = { ...amounts, state };
 
   const deliveryStatus = deliveryAfterClose(unit.deliveryStatus, {
     reclosedByDocument: change === "reclosed",
     printChanged: change === "updated" && printContentChanged(opts?.printBefore ?? null, printContentOf(src, close)),
-    resetsDelivery,
+    resetsDelivery: state.resetsDelivery,
   });
   if (deliveryStatus !== unit.deliveryStatus) {
     await tx.update(settlementUnits).set({ deliveryStatus }).where(eq(settlementUnits.id, unitId));
@@ -408,5 +420,5 @@ export async function closeSettlementUnit(
     printLayout: layout,
   });
   await appendVersion(tx, "settlementUnit", unitId, version, change, snapshot);
-  return { version };
+  return { version, overpay };
 }
