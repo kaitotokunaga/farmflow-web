@@ -53,9 +53,6 @@ import {
 
 import { settleUnitCash } from "./cash-state";
 
-// 未確定の判定は cash-state の 1 つ（cash-state が締め直しを import しないよう、置き場はあちら）
-export { hasUnconfirmedLine } from "./cash-state";
-
 type UnitRow = typeof settlementUnits.$inferSelect;
 
 const EMPTY_LAYOUT: PrintLayout = { mergeGroups: [], lineSpecs: [] };

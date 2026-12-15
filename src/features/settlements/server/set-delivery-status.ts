@@ -13,7 +13,8 @@ import { bumpVersion } from "@/platform/tx/version";
 import { canTransition } from "../rules/delivery-status";
 import { CANNOT_UNINVOICE, payableWeightBlocked, type SetDeliveryStatusInput } from "../rules/settlement-input";
 
-import { closeSettlementUnit, hasUnconfirmedLine } from "./close-settlement-unit";
+import { hasUnconfirmedLine } from "./cash-state";
+import { closeSettlementUnit } from "./close-settlement-unit";
 
 export async function setDeliveryStatus(
   userId: string,

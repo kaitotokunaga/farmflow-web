@@ -4,6 +4,7 @@ import "server-only";
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from "drizzle-orm";
 
 import { Decimal } from "@/core/decimal";
+import { readStatusResetWarning } from "@/features/settlements";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   itemCategories,
@@ -37,6 +38,8 @@ export type FlowPurchaseRow = {
   unitPriceTaxMode: "exclusive" | "inclusive";
   /** 支払に入っている（直せない） */
   paid: boolean;
+  /** 清算重量・単価を直す前に要精算の確認を出すか（仕入詳細の保存と同じ判定。所属する支払の交付・決済・入出金） */
+  statusResetWarning: boolean;
   /** 確定済み（在庫と紐づけの候補から消えている） */
   fixed: boolean;
   /** 紐づいている販売（取り消していないもの） */
@@ -197,11 +200,15 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
 
   const shown = purchaseRows.slice(0, FLOW_ROW_LIMIT);
   const shownIds = shown.map((r) => r.lineId);
-  const [linked, auxiliaries] = await Promise.all([
+  const unitIds = [...new Set(shown.flatMap((r) => (r.settlementUnitId ? [r.settlementUnitId] : [])))];
+  const [linked, auxiliaries, warnings] = await Promise.all([
     readLinkedSales(db, shownIds),
     shownIds.length === 0
       ? []
       : db.select().from(purchaseLineAuxiliaries).where(inArray(purchaseLineAuxiliaries.lineId, shownIds)),
+    Promise.all(unitIds.map(async (id) => [id, await readStatusResetWarning(db, id)] as const)).then(
+      (es) => new Map(es),
+    ),
   ]);
   return {
     purchases: shown.map((r) => {
@@ -219,6 +226,7 @@ export async function readSupplierFlow(f: FlowQuery, db: Db = getDb()): Promise<
         lineAmount: r.lineAmount,
         unitPriceTaxMode: r.unitPriceTaxMode,
         paid: r.settlementUnitId !== null,
+        statusResetWarning: r.settlementUnitId !== null && warnings.get(r.settlementUnitId) === true,
         fixed: r.fixedAt !== null,
         linkedSales,
         allocatedQuantity: linkedSales.reduce((sum, s) => sum.add(Decimal.parse(s.quantity)), Decimal.ZERO).toKey(),

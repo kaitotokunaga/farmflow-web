@@ -1,6 +1,7 @@
 // 責務: 仕入先ごとの流れ。URL の条件を検証して読み、表示は機能の部品に任せる
 import { todayJst } from "@/core/date-only";
 import { listFlowChoices, parseFlowFilter, readSupplierFlow, SupplierFlowView } from "@/features/purchases";
+import { statusResetWarningCopy } from "@/features/settlements";
 import { requireUser } from "@/platform/auth/require-user";
 
 import { fixLineAction, settlePurchaseLineAction, splitPurchaseLineAction, unfixLineAction } from "./actions";
@@ -25,6 +26,7 @@ export default async function SupplierFlowPage({ searchParams }: PageProps<"/pur
       split={splitPurchaseLineAction}
       fix={fixLineAction}
       unfix={unfixLineAction}
+      statusResetCopy={statusResetWarningCopy("payable")}
     />
   );
 }

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Fragment, useState, useTransition } from "react";
 
 import { BusyOverlay } from "@/components/form/busy-overlay";
+import { ConfirmDialog } from "@/components/form/confirm-dialog";
 import { FormMessage } from "@/components/form/field";
 import { OverpayNotice } from "@/components/form/overpay-notice";
 import { Badge } from "@/components/ui/badge";
@@ -50,6 +51,7 @@ type Split = (
 ) => Promise<ActionResult<{ id: string; version: number }>>;
 type Fix = (input: { documentId: string; version: number; lineId: string }) => Promise<ActionResult<unknown>>;
 type Editing = { lineId: string; mode: "settle" | "split" } | null;
+type StatusResetCopy = { fact: string; caption: string; prompt: string };
 
 const num = "text-right tabular-nums";
 // 操作の列は右に固定して、横にはみ出しても押せるようにする（行の hover の色も合わせる）
@@ -65,6 +67,7 @@ export function SupplierFlowView({
   split,
   fix,
   unfix,
+  statusResetCopy,
 }: {
   today: DateOnly;
   filter: Filter;
@@ -75,6 +78,8 @@ export function SupplierFlowView({
   split: Split;
   fix: Fix;
   unfix: Fix;
+  /** 要精算の確認の文言（ページが settlements から渡す。出すかは行の statusResetWarning） */
+  statusResetCopy: StatusResetCopy;
 }) {
   const categoryId = choices.items.find((i) => i.id === filter.itemId)?.categoryId;
   return (
@@ -93,7 +98,15 @@ export function SupplierFlowView({
             </p>
           )}
           <div className="grid min-w-0 gap-4 2xl:grid-cols-[3fr_2fr]">
-            <Purchases flow={flow} categoryId={categoryId} settle={settle} split={split} fix={fix} unfix={unfix} />
+            <Purchases
+              flow={flow}
+              categoryId={categoryId}
+              settle={settle}
+              split={split}
+              fix={fix}
+              unfix={unfix}
+              statusResetCopy={statusResetCopy}
+            />
             <Sales flow={flow} />
           </div>
         </>
@@ -109,6 +122,7 @@ function Purchases({
   split,
   fix,
   unfix,
+  statusResetCopy,
 }: {
   flow: SupplierFlow;
   categoryId: string;
@@ -116,11 +130,16 @@ function Purchases({
   split: Split;
   fix: Fix;
   unfix: Fix;
+  statusResetCopy: StatusResetCopy;
 }) {
   const [editing, setEditing] = useState<Editing>(null);
   const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
   // 清算重量・単価の直しは仕入の保存なので、支払の超過を外したら知らせる（WinUI の仕入詳細の保存と同じ）。同じ画面にとどまる
   const [overpay, setOverpay] = useState<Overpay | null>(null);
+  // 要精算の確認を待っている［入力］の保存（WinUI の仕入詳細の保存と同じく、確認してから保存する）
+  const [confirming, setConfirming] = useState<{ row: FlowPurchaseRow; quantity: string; unitPrice: string } | null>(
+    null,
+  );
   const [pending, startTransition] = useTransition();
   const t = flow.purchaseTotals;
 
@@ -135,11 +154,30 @@ function Purchases({
       else setErrors(toFormErrors(res.error));
     });
   const key = (r: FlowPurchaseRow) => ({ documentId: r.documentId, version: r.version, lineId: r.lineId });
+  const saveSettle = (r: FlowPurchaseRow, quantity: string, unitPrice: string) =>
+    run(async () => {
+      const res = await settle({ ...key(r), quantity, unitPrice });
+      if (res.ok) setOverpay(res.data.overpay);
+      return res;
+    });
 
   return (
     <section aria-labelledby="flow-purchases" className="flex min-w-0 flex-col gap-2">
       <BusyOverlay show={pending} />
       <OverpayNotice overpay={overpay} onClose={() => setOverpay(null)} />
+      <ConfirmDialog
+        open={confirming !== null}
+        title="要精算の確認"
+        {...statusResetCopy}
+        confirmLabel="続行して保存"
+        cancelLabel="キャンセル"
+        warning
+        onConfirm={() => {
+          if (confirming) saveSettle(confirming.row, confirming.quantity, confirming.unitPrice);
+          setConfirming(null);
+        }}
+        onCancel={() => setConfirming(null)}
+      />
       <h2 id="flow-purchases" className="text-base font-semibold">
         仕入
       </h2>
@@ -177,11 +215,9 @@ function Purchases({
                   errors={errors}
                   pending={pending}
                   onSave={(quantity, unitPrice) =>
-                    run(async () => {
-                      const res = await settle({ ...key(r), quantity, unitPrice });
-                      if (res.ok) setOverpay(res.data.overpay);
-                      return res;
-                    })
+                    r.statusResetWarning
+                      ? setConfirming({ row: r, quantity, unitPrice })
+                      : saveSettle(r, quantity, unitPrice)
                   }
                   onCancel={() => edit(null)}
                 />

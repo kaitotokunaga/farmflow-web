@@ -2,11 +2,13 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
+import { saveSettlementUnit } from "@/features/settlements";
 import type { Db } from "@/platform/db/client";
 import {
   items,
   purchaseDocuments,
   purchaseLines,
+  roundingRules,
   salesLineAllocations,
   settlementUnits,
   specs,
@@ -20,6 +22,7 @@ import {
   seedPartner,
   USER,
 } from "@/testing/purchase-fixtures";
+import { seedCash, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { FLOW_ROW_LIMIT } from "../rules/supplier-flow";
@@ -196,6 +199,43 @@ describe("readSupplierFlow", () => {
       expect((await read()).purchases[0]).toMatchObject({ fixed: false, allocatedQuantity: "312.5" });
       await db.update(purchaseLines).set({ fixedAt: new Date() }).where(eq(purchaseLines.id, line.id));
       expect((await read()).purchases[0]).toMatchObject({ fixed: true, allocatedQuantity: "312.5" });
+    }));
+
+  it("行に要精算の確認が要るかを出す: 出金のある支払に入った仕入は true、支払に入っていない仕入・出金も交付も無い支払の仕入は false（仕入詳細の保存と同じ判定）", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      await db.insert(roundingRules).values({ target: "payable", method: "floor", effectiveFrom: "2091-01-01" });
+      const save = () =>
+        savePurchase(
+          USER,
+          purchaseForm({
+            categoryId: s.categoryId,
+            partnerId: s.a,
+            purchaseDate: "2091-03-05",
+            lines: [weightLine(s.specL, "12", "10", "100")],
+          }),
+          db,
+        );
+      const withCash = await save();
+      const unpaidUnit = await save();
+      const free = await save();
+      const u = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId: s.a, documentIds: [withCash.id], issueDate: "2091-03-31" }),
+        db,
+      );
+      await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId: s.a, documentIds: [unpaidUnit.id], issueDate: "2091-03-31" }),
+        db,
+      );
+      await seedCash(db, { side: "payable", partnerId: s.a, amount: 500, entryDate: "2091-04-01", unitId: u.id });
+      const flow = await readSupplierFlow(
+        { partnerId: s.a, itemId: s.itemId, from: "2091-03-01", to: "2091-03-31" },
+        db,
+      );
+      const warning = Object.fromEntries(flow.purchases.map((r) => [r.documentId, r.statusResetWarning]));
+      expect(warning).toEqual({ [withCash.id]: true, [unpaidUnit.id]: false, [free.id]: false });
     }));
 
   it("金額の合計は外税・内税を分けて足す", () =>
