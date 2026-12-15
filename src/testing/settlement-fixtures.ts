@@ -1,11 +1,13 @@
 // 責務: 請求／支払の結合テストの種（仕入・調整項目の区分）と、保存の入力の組み立て
 import type { DateOnly } from "@/core/primitives";
 import { savePurchase } from "@/features/purchases";
-import { SaveSettlementUnitInput } from "@/features/settlements";
+import { saveSales } from "@/features/sales";
+import { saveSettlementUnit, SaveSettlementUnitInput } from "@/features/settlements";
 import type { Db } from "@/platform/db/client";
 import { cashAllocations, cashEntries } from "@/platform/db/schema";
 
-import { lineForm, purchaseForm, seedCategory, USER } from "./purchase-fixtures";
+import { lineForm, purchaseForm, seedCategory, seedPartner, USER } from "./purchase-fixtures";
+import { salesForm, salesLine, seedPurchaseLine } from "./sales-fixtures";
 
 /** 種まきの税率区分（標準 10%） */
 export const STANDARD = "12121212-1212-1212-1212-121212121203";
@@ -107,4 +109,36 @@ export async function seedCash(
     })
     .returning({ id: cashAllocations.id });
   return { entryId: e.id, allocationId: a.id };
+}
+
+/**
+ * 得意先 1 つと、請求を作る関数（内税の販売 1 件。対象額 = 数量 × 100 円）。端数処理は種まきのもの（行を足さないので、コミットする種にも使える）。
+ * 販売は請求ごとの仕入の明細から引き当て、edit で数量を変えて保存し直す（伝票からの締め直し）
+ */
+export async function seedInvoices(db: Db, year: string) {
+  const c = await seedCategory(db, { pricingMode: "weight_settlement", splitInventoryBySupplier: true });
+  const customerId = await seedPartner(db, { isSupplier: false, isCustomer: true });
+  const supplierId = await seedPartner(db);
+  const salesDate = `${year}-01-20`;
+  const invoice = async (quantity: string) => {
+    const p = await seedPurchaseLine(db, c, { partnerId: supplierId, gross: "100000", date: `${year}-01-10` });
+    const line = (q: string) =>
+      salesLine({
+        categoryId: c.categoryId,
+        specId: c.specId,
+        quantity: q,
+        unitPriceTaxMode: "inclusive",
+        allocations: [{ purchaseLineId: p.purchaseLineId, quantity: q }],
+      });
+    const sale = await saveSales(USER, salesForm({ customerId, salesDate, lines: [line(quantity)] }), db);
+    const u = await saveSettlementUnit(
+      USER,
+      settlementForm({ side: "receivable", partnerId: customerId, documentIds: [sale.id], issueDate: `${year}-01-31` }),
+      db,
+    );
+    const edit = (q: string, on: Db = db) =>
+      saveSales(USER, salesForm({ customerId, id: sale.id, version: 1, salesDate, lines: [line(q)] }), on);
+    return { unitId: u.id, edit };
+  };
+  return { ...c, customerId, supplierId, invoice };
 }

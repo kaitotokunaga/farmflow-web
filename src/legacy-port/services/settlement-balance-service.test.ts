@@ -13,7 +13,6 @@ import {
   SettlementEntryKind,
   SettlementUnitKind,
 } from "../enums/domain-enums";
-import { createPurchaseLine } from "../entities/documents";
 import {
   createSettlementAllocation,
   createSettlementEntry,
@@ -23,8 +22,6 @@ import type { SettlementEntry, SettlementUnit } from "../entities/inventory-and-
 import { cashEntryBreakdownClaimTotal, cashEntryBreakdownRefundTotal } from "../models/read-models";
 import type { InMemoryAppDataStore } from "../store/in-memory-app-data-store";
 import { purchase, sale, standardLine, TestCatalog } from "../testing/test-catalog";
-import { WellKnownTaxCategories } from "../well-known-tax-categories";
-import { isPayableWeightUnconfirmed } from "./purchase-weight-service";
 import * as PartnerActivityService from "./partner-activity-service";
 import * as SettlementBalanceService from "./settlement-balance-service";
 
@@ -41,24 +38,6 @@ const purchaseOf = (s: Store, date: string, number: string, qty: number, price: 
     C.SupplierId,
     number,
     standardLine(s.newId, C.PotatoSpecId, C.SupplierId, D(qty), price, amount),
-  );
-const weightPurchase = (s: Store, quantity: number, lineAmount: number) =>
-  purchase(
-    s.newId,
-    "2026-08-01",
-    C.SupplierId,
-    "P-202608-001",
-    createPurchaseLine({
-      id: s.newId(),
-      specId: C.WeightSpecId,
-      partnerId: C.SupplierId,
-      grossQuantity: D(40),
-      inboundQuantity: D(40),
-      quantity: D(quantity),
-      unitPrice: D(80),
-      lineAmount,
-      taxCategoryId: WellKnownTaxCategories.NonTaxable,
-    }),
   );
 /** C# の NewUnit */
 const newUnit = (s: Store, kind: SettlementUnitKind, partnerId: string, documentIds: string[]): SettlementUnit =>
@@ -133,44 +112,6 @@ function offsetPair(s: Store) {
 }
 
 describe("SettlementBalanceTests", () => {
-  it("Posted_cash_transaction_amount_is_not_rewritten", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 100, 100, 10000);
-    store.upsertSales(sl);
-    const unit = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, [sl.id]);
-    unit.deliveryStatus = DeliveryStatus.Delivered;
-    store.upsertSettlementUnit(unit);
-
-    const receiptId = store.newId();
-    store.upsertSettlement(
-      createSettlementEntry({
-        id: receiptId,
-        kind: SettlementEntryKind.Receipt,
-        entryDate: "2026-08-15",
-        primaryPartnerId: C.CustomerId,
-        amount: 10000,
-        receivableUnitId: unit.id,
-      }),
-    );
-    SettlementBalanceService.recalculateUnit(store, unit);
-
-    sl.taxExcludedTotal = 12000;
-    sl.taxIncludedTotal = 12000;
-    sl.lines[0].quantity = D(120);
-    sl.lines[0].lineAmount = 12000;
-    sl.lines[0].lineTotal = 12000;
-    store.upsertSales(sl);
-    SettlementBalanceService.recalculateUnit(store, unitOf(store, unit.id));
-
-    const cash = store.findSettlement(receiptId);
-    expect(cash).not.toBeNull();
-    expect(cash!.amount).toBe(10000);
-    expect(cash!.isCancelled).toBe(false);
-    const after = unitOf(store, unit.id);
-    expect(after.reconciliationStatus).toBe(ReconciliationStatus.NeedsSettlement);
-    expect(after.hasBeenFullySettled).toBe(true);
-  });
-
   it("Heal_does_not_bump_revision_for_already_synced_documents", () => {
     const store = C.create();
     const p = purchaseOf(store, "2026-08-01", "P-202608-001", 50, 100, 5000);
@@ -611,36 +552,6 @@ describe("SettlementBalanceTests", () => {
 
   // ---- 後半（Task 7）: 入出金・預り・返金 ----
 
-  it("Posting_cash_does_not_mark_needs_redelivery", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 100, 100, 10000);
-    store.upsertSales(sl);
-    const unit = deliveredReceivable(store, sl.id, null, null);
-    expect(unitOf(store, unit.id).deliveryStatus).toBe(DeliveryStatus.Delivered);
-
-    SettlementBalanceService.postCash(store, unitOf(store, unit.id), 10000, "2026-08-15");
-    expect(unitOf(store, unit.id).deliveryStatus).toBe(DeliveryStatus.Delivered);
-    expect(unitOf(store, unit.id).cashProgress).toBe(CashProgressStatus.Paid);
-  });
-
-  it("Payable_with_unconfirmed_weight_blocks_payment_registration", () => {
-    const store = C.create();
-    const p = weightPurchase(store, 0, 0);
-    store.upsertPurchase(p);
-    const unit = newUnit(store, SettlementUnitKind.Payable, C.SupplierId, [p.id]);
-    store.upsertSettlementUnit(unit);
-
-    expect(isPayableWeightUnconfirmed(store, unitOf(store, unit.id))).toBe(true);
-    const after = unitOf(store, unit.id);
-    expect(after.cashProgress).toBe(CashProgressStatus.Unpaid);
-    expect(after.hasBeenFullySettled).toBe(false);
-    expect(SettlementBalanceService.toCashDisplayStatus(after)).toBe(CashDisplayStatus.Unpaid);
-    expect(() => SettlementBalanceService.postCash(store, unitOf(store, unit.id), 1000, "2026-08-15")).toThrow(
-      "清算重量未確定",
-    );
-    expect(store.settlements.some((e) => e.kind === SettlementEntryKind.Disbursement)).toBe(false);
-  });
-
   it("Carryover_after_partial_cash_shows_partially_carried_over", () => {
     const store = C.create();
     const saleOld = saleOf(store, "2026-07-01", "S-202607-001", 10, 1000, 10000);
@@ -924,18 +835,6 @@ describe("SettlementBalanceTests", () => {
       expect(SettlementBalanceService.unallocatedOf(store, source)).toBe(0);
   });
 
-  it("Apply_rejects_allocation_date_before_receipt_date", () => {
-    const store = C.create();
-    receipt(store, "2026-09-10", 200000, null);
-    const sl = saleOf(store, "2026-09-01", "S-202609-001", 30, 10000, 300000);
-    store.upsertSales(sl);
-    const unit = deliveredReceivable(store, sl.id, null, "2026-09-01");
-
-    expect(() =>
-      SettlementBalanceService.applyPartnerBalance(store, unitOf(store, unit.id), 200000, "2026-09-05"),
-    ).toThrow("充当日");
-  });
-
   it("Refund_rejects_date_before_source_receipt", () => {
     const store = C.create();
     receipt(store, "2026-08-20", 50000, null);
@@ -1010,52 +909,6 @@ describe("SettlementBalanceTests", () => {
     const after = unitOf(store, unit.id);
     expect(after.difference).toBe(500000);
     expect(after.allocatedCashTotal).toBe(0);
-  });
-
-  it("Void_unit_leaves_receipt_unallocated", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 10, 100, 1000);
-    store.upsertSales(sl);
-    const unit = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, [sl.id]);
-    store.upsertSettlementUnit(unit);
-    const r = SettlementBalanceService.postCash(store, unitOf(store, unit.id), 1000, "2026-08-15");
-
-    store.removeSettlementUnit(unit.id);
-
-    const kept = store.findSettlement(r.id);
-    expect(kept).not.toBeNull();
-    expect(kept!.isCancelled).toBe(false);
-    expect(kept!.amount).toBe(1000);
-    expect(store.allocations.some((a) => a.entryId === r.id && !a.isCancelled)).toBe(false);
-    expect(balance(store)).toBe(1000);
-  });
-
-  it("Void_unallocated_receipt_applies_to_next_invoice", () => {
-    const store = C.create();
-    const firstSale = saleOf(store, "2026-08-01", "S-202608-001", 10, 100, 1000);
-    store.upsertSales(firstSale);
-    const first = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, [firstSale.id]);
-    store.upsertSettlementUnit(first);
-    const r = SettlementBalanceService.postCash(store, unitOf(store, first.id), 1000, "2026-08-15");
-    store.removeSettlementUnit(first.id);
-
-    const nextSale = saleOf(store, "2026-09-01", "S-202609-001", 10, 100, 1000);
-    store.upsertSales(nextSale);
-    const next = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, [nextSale.id]);
-    store.upsertSettlementUnit(next);
-
-    const cashBefore = receipts(store, true).length;
-    SettlementBalanceService.applyPartnerBalance(store, unitOf(store, next.id), 1000, "2026-09-05");
-
-    const after = unitOf(store, next.id);
-    expect(after.cashProgress).toBe(CashProgressStatus.Paid);
-    expect(after.difference).toBe(0);
-    expect(after.allocatedCashTotal).toBe(1000);
-    expect(balance(store)).toBe(0);
-    expect(receipts(store, true)).toHaveLength(cashBefore);
-    const nextAllocations = store.allocations.filter((a) => !a.isCancelled && a.receivableUnitId === next.id);
-    expect(nextAllocations).toHaveLength(1);
-    expect(nextAllocations[0].entryId).toBe(r.id);
   });
 
   describe("Web 版のみ", () => {

@@ -110,6 +110,25 @@ export async function settleUnitCash(
   return { state: r.state, overpay };
 }
 
+/** 入出金の書き込みの入口: 請求／支払を行ロックして読む。無い・取り消した・side が違う（入金を支払へ）は not_found（writeSettlementState は確かめない） */
+export async function lockCashUnit(tx: Db, unitId: string, side: Side) {
+  const [unit] = await tx
+    .select({
+      id: settlementUnits.id,
+      side: settlementUnits.side,
+      partnerId: settlementUnits.partnerId,
+      voidedAt: settlementUnits.voidedAt,
+      difference: settlementUnits.difference,
+      cashProgress: settlementUnits.cashProgress,
+      needsSettlement: settlementUnits.needsSettlement,
+    })
+    .from(settlementUnits)
+    .where(eq(settlementUnits.id, unitId))
+    .for("update");
+  if (!unit || unit.voidedAt !== null || unit.side !== side) throw notFound();
+  return unit;
+}
+
 /** 状態だけの書き戻し。請求／支払を行ロックし、締めた金額の列（target_amount）と今の未確定で settleUnitCash */
 export async function writeSettlementState(tx: Db, unitId: string): Promise<{ overpay: Overpay | null }> {
   const [unit] = await tx

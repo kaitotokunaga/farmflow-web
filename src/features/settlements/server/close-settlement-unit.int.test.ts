@@ -315,6 +315,7 @@ describe("入出金のある請求／支払の締め直し（設計 §4.4）", (
       await savePurchase(USER, form("", 1, p.id), db);
       expect(await unitRow(db, u.id)).toMatchObject({
         deliveryStatus: "undelivered",
+        cashProgress: "unpaid",
         clearingAmount: 0,
         allocatedTotal: 0,
         hasBeenFullySettled: false,
