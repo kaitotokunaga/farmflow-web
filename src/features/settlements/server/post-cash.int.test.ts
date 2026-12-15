@@ -28,6 +28,7 @@ import { withRollback } from "@/testing/with-rollback";
 import { AutoCreateInput } from "../rules/auto-create";
 import { cashClosedCopy, PostCashInput } from "../rules/cash";
 import { payableWeightBlocked } from "../rules/settlement-input";
+import { detailCashLabel } from "../rules/settlement-text";
 import { autoCreateSettlementUnits } from "./auto-create-settlement-units";
 import { readPartnerBalance, readUnitAllocations } from "./cash-state";
 import { closeSettlementUnit } from "./close-settlement-unit";
@@ -171,7 +172,7 @@ describe("postCash", () => {
     });
   });
 
-  test("Posted_cash_transaction_amount_is_not_rewritten・Billed_sale_increase_via_use_case_needs_settlement: 交付済・入金済の後に販売を増額 → 入金の行はそのまま・要精算・再交付必要。要精算の請求には登録できる", async () => {
+  test("Posted_cash_transaction_amount_is_not_rewritten・Billed_sale_increase_via_use_case_needs_settlement・Given_settled_when_invoice_increases_then_needs_settlement: 交付済・入金済の後に販売を増額 → 入金の行はそのまま・要精算・未決済・再交付必要。要精算の請求には登録できる", async () => {
     await withRollback(async (db) => {
       const s = await seedInvoices(db, "2098");
       const x = await s.invoice("100");
@@ -186,6 +187,8 @@ describe("postCash", () => {
         hasBeenFullySettled: true,
         deliveryStatus: "needs_redelivery",
       });
+      // Given_settled_when_invoice_increases_then_needs_settlement: 決済の表示は未決済
+      expect(detailCashLabel((await unitRow(db, x.unitId)).cashProgress)).toBe("未決済");
 
       await post(db, x.unitId, 2000, { entryDate: "2098-02-10" });
       expect(await unitRow(db, x.unitId)).toMatchObject({

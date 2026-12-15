@@ -81,6 +81,7 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 - `Date` はミリ秒精度（timestamptz はマイクロ秒、C# は 100 ナノ秒）。`createdAt` を並び順に使う箇所で同じミリ秒だと ID 順になる。
 - `store.today` は JST の日付。`DateOnly` → `Date` の変換は JST の 0 時（`src/domain/date-only.ts` の `toJstMidnight`）。`createdAt` は UTC の瞬間なので、表示するときに JST へ直す。
 - `Presence`・`GetDashboard`・`GetNotifications`・`QueryDocumentDailyTotals` は domain に移さない（ADR 003）。`Receipt_over_target_is_absorbed_on_save` の `GetNotifications` の検証は未移植なので、ホームの段階（清算 3 の設計 §2.2。通知センターの過入金の知らせ）で補う。
+- WinUI の Infrastructure のシナリオ（この台帳の数の外。清算 3a 設計 §7.3）: `Pipeline_purchase_sales_settlement_cash_and_print` の入金まで（仕入・販売の保存 → 請求／支払 → 満額の入金／出金 → 決済済み・差額 0）は、`src/features/settlements/server/post-cash.int.test.ts` の「Pipeline_via_auto_create_then_cash（入金まで）」「同（支払の半分）」が見る（請求／支払を手で作るか自動作成かだけが違う）。在庫（入庫 − 販売）は在庫のビューの結合テスト、帳票の必須項目は印刷段階で移す。`Given_settled_when_invoice_increases_then_needs_settlement` は `Billed_sale_increase_via_use_case_needs_settlement` と同じ流れ（入金済の請求の販売を増額 → 要精算・未決済・差額が正）なので、`post-cash.int.test.ts` の同じテストに名前を添え、決済の表示が未決済の検査を足した（2026-12-15 清算 3a の最終の直し）
 
 ### 印刷の段階
 
