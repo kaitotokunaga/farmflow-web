@@ -760,6 +760,7 @@ describe("Web 版のみ（返金・取消・修正の文言）", () => {
     );
     expect([c.dateLabel, c.amountLabel, c.memoLabel]).toEqual(["出金日 *", "出金額（円）", "メモ"]);
     expect([c.confirmLabel, c.cancelEntryLabel, c.cancelLabel]).toEqual(["修正", "この出金を取り消す", "キャンセル"]);
+    expect(c.closeLabel).toBe("閉じる");
     expect(CASH_BUSY.replace).toBe("修正しています…");
     expect(CASH_BUSY.cancel).toBe("取り消しています…");
     expect(refundBusy("receivable")).toBe("返金しています…");

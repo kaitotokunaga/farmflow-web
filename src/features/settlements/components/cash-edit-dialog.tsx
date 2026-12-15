@@ -142,7 +142,7 @@ export function CashEditDialog({
             <p className="whitespace-pre-wrap tabular-nums">{breakdown}</p>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={close}>
-                閉じる
+                {cashEditCopy(side).closeLabel}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -211,7 +211,8 @@ export function CashEditDialog({
         caption={q.detail}
         confirmLabel={q.confirmLabel}
         cancelLabel={q.cancelLabel}
-        irreversible
+        // 待ちと赤は取消だけ。修正は「いいえ」ですぐ押せる（WinUI PAD.xaml.cs:518-551 は待ちなし。A5 の待ちは取消に足したもの）
+        irreversible={forCancel}
         confirm={answer === "no" ? "enabled" : answer === "yes" ? "hidden" : "disabled"}
         onConfirm={() =>
           run(

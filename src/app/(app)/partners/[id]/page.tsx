@@ -1,5 +1,5 @@
 // 責務: 取引先詳細（カードとログ）。URL の条件を検証して読み、表示は機能の部品に任せる。自社・無い id は 404。
-//       ?entry= は その取引先の入出金だけ修正／内容のダイアログを、?refund= は未充当が正のときだけ返金のダイアログを出す
+//       ?entry= は その取引先の入出金だけ修正／内容のダイアログを、?refund= は未充当が正で ?entry= のダイアログが無いときだけ返金のダイアログを出す
 import { notFound } from "next/navigation";
 
 import { todayJst } from "@/core/date-only";
@@ -49,7 +49,8 @@ export default async function PartnerDetailPage({ params, searchParams }: PagePr
           closeHref={closeHref}
         />
       )}
-      {refundSide && balance > 0 && (
+      {/* 入出金のダイアログと重ねない */}
+      {!detail && refundSide && balance > 0 && (
         <RefundDialog
           partnerId={id}
           partnerName={summary.partnerName}

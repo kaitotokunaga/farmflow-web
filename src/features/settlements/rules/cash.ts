@@ -340,6 +340,8 @@ export const cashEditCopy = (side: Side) => {
     confirmLabel: "修正" as const,
     cancelEntryLabel: `この${cash}を取り消す`,
     cancelLabel: "キャンセル" as const,
+    /** 取り消した行の内容のダイアログ */
+    closeLabel: "閉じる" as const,
   };
 };
 
