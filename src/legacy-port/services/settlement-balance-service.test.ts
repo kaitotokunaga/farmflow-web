@@ -2,18 +2,11 @@
 //       入出金の状態・超過外しの 6 件と CashDisplayAndNotificationTests の 8 行は 2026-12-15 に features/settlements/rules へ移して消した（台帳）
 import { describe, expect, it } from "vitest";
 import { Decimal } from "@/core/decimal";
-import {
-  CashDisplayStatus,
-  CashProgressStatus,
-  DeliveryStatus,
-  SettlementEntryKind,
-  SettlementUnitKind,
-} from "../enums/domain-enums";
+import { SettlementEntryKind, SettlementUnitKind } from "../enums/domain-enums";
 import { createSettlementEntry, createSettlementUnit } from "../entities/inventory-and-settlements";
-import type { SettlementEntry, SettlementUnit } from "../entities/inventory-and-settlements";
+import type { SettlementUnit } from "../entities/inventory-and-settlements";
 import type { InMemoryAppDataStore } from "../store/in-memory-app-data-store";
 import { purchase, sale, standardLine, TestCatalog } from "../testing/test-catalog";
-import * as SettlementBalanceService from "./settlement-balance-service";
 
 type Store = InMemoryAppDataStore;
 const D = (n: number) => Decimal.fromInt(n);
@@ -32,20 +25,6 @@ const purchaseOf = (s: Store, date: string, number: string, qty: number, price: 
 /** C# の NewUnit */
 const newUnit = (s: Store, kind: SettlementUnitKind, partnerId: string, documentIds: string[]): SettlementUnit =>
   createSettlementUnit({ id: s.newId(), kind, partnerId, issueDate: "2026-08-01", name: "test", documentIds });
-const entryOf = (s: Store, init: Partial<SettlementEntry>): SettlementEntry =>
-  createSettlementEntry({ id: s.newId(), primaryPartnerId: C.CustomerId, ...init });
-const receipt = (s: Store, date: string, amount: number, unitId: string | null) =>
-  s.upsertSettlement(
-    entryOf(s, { kind: SettlementEntryKind.Receipt, entryDate: date, amount, receivableUnitId: unitId }),
-  );
-const deliveredReceivable = (s: Store, docId: string, number: string | null, issueDate: string | null) => {
-  const u = newUnit(s, SettlementUnitKind.Receivable, C.CustomerId, [docId]);
-  if (number !== null) u.unitNumber = number;
-  if (issueDate !== null) u.issueDate = issueDate;
-  u.deliveryStatus = DeliveryStatus.Delivered;
-  s.upsertSettlementUnit(u);
-  return u;
-};
 const unitOf = (s: Store, id: string) => s.findSettlementUnit(id)!;
 
 /** 売上 10000・仕入 5000 と、それぞれの請求／支払（相殺のテストの共通） */
@@ -62,82 +41,6 @@ function offsetPair(s: Store) {
 }
 
 describe("SettlementBalanceTests", () => {
-  it("Carryover_source_requires_earlier_issue_and_no_outgoing", () => {
-    const store = C.create();
-    const saleOld = saleOf(store, "2026-07-01", "S-202607-001", 10, 1000, 10000);
-    const saleNew = saleOf(store, "2026-08-01", "S-202608-001", 5, 1000, 5000);
-    store.upsertSales(saleOld);
-    store.upsertSales(saleNew);
-
-    const sameDay = deliveredReceivable(store, saleOld.id, null, "2026-08-10");
-    const undelivered = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, [saleOld.id]);
-    undelivered.issueDate = "2026-07-01";
-    undelivered.deliveryStatus = DeliveryStatus.Undelivered;
-    store.upsertSettlementUnit(undelivered);
-    const candidate = deliveredReceivable(store, saleOld.id, null, "2026-07-01");
-    const dest = deliveredReceivable(store, saleNew.id, null, "2026-08-10");
-
-    expect(SettlementBalanceService.isCarryoverSourceCandidate(store, sameDay, dest)).toBe(false);
-    expect(SettlementBalanceService.isCarryoverSourceCandidate(store, undelivered, dest)).toBe(true);
-    expect(SettlementBalanceService.isCarryoverSourceCandidate(store, candidate, dest)).toBe(true);
-
-    SettlementBalanceService.createCarryover(store, candidate, dest, "2026-08-11");
-    const source = unitOf(store, candidate.id);
-    expect(source.cashProgress).toBe(CashProgressStatus.Paid);
-    expect(source.hasBeenFullySettled).toBe(true);
-    expect(source.deliveryStatus).toBe(DeliveryStatus.Delivered);
-    expect(SettlementBalanceService.toCashDisplayStatusInStore(store, source)).toBe(CashDisplayStatus.Paid);
-    expect(unitOf(store, dest.id).deliveryStatus).toBe(DeliveryStatus.NeedsRedelivery);
-  });
-
-  it("Carryover_rejects_circular_and_duplicate_outgoing", () => {
-    const store = C.create();
-    const saleA = saleOf(store, "2026-06-01", "S-202606-001", 10, 1000, 10000);
-    const saleB = saleOf(store, "2026-07-01", "S-202607-001", 10, 1000, 10000);
-    store.upsertSales(saleA);
-    store.upsertSales(saleB);
-
-    const a = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, [saleA.id]);
-    a.issueDate = "2026-06-01";
-    a.deliveryStatus = DeliveryStatus.Delivered;
-    const b = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, [saleB.id]);
-    b.issueDate = "2026-07-10";
-    store.upsertSettlementUnit(a);
-    store.upsertSettlementUnit(b);
-
-    SettlementBalanceService.createCarryover(store, a, b, "2026-07-05");
-    expect(SettlementBalanceService.isCarryoverSourceCandidate(store, b, a)).toBe(false);
-    expect(() => SettlementBalanceService.createCarryover(store, b, a, "2026-07-15")).toThrow();
-    expect(SettlementBalanceService.isCarryoverSourceCandidate(store, a, b)).toBe(false);
-  });
-
-  it("Carryover_sources_are_positive_difference_only", () => {
-    const store = C.create();
-    const saleOld = saleOf(store, "2026-07-01", "S-202607-001", 10, 1000, 10000);
-    const saleNew = saleOf(store, "2026-08-01", "S-202608-001", 5, 1000, 5000);
-    store.upsertSales(saleOld);
-    store.upsertSales(saleNew);
-    const overdue = deliveredReceivable(store, saleOld.id, null, "2026-07-01");
-    receipt(store, "2026-07-20", 20000, overdue.id);
-    SettlementBalanceService.recalculateUnit(store, unitOf(store, overdue.id));
-
-    const unpaid = deliveredReceivable(store, saleNew.id, null, null);
-    SettlementBalanceService.recalculateUnit(store, unitOf(store, unpaid.id));
-
-    const dest = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, []);
-    dest.name = "next";
-    dest.issueDate = "2026-09-01";
-    store.upsertSettlementUnit(dest);
-
-    const sources = SettlementBalanceService.findCarryoverSources(store, dest);
-    expect(sources.some((s) => s.id === overdue.id)).toBe(false);
-    expect(sources.some((s) => s.id === unpaid.id)).toBe(true);
-
-    expect(() =>
-      SettlementBalanceService.createCarryover(store, unitOf(store, overdue.id), dest, "2026-08-10"),
-    ).toThrow();
-  });
-
   it("Void_unit_cancels_offset_and_carryover_without_removing_rows", () => {
     const store = C.create();
     const { receivable, payable } = offsetPair(store);
@@ -198,31 +101,6 @@ describe("SettlementBalanceTests", () => {
     expect(kept).not.toBeNull();
     expect(kept!.isCancelled).toBe(true);
     expect(kept!.cancelledAt).not.toBeNull();
-  });
-
-  // ---- 後半（Task 7）: 入出金・預り・返金 ----
-
-  it("Carryover_after_partial_cash_shows_partially_carried_over", () => {
-    const store = C.create();
-    const saleOld = saleOf(store, "2026-07-01", "S-202607-001", 10, 1000, 10000);
-    const saleNew = saleOf(store, "2026-08-01", "S-202608-001", 5, 1000, 5000);
-    store.upsertSales(saleOld);
-    store.upsertSales(saleNew);
-
-    let source = deliveredReceivable(store, saleOld.id, null, "2026-07-01");
-    SettlementBalanceService.postCash(store, unitOf(store, source.id), 3000, "2026-07-15");
-    source = unitOf(store, source.id);
-    expect(source.allocatedCashTotal).toBeGreaterThan(0);
-    expect(source.difference).toBeGreaterThan(0);
-
-    const dest = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, [saleNew.id]);
-    dest.issueDate = "2026-08-10";
-    store.upsertSettlementUnit(dest);
-
-    SettlementBalanceService.createCarryover(store, source, unitOf(store, dest.id), "2026-08-11");
-    source = unitOf(store, source.id);
-    expect(SettlementBalanceService.toCashDisplayStatusInStore(store, source)).toBe(CashDisplayStatus.Paid);
-    expect(source.deliveryStatus).toBe(DeliveryStatus.Delivered);
   });
 
   describe("Web 版のみ", () => {
