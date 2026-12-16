@@ -95,9 +95,16 @@ export async function confirmShortage(page: Page) {
   await expect(saved).toBeVisible({ timeout: 30_000 });
 }
 
-/** 新規の画面で取引先と名称を入れ、［選択］で伝票を選んで［反映］→ 保存 → 詳細の URL */
-export async function createUnit(page: Page, base: "/invoices" | "/payments", partner: string, numbers: string[]) {
+/** 新規の画面で取引先と名称（発行日は渡せば）を入れ、［選択］で伝票を選ぶ。選択のダイアログを返す */
+export async function createUnit(
+  page: Page,
+  base: "/invoices" | "/payments",
+  partner: string,
+  numbers: string[],
+  { issueDate }: { issueDate?: string } = {},
+) {
   await page.goto(`${base}/new`);
+  if (issueDate) await page.getByLabel("発行日＊").fill(issueDate);
   await page.getByLabel(/^(得意先|仕入先)＊$/).selectOption({ label: partner });
   await page.getByLabel("名称＊").fill(unique("E2E清算"));
   await page.getByRole("button", { name: "選択", exact: true }).click();

@@ -1,4 +1,4 @@
-// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降・E2E の仕入先の仕入・E2E の品目の収穫・E2E の区分の下書き・E2E の取引先と品目の販売・E2E の取引先の入出金と充当・請求／支払・E2E の規格と仕入先の在庫の調整）を開発用 DB から消す（ADR 012 / F-021）
+// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降・E2E の仕入先の仕入・E2E の品目の収穫・E2E の区分の下書き・E2E の取引先と品目の販売・E2E の取引先の入出金と充当・相殺・繰越・請求／支払・E2E の規格と仕入先の在庫の調整）を開発用 DB から消す（ADR 012 / F-021）
 // 向け先は preview と同じ Hyperdrive の手元の接続。手元（localhost）の、旧データ（postgres）でない DB だけに流す
 import postgres from "postgres";
 
@@ -56,6 +56,7 @@ export default async function globalTeardown() {
         "cash_refund_allocations",
         "cash_allocations",
         "cash_entries",
+        "carryovers",
       ];
       for (const t of appendOnly) await tx`alter table ${tx(t)} disable trigger guard_append_only`;
       await tx`delete from offset_generations where offset_id in (${offsetIds})`;
@@ -63,6 +64,7 @@ export default async function globalTeardown() {
       await tx`delete from cash_refund_allocations where source_entry_id in (${entries}) or refund_entry_id in (${entries})`;
       await tx`delete from cash_allocations where cash_entry_id in (${entries}) or settlement_unit_id in (${units})`;
       await tx`delete from cash_entries where id in (${entries})`;
+      await tx`delete from carryovers where partner_id in (select id from partners where name like 'E2E%')`;
       for (const t of appendOnly) await tx`alter table ${tx(t)} enable trigger guard_append_only`;
       await tx`alter table settlement_unit_versions disable trigger guard_append_only`;
       await tx`delete from settlement_unit_versions where unit_id in (${units})`;

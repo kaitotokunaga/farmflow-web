@@ -20,7 +20,8 @@ function Row({ label, value, sub = false }: { label: string; value: string; sub?
       className={sub ? "flex justify-between gap-8 pl-2 text-xs text-muted-foreground" : "flex justify-between gap-8"}
     >
       <span>{label}</span>
-      <span className="tabular-nums">{value}</span>
+      {/* 「{番号} からの繰越額」のように長い見出しでも、額は折り返さない */}
+      <span className="shrink-0 whitespace-nowrap tabular-nums">{value}</span>
     </div>
   );
 }
