@@ -418,6 +418,7 @@ export async function closeSettlementUnit(
     documents,
     adjustments,
     taxCategories: src.taxCategories,
+    offsets: [],
     printLayout: layout,
   });
   await appendVersion(tx, "settlementUnit", unitId, version, change, snapshot);

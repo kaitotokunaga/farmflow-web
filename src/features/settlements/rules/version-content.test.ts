@@ -104,6 +104,7 @@ function build(
   opts: {
     adjustments?: AdjustmentLine[];
     printLayout?: PrintLayout;
+    offsets?: { offsetId: string; amount: number }[];
     header?: Partial<SettlementVersionSnapshot["header"]>;
   } = {},
 ) {
@@ -115,6 +116,7 @@ function build(
     documents,
     adjustments,
     taxCategories,
+    offsets: opts.offsets ?? [],
     printLayout: opts.printLayout ?? EMPTY_LAYOUT,
   });
   return { snapshot, close };
@@ -257,6 +259,10 @@ describe("buildVersionContent", () => {
     expect(receivable.lines![0].taxCategoryName).toBe("軽減税率");
     expect(receivable.lines![0]).toMatchObject({ kind: "line", signLabel: null, taxAmount: 0 });
     expect(receivable.offsets).toEqual([]);
+    const O = "0198f3a0-0000-7000-8000-000000000001";
+    expect(build("receivable", [d], { offsets: [{ offsetId: O, amount: 2500 }] }).snapshot.offsets).toEqual([
+      { offsetId: O, amount: 2500 },
+    ]);
     expect(receivable.printLayout).toEqual(layout);
     expect(receivable.printLayout).not.toBe(layout);
     expect(receivable.documents).toEqual([

@@ -81,6 +81,7 @@ export function buildVersionContent(input: {
   documents: readonly SourceDocument[];
   adjustments: readonly AdjustmentLine[];
   taxCategories: readonly TaxCategoryRates[];
+  offsets: readonly { offsetId: string; amount: number }[];
   printLayout: PrintLayout;
 }): SettlementVersionSnapshot {
   const { header, close, taxCategories, printLayout } = input;
@@ -164,7 +165,7 @@ export function buildVersionContent(input: {
     documents,
     lines,
     adjustments,
-    offsets: [],
+    offsets: input.offsets.map((o) => ({ offsetId: o.offsetId, amount: o.amount })),
     printLayout,
   });
 }
