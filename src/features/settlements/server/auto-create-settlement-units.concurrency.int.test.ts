@@ -184,7 +184,10 @@ describe("自動作成と同時の操作（設計 §7・§6.8）", () => {
       () => autoCreate(a, "receivable", s.customerId, s.c.categoryId),
       () => autoCreate(b, "receivable", s.customerId, s.c.categoryId),
     );
-    expect([r1.ok && r1.value, r2.ok && r2.value]).toEqual([{ createdCount: 1 }, { createdCount: 0 }]);
+    expect([r1.ok && r1.value, r2.ok && r2.value]).toEqual([
+      { createdCount: 1, importedCount: 0 },
+      { createdCount: 0, importedCount: 0 },
+    ]);
     const us = await unitsOf(s.customerId);
     expect(us).toHaveLength(1);
     expect(await saleUnit(s.saleId)).toBe(us[0].id);
@@ -204,7 +207,7 @@ describe("自動作成と同時の操作（設計 §7・§6.8）", () => {
       () => autoCreate(b, "receivable", s.customerId, s.c.categoryId),
     );
     expect(r1.ok).toBe(true);
-    expect(r2.ok && r2.value).toEqual({ createdCount: 0 });
+    expect(r2.ok && r2.value).toEqual({ createdCount: 0, importedCount: 0 });
     const us = await unitsOf(s.customerId);
     expect(us).toHaveLength(1);
     expect(await saleUnit(s.saleId)).toBe(r1.ok ? r1.value.id : null);
@@ -223,7 +226,7 @@ describe("自動作成と同時の操作（設計 §7・§6.8）", () => {
           b,
         ),
     );
-    expect(r1.ok && r1.value).toEqual({ createdCount: 1 });
+    expect(r1.ok && r1.value).toEqual({ createdCount: 1, importedCount: 0 });
     expect(r2.ok ? null : r2.error.message).toBe(SELECTION_CHANGED_MESSAGE);
     const us = await unitsOf(s.customerId);
     expect(us).toHaveLength(1);
@@ -256,7 +259,7 @@ describe("自動作成と同時の操作（設計 §7・§6.8）", () => {
       () => autoCreate(b, "payable", S, c.categoryId),
     );
     expect(r1.ok).toBe(true);
-    expect(r2.ok && r2.value).toEqual({ createdCount: 0 });
+    expect(r2.ok && r2.value).toEqual({ createdCount: 0, importedCount: 0 });
     expect(await unitsOf(S)).toEqual([]);
     const [doc] = await seed
       .select({ partnerId: purchaseDocuments.partnerId, unitId: purchaseDocuments.settlementUnitId })

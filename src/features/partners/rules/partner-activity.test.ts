@@ -161,4 +161,10 @@ describe("ログの行の文と行き先（Web 版のみ）", () => {
     expect(logHref({ kind: "offset", id, unitId: "u" })).toBe("/invoices/u");
     expect(logHref({ kind: "offset", id, unitId: null })).toBeNull();
   });
+  it("行き先: 繰越は先の請求／支払（side で選ぶ。先が無ければ null）", () => {
+    const id = "i";
+    expect(logHref({ kind: "carryover", id, unitId: "u", side: "payable" })).toBe("/payments/u");
+    expect(logHref({ kind: "carryover", id, unitId: "u", side: "receivable" })).toBe("/invoices/u");
+    expect(logHref({ kind: "carryover", id, unitId: null, side: "payable" })).toBeNull();
+  });
 });

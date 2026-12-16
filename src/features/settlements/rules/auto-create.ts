@@ -40,6 +40,7 @@ export const AutoCreateInput = z
     from: z.string(),
     to: z.string(),
     selections: z.array(z.object({ partnerId: Id, categoryIds: z.array(Id) })),
+    importCarryovers: z.boolean().default(true),
   })
   .superRefine((v, ctx) => {
     const issue = (message: string) => ctx.addIssue({ code: "custom", message, path: [] });
@@ -60,6 +61,7 @@ export const AutoCreateInput = z
       from: v.from as DateOnly,
       to: v.to as DateOnly,
       selections: [...byPartner].map(([partnerId, c]) => ({ partnerId, categoryIds: [...c] })),
+      importCarryovers: v.importCarryovers,
     };
   });
 export type AutoCreateInput = z.infer<typeof AutoCreateInput>;
@@ -153,8 +155,11 @@ export const autoCreateConfirmCopy = (side: Side, partnerCount: number, unpriced
 });
 
 export const AUTO_CREATE_BUSY = "自動作成しています…";
-export const autoCreateResultText = (side: Side, createdCount: number) =>
-  createdCount === 0 ? "作成対象はありませんでした。" : `${createdCount} 件の${sideLabel(side)}を作成しました。`;
+export const IMPORT_CARRYOVERS_LABEL = "未解消の差額を繰越として取り込む（既定オン）";
+/** 取り込んだ繰越は n > 0 のときだけ改行で足す（WinUI List:654-655） */
+export const autoCreateResultText = (side: Side, createdCount: number, importedCount = 0) =>
+  (createdCount === 0 ? "作成対象はありませんでした。" : `${createdCount} 件の${sideLabel(side)}を作成しました。`) +
+  (importedCount > 0 ? `\n繰越取込 ${importedCount} 件。` : "");
 export const openListLabel = (side: Side) => `${sideLabel(side)}一覧を開く`;
 
 const INPUT_SHORTAGE: readonly string[] = Object.values(AUTO_CREATE_MESSAGES);

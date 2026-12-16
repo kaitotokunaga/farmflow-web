@@ -1,5 +1,5 @@
 "use client";
-// 責務: 締め待ち（未算入の伝票がある取引先 × 区分を選んで請求／支払を自動作成。WinUI SettlementUnitListPage の自動作成、設計 §6）。条件の正は URL、選択は画面の state（外した行のキーの集合）
+// 責務: 締め待ち（未算入の伝票がある取引先 × 区分を選んで請求／支払を自動作成。繰越の取り込みは確認のダイアログのチェック。WinUI SettlementUnitListPage の自動作成、設計 §6・§6.4）。条件の正は URL、選択は画面の state（外した行のキーの集合）
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,6 +12,7 @@ import { Field } from "@/components/form/field";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateSlash } from "@/core/date-only";
 import { periodPreset } from "@/core/list-query";
@@ -26,6 +27,7 @@ import {
   beforePeriodText,
   CLEAR_ALL_LABEL,
   closingHref,
+  IMPORT_CARRYOVERS_LABEL,
   INCLUDE_BEFORE_LABEL,
   openListLabel,
   pendingDescription,
@@ -44,7 +46,7 @@ import type { Side } from "../rules/settlement-close";
 import { partnerLabel } from "../rules/settlement-input";
 import type { PendingCloseData, PendingCloseRow } from "../server/pending-close";
 
-export type AutoCreate = (input: unknown) => Promise<ActionResult<{ createdCount: number }>>;
+export type AutoCreate = (input: unknown) => Promise<ActionResult<{ createdCount: number; importedCount: number }>>;
 export type CountUnpriced = (input: unknown) => Promise<ActionResult<number>>;
 
 type Props = {
@@ -249,7 +251,8 @@ function Selection({
   };
 
   function start() {
-    const input: AutoCreateInput = { side, from: query.from, to: query.to, selections };
+    // 繰越の取り込みは開くたびに既定のオン（WinUI SPEC-009:508）
+    const input: AutoCreateInput = { side, from: query.from, to: query.to, selections, importCarryovers: true };
     if (side === "receivable") return setConfirm({ input, unpriced: 0 });
     startCount(async () => {
       const r = await countUnpriced(input);
@@ -264,7 +267,9 @@ function Selection({
     startCreate(async () => {
       const r = await autoCreate(input);
       if (!r.ok) return showError(r.error);
-      toast.success(autoCreateResultText(side, r.data.createdCount), {
+      toast.success(autoCreateResultText(side, r.data.createdCount, r.data.importedCount), {
+        // 「繰越取込 n 件。」は改行で足す（題の既定は改行を詰める）
+        classNames: { title: "whitespace-pre-line" },
         action: { label: openListLabel(side), onClick: () => router.push(listPath(side)) },
       });
     });
@@ -365,7 +370,18 @@ function Selection({
         cancelLabel={copy?.cancelLabel ?? ""}
         onConfirm={run}
         onCancel={() => setConfirm(null)}
-      />
+      >
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="auto-create-import-carryovers"
+            checked={confirm?.input.importCarryovers ?? true}
+            onCheckedChange={(c) =>
+              setConfirm((prev) => prev && { ...prev, input: { ...prev.input, importCarryovers: c } })
+            }
+          />
+          <Label htmlFor="auto-create-import-carryovers">{IMPORT_CARRYOVERS_LABEL}</Label>
+        </div>
+      </ConfirmDialog>
     </>
   );
 }

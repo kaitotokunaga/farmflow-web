@@ -170,10 +170,11 @@ describe("voidSettlementUnit（繰越）", () => {
         unitId: A,
       });
       await carry(db, B, A);
+      expect(await unitRow(db, A)).toMatchObject({ difference: 0 });
 
       await remove(db, B);
 
-      expect(await unitRow(db, A)).toMatchObject({ difference: 3500, needsSettlement: true });
+      expect(await unitRow(db, A)).toMatchObject({ difference: 3500, needsSettlement: true, cashProgress: "partial" });
     });
   });
 

@@ -8,6 +8,7 @@ import {
   autoCreateErrorCopy,
   autoCreateName,
   autoCreateResultText,
+  IMPORT_CARRYOVERS_LABEL,
   beforePeriodText,
   bundleForAutoCreate,
   closingHref,
@@ -75,6 +76,10 @@ describe("AutoCreateInput", () => {
     });
     expect(r.selections).toEqual([{ partnerId: P1, categoryIds: [A, B] }]);
     expect(r.from).toBe("2026-12-01");
+  });
+  it("繰越の取り込みは省略すると true、false はそのまま", () => {
+    expect(AutoCreateInput.parse(ok).importCarryovers).toBe(true);
+    expect(AutoCreateInput.parse({ ...ok, importCarryovers: false }).importCarryovers).toBe(false);
   });
 });
 
@@ -188,6 +193,9 @@ describe("文言", () => {
     expect(autoCreateConfirmCopy("payable", 2, 0).caption).toBeUndefined();
     expect(autoCreateResultText("receivable", 0)).toBe("作成対象はありませんでした。");
     expect(autoCreateResultText("receivable", 3)).toBe("3 件の請求を作成しました。");
+    expect(autoCreateResultText("receivable", 1, 1)).toBe("1 件の請求を作成しました。\n繰越取込 1 件。");
+    expect(autoCreateResultText("receivable", 1, 0)).toBe("1 件の請求を作成しました。");
+    expect(IMPORT_CARRYOVERS_LABEL).toBe("未解消の差額を繰越として取り込む（既定オン）");
     expect(beforePeriodText("receivable", 3, d("2026-10-02"))).toBe(
       "期間より前に未算入の販売が 3 件あります（最古 2026/10/02）。",
     );

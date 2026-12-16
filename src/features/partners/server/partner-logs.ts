@@ -1,4 +1,4 @@
-// 責務: 取引先詳細のログの読み取り（仕入・販売・出庫・請求・支払・入出金・相殺を 1 つの UNION ALL で絞り込み・並べ、50 件ずつ）。
+// 責務: 取引先詳細のログの読み取り（仕入・販売・出庫・請求・支払・入出金・相殺・繰越を 1 つの UNION ALL で絞り込み・並べ、50 件ずつ）。
 //       ページの行だけ明細・番号を読み、文は rules で作る。設計 §6.5、WinUI PartnerActivityService.ListLogs
 import "server-only";
 
@@ -12,6 +12,7 @@ import type { DateOnly } from "@/core/primitives";
 import { BASE_SPEC_NAME } from "@/features/masters";
 import { getDb, type Db } from "@/platform/db/client";
 import {
+  carryovers,
   cashAllocations,
   itemCategories,
   items,
@@ -107,6 +108,10 @@ function arms(partnerId: string, kinds: readonly PartnerLogKind[]): SQL[] {
   if (has(kinds, "offset"))
     out.push(sql`SELECT 'offset'::text, o.id, a.offset_date, o.created_at, NULL::text, NULL::date, a.memo, a.amount, o.cancelled
       FROM offsets o JOIN offset_amounts a ON a.offset_id = o.id WHERE o.partner_id = ${partnerId}`);
+  // 繰越: 日付は繰越日、メモは無い（設計 §5.7）。番号は後で先から読む
+  if (has(kinds, "carryover"))
+    out.push(sql`SELECT 'carryover'::text, c.id, c.carryover_date, c.created_at, NULL::text, NULL::date, NULL::text, c.amount, c.cancelled
+      FROM carryovers c WHERE c.partner_id = ${partnerId}`);
   return out;
 }
 
@@ -255,6 +260,22 @@ async function readOffsetUnits(db: Db, ids: string[]) {
     .where(inArray(offsets.id, ids));
 }
 
+/** 繰越の先。削除した先なら番号なし（B5） */
+async function readCarryoverUnits(db: Db, ids: string[]) {
+  if (ids.length === 0) return [];
+  return db
+    .select({
+      carryoverId: carryovers.id,
+      side: carryovers.side,
+      unitId: settlementUnits.id,
+      unitNumber: settlementUnits.unitNumber,
+      voidedAt: settlementUnits.voidedAt,
+    })
+    .from(carryovers)
+    .innerJoin(settlementUnits, eq(settlementUnits.id, carryovers.toUnitId))
+    .where(inArray(carryovers.id, ids));
+}
+
 /** ログの 1 ページ。期間が逆（開始 > 終了）は入れ替えず 0 件（WinUI どおり） */
 export async function listPartnerLogs(
   partnerId: string,
@@ -276,11 +297,12 @@ export async function listPartnerLogs(
   const page = [...found].slice(0, LOG_PAGE_SIZE);
 
   const idsOf = (...k: PartnerLogKind[]) => [...new Set(page.filter((r) => k.includes(r.kind)).map((r) => r.id))];
-  const [purchase, sales, cashUnits, offsetUnits] = await Promise.all([
+  const [purchase, sales, cashUnits, offsetUnits, carryoverUnits] = await Promise.all([
     readPurchaseLines(db, idsOf("purchase")),
     readSalesLines(db, idsOf("sales", "issue")),
     readCashUnits(db, idsOf("receipt", "disbursement")),
     readOffsetUnits(db, idsOf("offset")),
+    readCarryoverUnits(db, idsOf("carryover")),
   ]);
 
   const rows = page.map((r): PartnerLogRow => {
@@ -352,6 +374,17 @@ export async function listPartnerLogs(
         title: logTitle(r.kind, r.cancelled),
         amountText: formatYen(r.amount!),
         href: logHref({ kind: r.kind, id: r.id, unitId: live?.unitId ?? null }),
+      };
+    }
+    if (r.kind === "carryover") {
+      const unit = carryoverUnits.find((u) => u.carryoverId === r.id);
+      const live = unit && unit.voidedAt === null ? unit : null;
+      return {
+        ...base,
+        number: live?.unitNumber ?? "",
+        title: logTitle(r.kind, r.cancelled),
+        amountText: formatYen(r.amount!),
+        href: logHref({ kind: r.kind, id: r.id, unitId: live?.unitId ?? null, side: live?.side ?? null }),
       };
     }
     // 入金／出金（返金・返還、取り消したものも）

@@ -65,7 +65,9 @@ export async function listSettlementCandidatesAction(input: unknown): Promise<Ac
 }
 
 /** 今日（発行日・番号の年月）はサーバーで決める。画面からは受けない */
-export async function autoCreateSettlementUnitsAction(input: unknown): Promise<ActionResult<{ createdCount: number }>> {
+export async function autoCreateSettlementUnitsAction(
+  input: unknown,
+): Promise<ActionResult<{ createdCount: number; importedCount: number }>> {
   const { userId } = await requireUser();
   return refreshOnOk(
     await handleAction(AutoCreateInput, input, (i) => autoCreateSettlementUnits(userId, i, todayJst(new Date()))),

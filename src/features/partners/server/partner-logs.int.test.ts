@@ -5,6 +5,8 @@ import { describe, expect, test } from "vitest";
 import { deletePurchase, savePurchase } from "@/features/purchases";
 import {
   cancelCashEntry,
+  ImportCarryoversInput,
+  importCarryovers,
   CancelCashEntryInput,
   PostCashInput,
   postCash,
@@ -13,9 +15,11 @@ import {
   replaceCashEntry,
   ReplaceCashEntryInput,
   saveSettlementUnit,
+  voidSettlementUnit,
 } from "@/features/settlements";
 import type { Db } from "@/platform/db/client";
 import {
+  carryovers,
   cashAllocations,
   cashEntries,
   offsetGenerations,
@@ -392,6 +396,49 @@ describe("Web 版のみ", () => {
       await db.update(offsets).set(CANCEL_MARK).where(eq(offsets.id, O));
       expect(await ofKind(db, s.partnerId, "offset")).toMatchObject([
         { id: O, title: "相殺（取消済）", cancelled: true, amountText: "2,000 円" },
+      ]);
+    });
+  });
+
+  test("繰越（設計 §5.7。B5）: 番号は先・額・メモなし。先を削除すると「繰越（取消済）」・番号空・行き先なし。同じ日は 入金 → 繰越 → 請求", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const A = await s.receivable("12", { issueDate: "2098-07-31" });
+      const B = await s.receivable("10", { issueDate: "2098-08-31" });
+      const version = (await db.select().from(settlementUnits).where(eq(settlementUnits.id, B)))[0].version;
+      await importCarryovers(
+        USER,
+        ImportCarryoversInput.parse({ unitId: B, side: "receivable", version, fromUnitIds: [A] }),
+        "2098-08-31",
+        db,
+      );
+      const [{ id: C }] = await db.select({ id: carryovers.id }).from(carryovers).where(eq(carryovers.fromUnitId, A));
+      const cash = await seedCash(db, {
+        side: "receivable",
+        partnerId: s.partnerId,
+        amount: 100,
+        entryDate: "2098-08-31",
+      });
+
+      const rows = await logs(db, s.partnerId, { kinds: ["receipt", "carryover", "receivable"] });
+      expect(rows.map((r) => r.id)).toEqual([cash.entryId, C, B, A]);
+      expect(rows[1]).toMatchObject({
+        kind: "carryover",
+        title: "繰越",
+        date: "2098-08-31",
+        number: await unitNumber(db, B),
+        href: `/invoices/${B}`,
+        amountText: "1,200 円",
+        memo: "",
+        cancelled: false,
+        cashEntryId: null,
+        canEditCash: false,
+      });
+
+      const [b] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, B));
+      await voidSettlementUnit(USER, { id: B, version: b.version }, db);
+      expect(await ofKind(db, s.partnerId, "carryover")).toMatchObject([
+        { id: C, title: "繰越（取消済）", cancelled: true, number: "", href: null, amountText: "1,200 円" },
       ]);
     });
   });

@@ -182,6 +182,13 @@ const BLOCKING: [string, string][] = [
        LEFT JOIN legacy.settlement_units t ON t.id = e.carryover_to_unit_id
      WHERE e.kind = 3 AND (f.id IS NULL OR t.id IS NULL OR f.id = t.id OR f.kind <> t.kind OR e.amount <= 0)`,
   ],
+  // 削除した請求／支払に取り消していない相殺・繰越が残っていない（新の読み取りは、削除が必ず相殺・繰越を取り消す前提。計画で決めたこと 12）
+  [
+    "void_unit_live_offset_carryover",
+    `SELECT count(*) FROM legacy.settlement_entries e WHERE e.kind IN (2, 3) AND NOT e.is_cancelled AND EXISTS (
+       SELECT 1 FROM legacy.settlement_unit_revisions r WHERE r.is_latest AND r.is_void
+         AND r.unit_id IN (e.receivable_unit_id, e.payable_unit_id, e.carryover_from_unit_id, e.carryover_to_unit_id))`,
+  ],
   // 入金は請求に、出金は支払に充当する（新は複合 FK で守る）
   [
     "allocation_side",

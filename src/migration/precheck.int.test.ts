@@ -167,3 +167,13 @@ test("同じ元の生きた繰越が 2 本 → blocking が 1。片方が取消�
     expect(nonZero((await precheck(db)).blocking)).toEqual({});
   });
 });
+
+test("削除した請求（最新のリビジョンが is_void）に生きた繰越が 1 本 → blocking が 1。繰越が取消なら 0", async () => {
+  await withRollback(async (db) => {
+    await prepare(db);
+    await q(db, `UPDATE legacy.settlement_unit_revisions SET is_void = true WHERE id = '${I.invoice2Rev1}'`);
+    expect(nonZero((await precheck(db)).blocking)).toEqual({ void_unit_live_offset_carryover: 1 });
+    await q(db, `UPDATE legacy.settlement_entries SET is_cancelled = true WHERE id = '${I.carryover}'`);
+    expect(nonZero((await precheck(db)).blocking)).toEqual({});
+  });
+});

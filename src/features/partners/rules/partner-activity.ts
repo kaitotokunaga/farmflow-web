@@ -87,12 +87,13 @@ export const logDeliveryDate = (d: DateOnly | null): string => (d ? formatDateSl
 export const logDetailTitle = (parties: readonly string[], item: string): string =>
   `${parties.length === 0 ? "-" : [...new Set(parties)].join("、")} ${item}`;
 
-/** 番号の行き先。仕入は明細の品目の区分つき、入出金は充当先の請求／支払、相殺は請求側（無ければ null） */
+/** 番号の行き先。仕入は明細の品目の区分つき、入出金は充当先の請求／支払、相殺は請求側、繰越は先（side で請求か支払か。無ければ null） */
 export function logHref(r: {
   kind: PartnerLogKind;
   id: string;
   categoryId?: string | null;
   unitId?: string | null;
+  side?: "receivable" | "payable" | null;
 }): string | null {
   switch (r.kind) {
     case "purchase":
@@ -110,6 +111,8 @@ export function logHref(r: {
       return r.unitId ? `/payments/${r.unitId}` : null;
     case "offset":
       return r.unitId ? `/invoices/${r.unitId}` : null;
+    case "carryover":
+      return r.unitId && r.side ? `/${r.side === "receivable" ? "invoices" : "payments"}/${r.unitId}` : null;
     default:
       return null;
   }

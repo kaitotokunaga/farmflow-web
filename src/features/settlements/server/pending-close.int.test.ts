@@ -301,7 +301,7 @@ describe("countUnpricedLines", () => {
       await seedPurchase(db, imo, { partnerId: T, date: "2094-03-12", unitPrice: "0" });
 
       const count = (selections: { partnerId: string; categoryIds: string[] }[]) =>
-        countUnpricedLines({ ...payable, selections }, db);
+        countUnpricedLines({ ...payable, selections, importCarryovers: true }, db);
       expect(await count([{ partnerId: S, categoryIds: [imo.categoryId] }])).toBe(2);
       expect(
         await count([

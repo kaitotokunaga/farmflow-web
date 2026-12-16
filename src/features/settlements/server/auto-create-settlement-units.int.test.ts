@@ -1,4 +1,4 @@
-// 責務: 請求／支払の自動作成（設計 §7）を実 Postgres で確かめる。WinUI 版 SettlementAutoCreateTests の移し先。日付は他のテストと重ならない 2094-03〜04
+// 責務: 請求／支払の自動作成（設計 §7）を実 Postgres で確かめる。WinUI 版 SettlementAutoCreateTests の移し先。日付は他のテストと重ならない 2094-03〜04（繰越の取り込みは 2098 年）
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
@@ -6,6 +6,7 @@ import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 import type { DateOnly } from "@/core/primitives";
 import type { Db } from "@/platform/db/client";
 import {
+  carryovers,
   numberSequences,
   partners,
   purchaseDocuments,
@@ -18,7 +19,7 @@ import {
 } from "@/platform/db/schema";
 import { insertSale, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
 import { seedPurchaseLine } from "@/testing/sales-fixtures";
-import { seedPurchase, settlementForm, STANDARD } from "@/testing/settlement-fixtures";
+import { seedOffsetParties, seedPurchase, settlementForm, STANDARD } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { AutoCreateInput } from "../rules/auto-create";
@@ -27,6 +28,7 @@ import { settlementVersionSnapshot } from "../rules/version-snapshot";
 import { autoCreateSettlementUnits } from "./auto-create-settlement-units";
 import { listPendingClose } from "./pending-close";
 import { saveSettlementUnit } from "./save-settlement-unit";
+import { setDeliveryStatus } from "./set-delivery-status";
 
 const TODAY = "2094-04-15" as DateOnly;
 const FROM = "2094-03-01";
@@ -113,6 +115,7 @@ describe("SettlementAutoCreateTests", () => {
 
       expect(await create(db, "receivable", [{ partnerId: C.id, categoryIds: [c.categoryId] }])).toEqual({
         createdCount: 1,
+        importedCount: 0,
       });
 
       const [u] = await unitsOf(db, C.id);
@@ -168,6 +171,7 @@ describe("SettlementAutoCreateTests", () => {
       await sale(db, B.id, "2094-03-11", [{ specId: c.specId }]);
       expect(await create(db, "receivable", [{ partnerId: B.id, categoryIds: [c.categoryId] }])).toEqual({
         createdCount: 1,
+        importedCount: 0,
       });
       expect(await unitsOf(db, A.id)).toEqual([]);
       expect(await unitsOf(db, B.id)).toHaveLength(1);
@@ -184,6 +188,7 @@ describe("SettlementAutoCreateTests", () => {
       await seedPurchase(db, c, { partnerId: T.id, date: "2094-03-11" });
       expect(await create(db, "payable", [{ partnerId: T.id, categoryIds: [c.categoryId] }])).toEqual({
         createdCount: 1,
+        importedCount: 0,
       });
       expect(await unitsOf(db, S.id)).toEqual([]);
       expect(await unitsOf(db, T.id)).toMatchObject([
@@ -236,7 +241,7 @@ describe("SettlementAutoCreateTests", () => {
           { partnerId: S.id, categoryIds: [c.categoryId] },
           { partnerId: H.id, categoryIds: [c.categoryId] },
         ]),
-      ).toEqual({ createdCount: 1 });
+      ).toEqual({ createdCount: 1, importedCount: 0 });
       const [u] = await unitsOf(db, S.id);
       expect(await purchaseUnit(db, p1.id)).toBe(u.id);
       expect(await purchaseUnit(db, h1)).toBeNull();
@@ -257,7 +262,7 @@ describe("SettlementAutoCreateTests", () => {
           { partnerId: S.id, categoryIds: [c.categoryId] },
           { partnerId: T.id, categoryIds: [c.categoryId] },
         ]),
-      ).toEqual({ createdCount: 2 });
+      ).toEqual({ createdCount: 2, importedCount: 0 });
       const [s] = await unitsOf(db, S.id);
       const [t] = await unitsOf(db, T.id);
       expect([t.unitNumber, s.unitNumber]).toEqual(["PAY-209404-001", "PAY-209404-002"]);
@@ -276,6 +281,7 @@ describe("SettlementAutoCreateTests", () => {
 
       expect(await create(db, "payable", [{ partnerId: S.id, categoryIds: [imo.categoryId] }])).toEqual({
         createdCount: 1,
+        importedCount: 0,
       });
       const [u] = await unitsOf(db, S.id);
       expect(await purchaseUnit(db, potato.id)).toBe(u.id);
@@ -291,7 +297,7 @@ describe("SettlementAutoCreateTests", () => {
 
       expect(
         await create(db, "payable", [{ partnerId: S.id, categoryIds: [imo.categoryId, weight.categoryId] }]),
-      ).toEqual({ createdCount: 1 });
+      ).toEqual({ createdCount: 1, importedCount: 0 });
       const [u] = await unitsOf(db, S.id);
       expect([await purchaseUnit(db, potato.id), await purchaseUnit(db, w.id)]).toEqual([u.id, u.id]);
     });
@@ -308,7 +314,7 @@ describe("SettlementAutoCreateTests", () => {
       const s2 = await sale(db, C.id, "2094-03-11", [{ specId: weight.specId }, { specId: imo.specId }]);
       expect(
         await create(db, "receivable", [{ partnerId: C.id, categoryIds: [imo.categoryId, weight.categoryId] }]),
-      ).toEqual({ createdCount: 1 });
+      ).toEqual({ createdCount: 1, importedCount: 0 });
       const [u] = await unitsOf(db, C.id);
       expect([await salesUnit(db, s1), await salesUnit(db, s2)]).toEqual([u.id, u.id]);
     });
@@ -324,6 +330,7 @@ describe("SettlementAutoCreateTests", () => {
       const s2 = await sale(db, C.id, "2094-03-11", [{ specId: weight.specId }]);
       expect(await create(db, "receivable", [{ partnerId: C.id, categoryIds: [imo.categoryId] }])).toEqual({
         createdCount: 1,
+        importedCount: 0,
       });
       const [u] = await unitsOf(db, C.id);
       expect([await salesUnit(db, s1), await salesUnit(db, s2)]).toEqual([u.id, null]);
@@ -388,6 +395,7 @@ describe("SettlementAutoCreateTests", () => {
 
       expect(await create(db, "payable", [{ partnerId: S.id, categoryIds: [c.categoryId, w.categoryId] }])).toEqual({
         createdCount: 1,
+        importedCount: 0,
       });
       const [u] = await unitsOf(db, S.id);
       expect(await purchaseUnit(db, unconfirmed.purchaseDocumentId)).toBe(u.id);
@@ -411,6 +419,7 @@ describe("SettlementAutoCreateTests", () => {
       await sale(db, C.id, "2094-03-10", [{ specId: c.specId }]);
       expect(await create(db, "payable", [{ partnerId: C.id, categoryIds: [c.categoryId] }])).toEqual({
         createdCount: 0,
+        importedCount: 0,
       });
       expect(await unitsOf(db, C.id)).toEqual([]);
     });
@@ -429,6 +438,7 @@ describe("SettlementAutoCreateTests", () => {
       );
       expect(await create(db, "receivable", [{ partnerId: C.id, categoryIds: [c.categoryId] }])).toEqual({
         createdCount: 0,
+        importedCount: 0,
       });
       expect(await sequence(db, "invoice")).toBe(1);
       expect(await unitsOf(db, C.id)).toHaveLength(1);
@@ -482,8 +492,8 @@ describe("SettlementAutoCreateTests", () => {
       const C = await customer(db);
       await sale(db, C.id, "2094-03-10", [{ specId: c.specId }]);
       const sel = [{ partnerId: C.id, categoryIds: [c.categoryId] }];
-      expect(await create(db, "receivable", sel)).toEqual({ createdCount: 1 });
-      expect(await create(db, "receivable", sel)).toEqual({ createdCount: 0 });
+      expect(await create(db, "receivable", sel)).toEqual({ createdCount: 1, importedCount: 0 });
+      expect(await create(db, "receivable", sel)).toEqual({ createdCount: 0, importedCount: 0 });
       expect(await unitsOf(db, C.id)).toHaveLength(1);
     });
   });
@@ -500,6 +510,105 @@ describe("SettlementAutoCreateTests", () => {
       const [u] = await unitsOf(db, C.id);
       expect([await salesUnit(db, s1), await salesUnit(db, s2)]).toEqual([u.id, u.id]);
       expect(settlementVersionSnapshot.parse((await versionsOf(db, u.id))[0].snapshot).documents).toHaveLength(2);
+    });
+  });
+});
+
+describe("繰越の取り込み（Scn S9。設計 §4.6・§5.5、仮決定 32）。日付は 2098 年", () => {
+  const S9_TODAY = "2098-08-31" as DateOnly;
+  const runS9 = (
+    db: Db,
+    selections: { partnerId: string; categoryIds: string[] }[],
+    o: { today?: DateOnly; importCarryovers?: boolean } = {},
+  ) =>
+    autoCreateSettlementUnits(
+      USER,
+      AutoCreateInput.parse({
+        side: "receivable",
+        from: "2098-08-01",
+        to: "2098-08-31",
+        selections,
+        importCarryovers: o.importCarryovers,
+      }),
+      o.today ?? S9_TODAY,
+      db,
+    );
+  /** 未入金の請求 A（3,500・交付済）と、08 月の未算入の販売 1 件 */
+  async function setupS9(db: Db, issueDate = "2098-07-31" as DateOnly) {
+    const s = await seedOffsetParties(db);
+    const A = await s.receivable("35", { issueDate });
+    const [a] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, A));
+    await setDeliveryStatus(USER, { id: A, version: a.version, to: "delivered" }, db);
+    const [c] = s.categories;
+    await sale(db, s.partnerId, "2098-08-10", [{ specId: c.specId }]);
+    return { partnerId: s.partnerId, A, selection: { partnerId: s.partnerId, categoryIds: [c.categoryId] } };
+  }
+  const carryoversOf = (db: Db, partnerId: string) =>
+    db
+      .select({
+        fromUnitId: carryovers.fromUnitId,
+        toUnitId: carryovers.toUnitId,
+        amount: carryovers.amount,
+        carryoverDate: carryovers.carryoverDate,
+      })
+      .from(carryovers)
+      .where(and(eq(carryovers.partnerId, partnerId), eq(carryovers.cancelled, false)));
+  const createdUnit = async (db: Db, partnerId: string, A: string) =>
+    (await unitsOf(db, partnerId)).find((u) => u.id !== A)!;
+
+  test("Scn S9: 作った請求に A の繰越 1 本（対象額に入る・版は created の 1 つ）、A は差額 0・交付据え置き・reclosed", async () => {
+    await withRollback(async (db) => {
+      const s = await setupS9(db);
+
+      expect(await runS9(db, [s.selection])).toEqual({ createdCount: 1, importedCount: 1 });
+
+      const u = await createdUnit(db, s.partnerId, s.A);
+      expect(await carryoversOf(db, s.partnerId)).toEqual([
+        { fromUnitId: s.A, toUnitId: u.id, amount: 3500, carryoverDate: S9_TODAY },
+      ]);
+      expect(u).toMatchObject({ issueDate: S9_TODAY, carryoverAmount: 3500, version: 1 });
+      expect(u.targetAmount).toBe(u.clearingAmount + 3500);
+      const v = await versionsOf(db, u.id);
+      expect(v.map((x) => [x.version, x.change])).toEqual([[1, "created"]]);
+      expect(settlementVersionSnapshot.parse(v[0].snapshot).amounts.carryoverAmount).toBe(3500);
+
+      const [a] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, s.A));
+      expect(a).toMatchObject({ carryoverAmount: -3500, difference: 0, deliveryStatus: "delivered" });
+      const av = await versionsOf(db, s.A);
+      expect(av.sort((x, y) => x.version - y.version).at(-1)!.change).toBe("reclosed");
+    });
+  });
+
+  test("importCarryovers: false なら取り込まない", async () => {
+    await withRollback(async (db) => {
+      const s = await setupS9(db);
+      expect(await runS9(db, [s.selection], { importCarryovers: false })).toEqual({
+        createdCount: 1,
+        importedCount: 0,
+      });
+      expect(await carryoversOf(db, s.partnerId)).toEqual([]);
+    });
+  });
+
+  test("A の発行日が今日なら取り込まない（発行日 < 今日）", async () => {
+    await withRollback(async (db) => {
+      const s = await setupS9(db, S9_TODAY);
+      expect(await runS9(db, [s.selection])).toEqual({ createdCount: 1, importedCount: 0 });
+      expect(await carryoversOf(db, s.partnerId)).toEqual([]);
+    });
+  });
+
+  test("取引先 2 つにそれぞれ元があれば、それぞれの請求に取り込む", async () => {
+    await withRollback(async (db) => {
+      const s1 = await setupS9(db);
+      const s2 = await setupS9(db);
+      expect(await runS9(db, [s1.selection, s2.selection])).toEqual({ createdCount: 2, importedCount: 2 });
+      for (const s of [s1, s2]) {
+        const u = await createdUnit(db, s.partnerId, s.A);
+        expect(await carryoversOf(db, s.partnerId)).toEqual([
+          { fromUnitId: s.A, toUnitId: u.id, amount: 3500, carryoverDate: S9_TODAY },
+        ]);
+      }
     });
   });
 });
