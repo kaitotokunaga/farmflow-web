@@ -15,6 +15,9 @@ import {
   itemCategories,
   items,
   numberSequences,
+  offsetAmounts,
+  offsetGenerations,
+  offsets,
   partners,
   purchaseDocuments,
   purchaseDocumentVersions,
@@ -29,7 +32,7 @@ import {
   units,
 } from "@/platform/db/schema";
 import { USER } from "@/testing/purchase-fixtures";
-import { seedCash, seedInvoices, seenOf } from "@/testing/settlement-fixtures";
+import { seedCash, seedInvoices, seedOffsetParties, seenOf } from "@/testing/settlement-fixtures";
 import { testDatabaseUrl } from "@/testing/test-database";
 
 import {
@@ -40,12 +43,14 @@ import {
   RefundPartnerBalanceInput,
   ReplaceCashEntryInput,
 } from "../rules/cash";
+import { SelectOffsetsInput } from "../rules/offsets";
 import { applyPartnerBalance } from "./apply-partner-balance";
 import { cancelCashEntry } from "./cancel-cash-entry";
 import { readPartnerBalance } from "./cash-state";
 import { postCash } from "./post-cash";
 import { refundPartnerBalance } from "./refund-partner-balance";
 import { replaceCashEntry } from "./replace-cash-entry";
+import { selectOffsets } from "./select-offsets";
 
 const url = testDatabaseUrl();
 const seed = createDb(url);
@@ -176,6 +181,13 @@ afterAll(async () => {
     await seed.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL session_replication_role = replica`);
       if (created.partners.length > 0) {
+        const offsetIds = (
+          await tx.select({ id: offsets.id }).from(offsets).where(inArray(offsets.partnerId, created.partners))
+        ).map((r) => r.id);
+        if (offsetIds.length > 0) {
+          await tx.delete(offsetGenerations).where(inArray(offsetGenerations.offsetId, offsetIds));
+          await tx.delete(offsets).where(inArray(offsets.id, offsetIds));
+        }
         const entryIds = (
           await tx
             .select({ id: cashEntries.id })
@@ -569,6 +581,63 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
       const balances = await balancesOf(s.customerId);
       expect(balances.reduce((sum, e) => sum + e.unlinkedRefundAmount, 0)).toBe(0);
       expect(balances.every((e) => e.unallocatedAmount >= 0)).toBe(true);
+    });
+  }
+
+  // ---- 4a: 相殺のある入金の取消（Task 7）----
+
+  for (const editFirst of [true, false]) {
+    it(`相殺 R–P（P の出金 1,000 で P の上限 3,000）で、R の販売の 100 → 90 の保存と P の出金の取消を同時（${editFirst ? "保存" : "取消"}が先）: どちらも通り、相殺は P の上限 4,000`, async () => {
+      const s = await seedCustomer();
+      await seed.update(partners).set({ isSupplier: true }).where(eq(partners.id, s.customerId));
+      const o = await seedOffsetParties(seed, "2099");
+      created.categories.push(...o.categories);
+      created.partners.push(o.partnerId);
+      const x = await s.invoice("100");
+      // R < P に固定する。販売の保存は伝票の行を 2 回 UPDATE するので外部キーの確かめが R を FOR KEY SHARE で先に取り、
+      // P < R だと「取消が先」で P → R と取る取消と待ちの輪になる（Task 7 の外。報告に載せた）
+      let P = await o.payable("40", s.customerId);
+      while (P < x.unitId) P = await o.payable("40", s.customerId);
+      await post(seed, x.unitId, 2000);
+      await postCash(
+        USER,
+        PostCashInput.parse({ unitId: P, side: "payable", amount: 1000, entryDate: "2099-02-01" }),
+        seed,
+      );
+      const [paid] = await seed
+        .select({ id: cashEntries.id })
+        .from(cashEntries)
+        .where(and(eq(cashEntries.partnerId, s.customerId), eq(cashEntries.side, "payable")));
+      await selectOffsets(
+        USER,
+        SelectOffsetsInput.parse({
+          unitId: x.unitId,
+          side: "receivable",
+          version: 1,
+          picked: [P],
+          memo: null,
+          seenOffsetIds: [],
+        }),
+        seed,
+      );
+      const [offset] = await seed.select({ id: offsets.id }).from(offsets).where(eq(offsets.payableUnitId, P));
+      const offsetAmount = async () =>
+        (await seed.select().from(offsetAmounts).where(eq(offsetAmounts.offsetId, offset.id)))[0].amount;
+      expect(await offsetAmount()).toBe(3000);
+
+      const doEdit = (): Promise<unknown> => x.edit("90", b);
+      const doCancel = (): Promise<unknown> => cancel(a, paid.id);
+      const [r1, r2] = await race(
+        lockUnit([x.unitId, P].sort()[0]),
+        editFirst ? doEdit : doCancel,
+        editFirst ? doCancel : doEdit,
+      );
+
+      expect([message(r1), message(r2)]).toEqual([null, null]);
+      expect(await offsetAmount()).toBe(4000);
+      expect(await unitRow(x.unitId)).toMatchObject({ clearingAmount: 9000, offsetAmount: 4000, targetAmount: 5000 });
+      expect(await unitRow(P)).toMatchObject({ offsetAmount: 4000, targetAmount: 0 });
+      expect((await balancesOf(s.customerId)).every((e) => e.unallocatedAmount >= 0)).toBe(true);
     });
   }
 });

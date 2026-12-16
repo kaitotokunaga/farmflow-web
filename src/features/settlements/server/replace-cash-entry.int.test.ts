@@ -9,12 +9,14 @@ import {
   cashEntries,
   cashEntryBalances,
   cashRefundAllocations,
+  offsetAmounts,
+  offsets,
   settlementUnits,
   settlementUnitVersions,
 } from "@/platform/db/schema";
 import { NOT_FOUND_MESSAGE } from "@/platform/errors";
 import { lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
-import { seedCash, seedInvoices, seenOf, settlementForm } from "@/testing/settlement-fixtures";
+import { seedCash, seedInvoices, seedOffsetParties, seenOf, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import {
@@ -24,6 +26,7 @@ import {
   RefundPartnerBalanceInput,
   ReplaceCashEntryInput,
 } from "../rules/cash";
+import { SelectOffsetsInput } from "../rules/offsets";
 import type { Side } from "../rules/settlement-close";
 import { defaultSettlementListFilter } from "../rules/settlement-list";
 import { applyPartnerBalance } from "./apply-partner-balance";
@@ -32,6 +35,7 @@ import { postCash } from "./post-cash";
 import { refundPartnerBalance } from "./refund-partner-balance";
 import { replaceCashEntry } from "./replace-cash-entry";
 import { saveSettlementUnit } from "./save-settlement-unit";
+import { selectOffsets } from "./select-offsets";
 import { listSettlementUnits } from "./settlement-list";
 
 const unitRow = async (db: Db, id: string) =>
@@ -491,6 +495,61 @@ describe("replaceCashEntry", () => {
       });
       expect((await entryRow(db, entryId)).cancelled).toBe(false);
       expect(await unitRow(db, b.unitId)).toMatchObject({ allocatedTotal: 500 });
+    });
+  });
+
+  /** 請求 R・支払 P（清算額は数量 × 100 円）。R に入金 cash を登録してから R で P を選ぶ（相殺は R の上限で切られる） */
+  async function offsetAfterCash(db: Db, o: { receivable: string; payable: string; cash: number }) {
+    const s = await seedOffsetParties(db);
+    const R = await s.receivable(o.receivable);
+    const P = await s.payable(o.payable);
+    const entryId = await post(db, R, o.cash);
+    await selectOffsets(
+      USER,
+      SelectOffsetsInput.parse({
+        unitId: R,
+        side: "receivable",
+        version: 1,
+        picked: [P],
+        memo: null,
+        seenOffsetIds: [],
+      }),
+      db,
+    );
+    const [offset] = await db.select({ id: offsets.id }).from(offsets).where(eq(offsets.receivableUnitId, R));
+    const offsetAmount = async () =>
+      (await db.select().from(offsetAmounts).where(eq(offsetAmounts.offsetId, offset.id)))[0].amount;
+    return { partnerId: s.partnerId, R, P, entryId, offsetAmount };
+  }
+
+  test("§4.10: 入金 8,000 で 2,000 に切られた相殺 R–P（R 10,000・P 4,000）。8,000 のまま日付だけ直すと相殺 4,000、付け直し 6,000、未充当 2,000 で知らせ 2,000", async () => {
+    await withRollback(async (db) => {
+      const x = await offsetAfterCash(db, { receivable: "100", payable: "40", cash: 8000 });
+      expect(await x.offsetAmount()).toBe(2000);
+
+      const r = await replace(db, x.entryId, { amount: 8000, entryDate: "2098-08-25" });
+
+      expect(await x.offsetAmount()).toBe(4000);
+      expect((await liveAllocationsOf(db, r.id)).map((a) => [a.settlementUnitId, a.amount])).toEqual([[x.R, 6000]]);
+      expect(await unallocatedOf(db, r.id)).toBe(2000);
+      expect(r.overpay).toEqual({ side: "receivable", partnerId: x.partnerId, amount: 2000, balance: 2000 });
+      expect(await unitRow(db, x.R)).toMatchObject({ offsetAmount: 4000, targetAmount: 6000, difference: 0 });
+      expect(await unitRow(db, x.P)).toMatchObject({ offsetAmount: 4000, targetAmount: 0, cashProgress: "paid" });
+    });
+  });
+
+  test("Review Focus 4: P 10,000・R に入金 6,000（相殺は 4,000 に切られる）を 6,000 のまま直すと相殺 10,000、付け直し 0、6,000 が全部未充当で知らせ 6,000", async () => {
+    await withRollback(async (db) => {
+      const x = await offsetAfterCash(db, { receivable: "100", payable: "100", cash: 6000 });
+      expect(await x.offsetAmount()).toBe(4000);
+
+      const r = await replace(db, x.entryId, { amount: 6000, entryDate: "2098-08-25" });
+
+      expect(await x.offsetAmount()).toBe(10000);
+      expect(await liveAllocationsOf(db, r.id)).toEqual([]);
+      expect(await unallocatedOf(db, r.id)).toBe(6000);
+      expect(r.overpay).toMatchObject({ amount: 6000 });
+      expect(await unitRow(db, x.R)).toMatchObject({ offsetAmount: 10000, targetAmount: 0, allocatedTotal: 0 });
     });
   });
 });

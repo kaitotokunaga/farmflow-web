@@ -1,5 +1,6 @@
 // 責務: 入金／出金から始まる取消・修正のロック（設計 §5.4）。取消・修正は必ずここを通す。
-//       ① ロックせずに充当先と関連の返金を読む → ② 充当先（から相殺でつながる成分）を lockSettlementScope でロック → ③ 入金と関連の返金を ID 昇順でロック → ④ 読み直す。
+//       ① ロックせずに充当先と関連の返金を読む → ② 充当先（から相殺でつながる成分）を lockSettlementScope でロック
+//       → ③ 入金・関連の返金・成分に充当を持つ入金を 1 つの文で ID 昇順にロック → ④ 読み直す。
 //       取消済は「すでに取り消されています。」、①に無い充当先・関連の返金が増えていれば衝突。画面が見ていない（seen* に無い）生きている充当の先・関連の返金があっても衝突
 //       （画面を開いた後の充当・返金を黙って外さない・聞いていない返金で止めない）。充当・返金充当の行は呼び手が④の後に読む
 import "server-only";
@@ -109,10 +110,31 @@ export async function lockCashEntryScope(tx: Db, entryId: string, seen: CashEntr
   if (!first) throw notFound();
   // 充当先が 0 件でも呼ぶ（このトランザクションで請求／支払の段のロックは 1 回だけ）
   const scope = await lockSettlementScope(tx, first.unitIds);
+  // ③ 入金と関連の返金に、成分に生きている充当を持つ入金を足して 1 つの文で ID 昇順に取る（後の lockAllocatedEntries が小さい ID を後から取らないように）。
+  //    成分は②でロック済みなので、この集合は後から増えない
+  const own = inArray(cashEntries.id, [entryId, ...first.related.map((r) => r.id)]);
   await tx
     .select({ id: cashEntries.id })
     .from(cashEntries)
-    .where(inArray(cashEntries.id, [entryId, ...first.related.map((r) => r.id)]))
+    .where(
+      scope.unitIds.length === 0
+        ? own
+        : or(
+            own,
+            inArray(
+              cashEntries.id,
+              tx
+                .select({ id: cashAllocations.cashEntryId })
+                .from(cashAllocations)
+                .where(
+                  and(
+                    inArray(cashAllocations.settlementUnitId, [...scope.unitIds]),
+                    eq(cashAllocations.cancelled, false),
+                  ),
+                ),
+            ),
+          ),
+    )
     .orderBy(asc(cashEntries.id))
     .for("update");
 

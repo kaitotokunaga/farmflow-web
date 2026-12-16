@@ -1,5 +1,5 @@
 // 責務: 入金／出金の取消（cancelCashEntry。設計 §4.8・§5.3・§5.4）の結合テスト。日付は 2098 年
-import { and, eq, lt } from "drizzle-orm";
+import { and, asc, eq, lt } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
 import { savePurchase } from "@/features/purchases";
@@ -8,11 +8,13 @@ import {
   cashAllocations,
   cashEntries,
   cashRefundAllocations,
+  offsetAmounts,
+  offsets,
   settlementUnits,
   settlementUnitVersions,
 } from "@/platform/db/schema";
 import { lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
-import { seedCash, seedInvoices, seenOf, settlementForm } from "@/testing/settlement-fixtures";
+import { seedCash, seedInvoices, seedOffsetParties, seenOf, settlementForm } from "@/testing/settlement-fixtures";
 import { CONFLICT_MESSAGE } from "@/platform/errors";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { withRollback } from "@/testing/with-rollback";
@@ -24,12 +26,14 @@ import {
   PostCashInput,
   RefundPartnerBalanceInput,
 } from "../rules/cash";
+import { SelectOffsetsInput } from "../rules/offsets";
 import { applyPartnerBalance } from "./apply-partner-balance";
 import { cancelCashEntry } from "./cancel-cash-entry";
 import { readPartnerBalance, writeSettlementState } from "./cash-state";
 import { postCash } from "./post-cash";
 import { refundPartnerBalance } from "./refund-partner-balance";
 import { saveSettlementUnit } from "./save-settlement-unit";
+import { selectOffsets } from "./select-offsets";
 import { lockSettlementScope } from "./settlement-scope";
 
 const unitRow = async (db: Db, id: string) =>
@@ -331,6 +335,58 @@ describe("cancelCashEntry", () => {
       await cancel(db, x.refundId);
       await cancel(db, x.entryId, [x.refundId], seen);
       expect((await entryRow(db, x.entryId)).cancelled).toBe(true);
+    });
+  });
+
+  test("§7.5: 入金 8,000 で R の上限 2,000 に切られた相殺 R–P（P 4,000）は、入金の取消で 4,000 に増える。R の対象額 6,000・残額 6,000、P は対象額 0 で決済済み、両方に reclosed", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const R = await s.receivable("100");
+      const P = await s.payable("40");
+      const entryId = await post(db, R, 8000);
+      await selectOffsets(
+        USER,
+        SelectOffsetsInput.parse({
+          unitId: R,
+          side: "receivable",
+          version: 1,
+          picked: [P],
+          memo: null,
+          seenOffsetIds: [],
+        }),
+        db,
+      );
+      const [o] = await db.select({ id: offsets.id }).from(offsets).where(eq(offsets.receivableUnitId, R));
+      const amountOf = async () =>
+        (await db.select().from(offsetAmounts).where(eq(offsetAmounts.offsetId, o.id)))[0].amount;
+      expect(await amountOf()).toBe(2000);
+      const [rBefore, pBefore] = [await unitRow(db, R), await unitRow(db, P)];
+
+      expect(await cancel(db, entryId)).toEqual({ overpay: null });
+
+      expect(await amountOf()).toBe(4000);
+      expect(await unitRow(db, R)).toMatchObject({
+        version: rBefore.version + 1,
+        offsetAmount: 4000,
+        targetAmount: 6000,
+        allocatedTotal: 0,
+        difference: 6000,
+        cashProgress: "unpaid",
+      });
+      expect(await unitRow(db, P)).toMatchObject({
+        version: pBefore.version + 1,
+        offsetAmount: 4000,
+        targetAmount: 0,
+        cashProgress: "paid",
+      });
+      for (const id of [R, P]) {
+        const versions = await db
+          .select({ change: settlementUnitVersions.change })
+          .from(settlementUnitVersions)
+          .where(eq(settlementUnitVersions.unitId, id))
+          .orderBy(asc(settlementUnitVersions.version));
+        expect(versions.at(-1)!.change).toBe("reclosed");
+      }
     });
   });
 });
