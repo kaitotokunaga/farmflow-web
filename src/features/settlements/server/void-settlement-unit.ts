@@ -18,9 +18,10 @@ import { cashLockedMessage, type DeleteSettlementUnitInput } from "../rules/sett
 
 import { overpayOf } from "./cash-state";
 import { memberOf, readCashActivity } from "./close-settlement-unit";
-import { copyLatestSnapshot, rebalanceAndWrite } from "./rebalance";
+import { rebalanceAndWrite } from "./rebalance";
 import { lockDocuments, readMemberIds } from "./save-settlement-unit";
 import { lockSettlementScope, readCarryoverNeighbors } from "./settlement-scope";
+import { copyLatestSnapshot } from "./unit-snapshot";
 
 export async function voidSettlementUnit(
   userId: string,

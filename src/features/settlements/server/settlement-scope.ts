@@ -11,7 +11,7 @@ import { carryovers, cashAllocations, cashEntries, settlementUnits } from "@/pla
 import { conflict } from "@/platform/errors";
 
 declare const scopeBrand: unique symbol;
-/** lockSettlementScope がロックした請求／支払の id（ID 昇順）。ほかでは作れない */
+/** lockSettlementScope がロックした請求／支払の id（ID 昇順）。ほかに作れるのは createdUnitScope（closeSettlementUnit の "created" が、同じトランザクションで作ったばかりの行に使うだけ）*/
 export type SettlementScope = { readonly unitIds: readonly string[]; readonly [scopeBrand]: true };
 
 /** lockSettlementScope を呼んだトランザクション（tx のオブジェクト。入れ子の savepoint は別のオブジェクト） */

@@ -149,6 +149,17 @@ export function deriveSettlementState(i: {
 
 type Acc = { taxCategoryId: string; rate: Decimal; exclusive: number; inclusive: number };
 
+/** 相殺額 = 相殺の最新の額の合計、繰越額 = 受入 − 払出、対象額 = 清算額 − 相殺 + 繰越（SBS:80-81。相手の締め直しも同じ式） */
+export function closeAmounts(i: {
+  clearingAmount: number;
+  offsets: CloseInput["offsets"];
+  carryovers: CloseInput["carryovers"];
+}): { offsetAmount: number; carryoverAmount: number; targetAmount: number } {
+  const offsetAmount = i.offsets.reduce((s, o) => s + o.latestAmount, 0);
+  const carryoverAmount = i.carryovers.reduce((s, c) => s + (c.direction === "in" ? c.amount : -c.amount), 0);
+  return { offsetAmount, carryoverAmount, targetAmount: i.clearingAmount - offsetAmount + carryoverAmount };
+}
+
 export function closeSettlement(input: CloseInput): CloseResult {
   const method = resolveRoundingMethod(input.roundingRules, input.side, input.issueDate);
   const categories = new Map(
@@ -207,9 +218,11 @@ export function closeSettlement(input: CloseInput): CloseResult {
 
   const taxTotal = taxBuckets.reduce((s, b) => s + b.taxAmount, 0);
   const clearingAmount = taxBuckets.reduce((s, b) => s + b.taxIncluded, 0);
-  const offsetAmount = input.offsets.reduce((s, o) => s + o.latestAmount, 0);
-  const carryoverAmount = input.carryovers.reduce((s, c) => s + (c.direction === "in" ? c.amount : -c.amount), 0);
-  const targetAmount = clearingAmount - offsetAmount + carryoverAmount;
+  const { offsetAmount, carryoverAmount, targetAmount } = closeAmounts({
+    clearingAmount,
+    offsets: input.offsets,
+    carryovers: input.carryovers,
+  });
   const state = deriveSettlementState({
     targetAmount,
     amountUnconfirmed,

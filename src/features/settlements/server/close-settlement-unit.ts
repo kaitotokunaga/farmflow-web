@@ -47,7 +47,7 @@ import { buildVersionContent, type SourceDocument, type SourceLine } from "../ru
 import { printLayout, type PrintLayout } from "../rules/version-snapshot";
 
 import { settleUnitCash } from "./cash-state";
-import { headerOf, readLiveCarryovers, readLiveOffsets, rebalanceScope, writeCounterpartClose } from "./rebalance";
+import { readLiveCarryovers, readLiveOffsets, rebalanceScope, writeCounterpartClose } from "./rebalance";
 import {
   assertInScope,
   createdUnitScope,
@@ -55,6 +55,7 @@ import {
   lockSettlementScope,
   type SettlementScope,
 } from "./settlement-scope";
+import { headerOf } from "./unit-snapshot";
 
 const EMPTY_LAYOUT: PrintLayout = { mergeGroups: [], lineSpecs: [] };
 
@@ -361,6 +362,8 @@ export async function closeSettlementUnit(
 ): Closed {
   let version = opts?.version;
   let scope = opts?.scope ?? null;
+  if (opts && scope === null && change !== "created")
+    throw new Error("トークンなしで締め直せるのは同じトランザクションで作ったばかりの行だけ");
   if (scope) assertInScope(scope, unitId);
   if (version === undefined) {
     scope = await lockSettlementScope(tx, [unitId]);

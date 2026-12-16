@@ -1,9 +1,9 @@
-// 責務: 相殺の再充当とその書き戻し（設計 §5.3）。成分の相殺を rebalanceOffsets で「取れるだけ」に揃えて世代を積み（rebalanceScope）、
-//       相殺合計・繰越の変わった請求／支払を税を計算し直さずに締め直す（writeCounterpartClose。相手の書き戻しはここだけ）。
-//       締め直す 1 件が無い操作（削除・相殺の選択と取消・入出金の取消と修正）は rebalanceAndWrite。請求／支払の行はトークンに入ったものだけ書く
+// 責務: 相殺の再充当とその書き戻し（設計 §5.3）。持つもの: 取り消していない相殺・繰越の読み取り（readLiveOffsets・readLiveCarryovers）、
+//       成分の再充当と世代（rebalanceScope）、相殺合計・繰越の変わった請求／支払の税を計算し直さない締め直し（writeCounterpartClose。相手の書き戻しはここだけ）、
+//       締め直す 1 件が無い操作（削除・相殺の選択と取消・入出金の取消と修正）の書き戻し（rebalanceAndWrite）。請求／支払の行はトークンに入ったものだけ書く
 import "server-only";
 
-import { and, asc, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import type { Overpay } from "@/core/overpay";
@@ -14,7 +14,6 @@ import {
   offsetAmounts,
   offsetGenerations,
   offsets,
-  settlementUnitVersions,
   settlementUnits,
 } from "@/platform/db/schema";
 import { notFound } from "@/platform/errors";
@@ -22,38 +21,12 @@ import { appendVersion } from "@/platform/tx/version";
 
 import { deliveryAfterClose } from "../rules/delivery-status";
 import { offsetCapacity, rebalanceOffsets } from "../rules/offsets";
-import { settlementVersionSnapshot, type SettlementVersionSnapshot } from "../rules/version-snapshot";
+import { closeAmounts } from "../rules/settlement-close";
+import { settlementVersionSnapshot } from "../rules/version-snapshot";
 
-import { hasUnconfirmedLine, readUnitAllocations, settleUnitCash, writeSettlementState } from "./cash-state";
+import { hasUnconfirmedLine, settledFlagAfterCancel, settleUnitCash, writeSettlementState } from "./cash-state";
 import { assertInScope, lockAllocatedEntries, type SettlementScope } from "./settlement-scope";
-
-type UnitRow = typeof settlementUnits.$inferSelect;
-
-/** 版の header（今の行から） */
-export const headerOf = (u: UnitRow): SettlementVersionSnapshot["header"] => ({
-  unitNumber: u.unitNumber,
-  side: u.side,
-  partnerId: u.partnerId,
-  name: u.name,
-  issueDate: u.issueDate,
-  transferDueDate: u.transferDueDate,
-  sealChoice: u.sealChoice,
-  deliveryStatus: u.deliveryStatus,
-  memo: u.memo,
-  internalMemo: u.internalMemo,
-});
-
-/** 最新の版の snapshot を写し、header だけ今の行で差し替える（削除・相手の締め直し。WinUI の取消も締め直さず最新の金額を写す） */
-export async function copyLatestSnapshot(tx: Db, unit: UnitRow): Promise<SettlementVersionSnapshot> {
-  const [latest] = await tx
-    .select({ snapshot: settlementUnitVersions.snapshot })
-    .from(settlementUnitVersions)
-    .where(eq(settlementUnitVersions.unitId, unit.id))
-    .orderBy(desc(settlementUnitVersions.version))
-    .limit(1);
-  if (!latest) throw notFound();
-  return settlementVersionSnapshot.parse({ ...(latest.snapshot as object), header: headerOf(unit) });
-}
+import { copyLatestSnapshot } from "./unit-snapshot";
 
 const receivableUnits = alias(settlementUnits, "receivable_units");
 const payableUnits = alias(settlementUnits, "payable_units");
@@ -106,7 +79,7 @@ export async function readLiveCarryovers(
 }
 
 const carryoverOf = (rows: Awaited<ReturnType<typeof readLiveCarryovers>>, unitId: string) =>
-  rows.filter((c) => c.unitId === unitId).reduce((sum, c) => sum + (c.direction === "in" ? c.amount : -c.amount), 0);
+  closeAmounts({ clearingAmount: 0, offsets: [], carryovers: rows.filter((c) => c.unitId === unitId) }).carryoverAmount;
 
 /**
  * 成分（トークン）の相殺を再充当する。相殺上限は 列の清算額（override の 1 件だけはその値）・取り消していない繰越・取り消していない充当の合計。
@@ -214,9 +187,11 @@ export async function writeCounterpartClose(
     .returning();
   if (!unit) throw notFound();
   const own = await readLiveOffsets(tx, [unitId]);
-  const offsetAmount = own.reduce((sum, o) => sum + o.amount, 0);
-  const carryoverAmount = carryoverOf(await readLiveCarryovers(tx, [unitId]), unitId);
-  const targetAmount = unit.clearingAmount - offsetAmount + carryoverAmount;
+  const { offsetAmount, carryoverAmount, targetAmount } = closeAmounts({
+    clearingAmount: unit.clearingAmount,
+    offsets: own.map((o) => ({ latestAmount: o.amount })),
+    carryovers: await readLiveCarryovers(tx, [unitId]),
+  });
   const amountsChanged =
     offsetAmount !== unit.offsetAmount ||
     carryoverAmount !== unit.carryoverAmount ||
@@ -226,11 +201,7 @@ export async function writeCounterpartClose(
     .set({ offsetAmount, carryoverAmount, targetAmount })
     .where(eq(settlementUnits.id, unitId));
 
-  let hasBeenFullySettled = unit.hasBeenFullySettled;
-  if (opts.clearSettledIfNoCash && hasBeenFullySettled) {
-    const allocations = await readUnitAllocations(tx, unitId);
-    if (allocations.reduce((sum, a) => sum + a.amount, 0) === 0) hasBeenFullySettled = false;
-  }
+  const hasBeenFullySettled = await settledFlagAfterCancel(tx, unit, opts.clearSettledIfNoCash ?? false);
   const { state, overpay } = await settleUnitCash(
     tx,
     scope,

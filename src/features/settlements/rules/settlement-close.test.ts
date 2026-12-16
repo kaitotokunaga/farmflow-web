@@ -7,6 +7,7 @@ import type { RoundingMethod } from "@/core/money-rounding";
 import { NON_TAXABLE_TAX_CATEGORY_ID, REDUCED_TAX_CATEGORY_ID } from "@/core/tax-categories";
 
 import {
+  closeAmounts,
   closeSettlement,
   computeBucketAmounts,
   deriveCashProgress,
@@ -483,5 +484,28 @@ describe("要精算の確認（needsStatusResetWarning）", () => {
   });
   it("請求で未交付・未決済・入出金なしなら出さない", () => {
     expect(w("receivable", "undelivered", "unpaid")).toBe(false);
+  });
+});
+
+describe("closeAmounts", () => {
+  it("相殺額 = 相殺の合計、繰越額 = 受入 − 払出、対象額 = 清算額 − 相殺 + 繰越", () => {
+    expect(
+      closeAmounts({
+        clearingAmount: 10000,
+        offsets: [{ latestAmount: 2500 }, { latestAmount: 1000 }],
+        carryovers: [
+          { amount: 500, direction: "in" },
+          { amount: 200, direction: "out" },
+        ],
+      }),
+    ).toEqual({ offsetAmount: 3500, carryoverAmount: 300, targetAmount: 6800 });
+  });
+
+  it("相殺も繰越も無ければ対象額 = 清算額", () => {
+    expect(closeAmounts({ clearingAmount: 10000, offsets: [], carryovers: [] })).toEqual({
+      offsetAmount: 0,
+      carryoverAmount: 0,
+      targetAmount: 10000,
+    });
   });
 });

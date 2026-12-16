@@ -22,7 +22,7 @@ import { withRollback } from "@/testing/with-rollback";
 import { offsetCapacity } from "../rules/offsets";
 import { settlementVersionSnapshot } from "../rules/version-snapshot";
 import { closeSettlementUnit } from "./close-settlement-unit";
-import { headerOf } from "./rebalance";
+import { headerOf } from "./unit-snapshot";
 import { saveSettlementUnit } from "./save-settlement-unit";
 import { setDeliveryStatus } from "./set-delivery-status";
 import { voidSettlementUnit } from "./void-settlement-unit";
@@ -348,6 +348,27 @@ describe("締め直しと再充当", () => {
         expect(s.column).toBe(s.sum);
       }
       expect(sums.find((s) => s.id === x.P)).toMatchObject({ capacity: 400 });
+      // 旧の形の版（中身を持たない）の相手には offsets を足さない
+      const old = (await versions(db, others[0])).at(-1)!;
+      expect(old).toMatchObject({ version: 2, change: "reclosed" });
+      expect(Object.keys(old.snapshot as object)).not.toContain("offsets");
+      const row = await unitRow(db, others[0]);
+      expect(old.snapshot).toMatchObject({
+        amounts: { offsetAmount: row.offsetAmount, targetAmount: row.targetAmount },
+      });
+    });
+  });
+
+  test("トークンなしの締め直しは created だけ（型を外して呼んでも止まる）", async () => {
+    await withRollback(async (db) => {
+      const x = await pair(db);
+      await expect(
+        runInTransaction(db, USER, (tx) =>
+          closeSettlementUnit(tx, x.R, "updated", { version: 2, scope: null } as unknown as Parameters<
+            typeof closeSettlementUnit
+          >[3]),
+        ),
+      ).rejects.toThrow("トークンなしで締め直せるのは");
     });
   });
 
