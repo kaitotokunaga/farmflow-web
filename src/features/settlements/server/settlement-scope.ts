@@ -1,12 +1,13 @@
 // 責務: 請求／支払の段のロック（設計 §5.5）。請求／支払の行をロックするのはここだけ。
 //       種から取り消していない相殺でつながる成分を ID 昇順で FOR UPDATE し、読み直して、ロックした id のトークンを返す。
-//       1 トランザクションで 1 回だけ（2 回目は小さい ID を後から取りうるので例外）。請求／支払の行を書くのはトークンに入った行だけ
+//       1 トランザクションで 1 回だけ（2 回目は小さい ID を後から取りうるので例外）。請求／支払の行を書くのはトークンに入った行だけ。
+//       次の段（入金／出金）の先取り lockAllocatedEntries もここ
 import "server-only";
 
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import type { Db } from "@/platform/db/client";
-import { carryovers, settlementUnits } from "@/platform/db/schema";
+import { carryovers, cashAllocations, cashEntries, settlementUnits } from "@/platform/db/schema";
 import { conflict } from "@/platform/errors";
 
 declare const scopeBrand: unique symbol;
@@ -81,6 +82,34 @@ export async function lockSettlementScope(
     throw conflict();
   if ((await readCarryoverNeighbors(tx, seeds)).some((id) => !neighbors.includes(id))) throw conflict();
   return { unitIds: component } as unknown as SettlementScope;
+}
+
+/** 同じトランザクションで INSERT したばかりの請求／支払 1 件のトークン（他のトランザクションから見えないのでロックは要らない）。closeSettlementUnit の "created" だけが使う */
+export const createdUnitScope = (unitId: string): SettlementScope =>
+  ({ unitIds: [unitId] }) as unknown as SettlementScope;
+
+/**
+ * トークンの請求／支払に取り消していない充当を持つ入金／出金を ID 昇順で FOR UPDATE（仮決定 27）。
+ * settleUnitCash の超過外しが充当を入れ直すと外部キーでその入金を FOR KEY SHARE で取るので、先に 請求／支払 → 入金 の順で取っておく
+ */
+export async function lockAllocatedEntries(tx: Db, scope: SettlementScope): Promise<void> {
+  if (scope.unitIds.length === 0) return;
+  await tx
+    .select({ id: cashEntries.id })
+    .from(cashEntries)
+    .where(
+      inArray(
+        cashEntries.id,
+        tx
+          .select({ id: cashAllocations.cashEntryId })
+          .from(cashAllocations)
+          .where(
+            and(inArray(cashAllocations.settlementUnitId, [...scope.unitIds]), eq(cashAllocations.cancelled, false)),
+          ),
+      ),
+    )
+    .orderBy(asc(cashEntries.id))
+    .for("update");
 }
 
 /** トークンに無い請求／支払を書こうとしたらプログラムの誤り */

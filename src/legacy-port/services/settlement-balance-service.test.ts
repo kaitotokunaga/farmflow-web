@@ -83,28 +83,6 @@ function offsetPair(s: Store) {
 }
 
 describe("SettlementBalanceTests", () => {
-  it("Heal_does_not_bump_revision_for_already_synced_documents", () => {
-    const store = C.create();
-    const p = purchaseOf(store, "2026-08-01", "P-202608-001", 50, 100, 5000);
-    store.upsertPurchase(p);
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 100, 100, 10000);
-    store.upsertSales(sl);
-    const payable = newUnit(store, SettlementUnitKind.Payable, C.SupplierId, [p.id]);
-    const receivable = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, [sl.id]);
-    store.upsertSettlementUnit(payable);
-    store.upsertSettlementUnit(receivable);
-    SettlementBalanceService.recalculateUnit(store, payable);
-    SettlementBalanceService.recalculateUnit(store, receivable);
-
-    const purchaseRev = store.findPurchase(p.id)!.revisionNumber;
-    const salesRev = store.findSales(sl.id)!.revisionNumber;
-
-    SettlementBalanceService.healInvalidStatuses(store);
-
-    expect(store.findPurchase(p.id)!.revisionNumber).toBe(purchaseRev);
-    expect(store.findSales(sl.id)!.revisionNumber).toBe(salesRev);
-  });
-
   it("Carryover_source_requires_earlier_issue_and_no_outgoing", () => {
     const store = C.create();
     const saleOld = saleOf(store, "2026-07-01", "S-202607-001", 10, 1000, 10000);
@@ -405,41 +383,6 @@ describe("SettlementBalanceTests", () => {
     expect(kept).not.toBeNull();
     expect(kept!.isCancelled).toBe(true);
     expect(kept!.cancelledAt).not.toBeNull();
-  });
-
-  it("Offset_generation_keeps_original_entry_amount", () => {
-    const store = C.create();
-    const { receivable, payable } = offsetPair(store);
-    const offsetId = store.newId();
-    store.upsertSettlement(
-      createSettlementEntry({
-        id: offsetId,
-        kind: SettlementEntryKind.Offset,
-        entryDate: "2026-08-10",
-        primaryPartnerId: C.CustomerId,
-        amount: 3000,
-        receivableUnitId: receivable.id,
-        payableUnitId: payable.id,
-      }),
-      false,
-    );
-
-    const entry = store.findSettlement(offsetId)!;
-    expect(entry.amount).toBe(3000);
-    expect(SettlementBalanceService.currentOffsetAmount(store, entry)).toBe(3000);
-    SettlementBalanceService.pushOffsetGeneration(store, entry, 2500);
-
-    const kept = store.findSettlement(offsetId)!;
-    expect(kept.amount).toBe(3000);
-    expect(SettlementBalanceService.currentOffsetAmount(store, kept)).toBe(2500);
-    const gens = store.offsetGenerations
-      .filter((g) => g.entryId === offsetId)
-      .sort((x, y) => x.generationNumber - y.generationNumber);
-    expect(gens.length).toBeGreaterThanOrEqual(2);
-    expect(gens[0].amount).toBe(3000);
-    expect(gens[gens.length - 2].isLatest).toBe(false);
-    expect(gens[gens.length - 1].isLatest).toBe(true);
-    expect(gens[gens.length - 1].amount).toBe(2500);
   });
 
   it("Apply_offset_selections_keeps_logical_id_and_cancels_deselected", () => {

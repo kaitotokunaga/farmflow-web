@@ -1,5 +1,6 @@
-// 責務: 請求／支払の締め直し（締めた金額と状態の列・交付ステータス・版の行）と、その入力の読み取り（設計 §6.7）。
-//       保存（save-settlement-unit）と、伝票の改訂からの締め直し（清算 1 Task 4）が同じトランザクションの中で呼ぶ
+// 責務: 請求／支払の締め直し（締めた金額と状態の列・交付ステータス・版の行）と、その入力の読み取り（設計 §6.7・清算 4 §5.3）。
+//       保存（save-settlement-unit）と、伝票の改訂からの締め直し（清算 1 Task 4）が同じトランザクションの中で呼ぶ。
+//       相殺の成分の再充当と、額の変わった相手の締め直しは rebalance.ts
 import "server-only";
 
 import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
@@ -24,7 +25,6 @@ import {
   salesLineAuxiliaries,
   salesLines,
   settlementAdjustmentLines,
-  settlementUnitVersions,
   settlementUnits,
   specs,
   taxCategories,
@@ -42,38 +42,24 @@ import {
   type Side,
   type TaxCategoryRates,
 } from "../rules/settlement-close";
-import { cashLockedMessage, type AdjustmentLine } from "../rules/settlement-input";
+import type { AdjustmentLine } from "../rules/settlement-input";
 import { buildVersionContent, type SourceDocument, type SourceLine } from "../rules/version-content";
-import {
-  printLayout,
-  settlementVersionSnapshot,
-  type PrintLayout,
-  type SettlementVersionSnapshot,
-} from "../rules/version-snapshot";
+import { printLayout, type PrintLayout } from "../rules/version-snapshot";
 
 import { settleUnitCash } from "./cash-state";
-import { assertInScope, lockSettlementScope, type SettlementScope } from "./settlement-scope";
-
-type UnitRow = typeof settlementUnits.$inferSelect;
+import { headerOf, readLiveCarryovers, readLiveOffsets, rebalanceScope, writeCounterpartClose } from "./rebalance";
+import {
+  assertInScope,
+  createdUnitScope,
+  lockAllocatedEntries,
+  lockSettlementScope,
+  type SettlementScope,
+} from "./settlement-scope";
 
 const EMPTY_LAYOUT: PrintLayout = { mergeGroups: [], lineSpecs: [] };
 
 /** 保存済みの印刷調整。形が壊れていれば空として扱う（締め直しを止めない） */
 export const parseLayout = (json: unknown): PrintLayout => printLayout.safeParse(json).data ?? EMPTY_LAYOUT;
-
-/** 版の header（今の行から） */
-export const headerOf = (u: UnitRow): SettlementVersionSnapshot["header"] => ({
-  unitNumber: u.unitNumber,
-  side: u.side,
-  partnerId: u.partnerId,
-  name: u.name,
-  issueDate: u.issueDate,
-  transferDueDate: u.transferDueDate,
-  sealChoice: u.sealChoice,
-  deliveryStatus: u.deliveryStatus,
-  memo: u.memo,
-  internalMemo: u.internalMemo,
-});
 
 // 画面に出す規格だけ（規格を使う区分の表の規格。仕入の visibleSpec と同じ規則の裏返し）
 const visibleSpecName = sql<string | null>`CASE WHEN ${specs.isBase} THEN NULL ELSE ${specs.name} END`;
@@ -243,11 +229,14 @@ export async function readAdjustments(db: Db, unitId: string): Promise<(Adjustme
     .orderBy(asc(settlementAdjustmentLines.lineNo));
 }
 
+/** 締め直しの入力。相殺は取り消していないものの最新の額、繰越は取り消していないもの */
 export async function readCloseSources(tx: Db, unitId: string) {
   const [unit] = await tx.select().from(settlementUnits).where(eq(settlementUnits.id, unitId));
   if (!unit) throw notFound();
   return {
     unit,
+    offsets: await readLiveOffsets(tx, [unitId]),
+    carryovers: await readLiveCarryovers(tx, [unitId]),
     documents: await readSourceDocuments(tx, unit.side, memberOf(unit.side, unitId)),
     adjustments: await readAdjustments(tx, unitId),
     taxCategories: await readTaxCategories(tx),
@@ -277,12 +266,6 @@ export async function readCashActivity(db: Db, unitId: string): Promise<CashActi
   return row;
 }
 
-/** 相殺・繰越のある請求／支払はまだ直せない（清算 4 で外す。設計 §4.4） */
-export async function guardCashActivity(db: Db, unitId: string, side: Side): Promise<void> {
-  const a = await readCashActivity(db, unitId);
-  if (a.offsets || a.carryovers) throw new BusinessError("rule_violation", cashLockedMessage(side));
-}
-
 /** 印字に出る今の中身を、今の所属・調整行・端数処理・税率で締め直して出す（列の値は使わない）。WinUI は詳細を開くときに計算し直すので、保存の「前」はこの値（Detail.xaml.cs:389-390）。無ければ null */
 export async function readPrintContent(tx: Db, unitId: string): Promise<PrintContent | null> {
   const [found] = await tx
@@ -306,7 +289,7 @@ export function withinYen<T>(f: () => T): T {
   }
 }
 
-/** 今の端数処理・税率で締める。使うのは金額だけ（状態は settleUnitCash が今の充当で出す）。相殺・繰越は guardCashActivity で無い */
+/** 今の端数処理・税率と、読んだ相殺・繰越で締める。使うのは金額だけ（状態は settleUnitCash が今の充当で出す） */
 const closeOf = (src: CloseSources) =>
   withinYen(() =>
     closeSettlement({
@@ -317,8 +300,8 @@ const closeOf = (src: CloseSources) =>
       documents: src.documents.map((d) => ({ date: d.date, lines: d.lines })),
       adjustments: src.adjustments,
       allocations: [],
-      offsets: [],
-      carryovers: [],
+      offsets: src.offsets.map((o) => ({ latestAmount: o.amount })),
+      carryovers: src.carryovers,
       hasBeenFullySettled: src.unit.hasBeenFullySettled,
     }),
   );
@@ -350,33 +333,37 @@ const printContentOf = (src: CloseSources, close: CloseResult): PrintContent => 
   };
 };
 
-/** 最新の版の snapshot を写し、header だけ今の行で差し替える（削除。WinUI の取消も締め直さず最新の金額を写す） */
-export async function copyLatestSnapshot(tx: Db, unit: UnitRow): Promise<SettlementVersionSnapshot> {
-  const [latest] = await tx
-    .select({ snapshot: settlementUnitVersions.snapshot })
-    .from(settlementUnitVersions)
-    .where(eq(settlementUnitVersions.unitId, unit.id))
-    .orderBy(desc(settlementUnitVersions.version))
-    .limit(1);
-  if (!latest) throw notFound();
-  return settlementVersionSnapshot.parse({ ...(latest.snapshot as object), header: headerOf(unit) });
-}
+type Closed = Promise<{ version: number; overpay: Overpay | null }>;
 
 /**
- * 締め直す。opts が無ければ（伝票から呼ぶとき）lockSettlementScope([自分]) でロックしてから今の version + 1 にする。
- * opts.scope は呼び手がロックしたトークン。null は同じトランザクションで作ったばかりの行（他から見えない。保存の新規・自動作成）。
- * 締めた金額の列を書き、今の充当で状態の列を書き（超過は外す）、交付ステータスを決め、凍結の中身つきの版を 1 つ足す
+ * 締め直す（設計 §5.3）。opts が無ければ（伝票から呼ぶとき）lockSettlementScope([自分]) でロックしてから今の version + 1 にする。
+ * opts.scope は呼び手がロックしたトークン。null は "created" だけ（同じトランザクションで作ったばかりの行。他から見えず相殺も無い）。
+ * 順: 自分の新しい清算額 → 成分の再充当（世代）→ 最新の相殺・繰越で締めた列 → 入金の先取り → settleUnitCash → 交付 → 版
+ * → 相殺合計・繰越の変わった他の請求／支払を writeCounterpartClose
  */
+export function closeSettlementUnit(
+  tx: Db,
+  unitId: string,
+  change: "created",
+  opts: { version: number; scope: null },
+): Closed;
+export function closeSettlementUnit(
+  tx: Db,
+  unitId: string,
+  change: Extract<VersionChange, "created" | "updated" | "reclosed">,
+  opts?: { version: number; scope: SettlementScope; printBefore?: PrintContent | null },
+): Closed;
 export async function closeSettlementUnit(
   tx: Db,
   unitId: string,
   change: Extract<VersionChange, "created" | "updated" | "reclosed">,
   opts?: { version: number; scope: SettlementScope | null; printBefore?: PrintContent | null },
-): Promise<{ version: number; overpay: Overpay | null }> {
+): Closed {
   let version = opts?.version;
-  if (opts?.scope) assertInScope(opts.scope, unitId);
+  let scope = opts?.scope ?? null;
+  if (scope) assertInScope(scope, unitId);
   if (version === undefined) {
-    await lockSettlementScope(tx, [unitId]);
+    scope = await lockSettlementScope(tx, [unitId]);
     const [row] = await tx
       .update(settlementUnits)
       .set({ version: sql`${settlementUnits.version} + 1` })
@@ -386,9 +373,13 @@ export async function closeSettlementUnit(
     version = row.version;
   }
 
-  const src = await readCloseSources(tx, unitId);
+  const before = await readCloseSources(tx, unitId);
+  // 清算額は相殺・繰越に依らない。新しい清算額で成分を再充当してから、最新の相殺で締め直す
+  const counterparts = scope
+    ? await rebalanceScope(tx, scope, { unitId, clearingAmount: closeOf(before).amounts.clearingAmount })
+    : new Set<string>();
+  const src = { ...before, offsets: await readLiveOffsets(tx, [unitId]) };
   const { unit, documents, adjustments } = src;
-  await guardCashActivity(tx, unitId, unit.side);
 
   const amounts = closeOf(src);
   // 列の印刷調整も外れた伝票の分を落とす（WinUI は版を書くたびに prune したものを保存する。EfAppDataStore.cs:1852）
@@ -400,7 +391,9 @@ export async function closeSettlementUnit(
     .update(settlementUnits)
     .set({ ...amountColumns(amounts.amounts), printLayout: layout })
     .where(eq(settlementUnits.id, unitId));
-  const { state, overpay } = await settleUnitCash(tx, unit, amounts.amounts);
+  // 新しい行には充当が無いのでロックする入金も無い
+  if (scope) await lockAllocatedEntries(tx, scope);
+  const { state, overpay } = await settleUnitCash(tx, scope ?? createdUnitScope(unitId), unit, amounts.amounts);
   const close = { ...amounts, state };
 
   const deliveryStatus = deliveryAfterClose(unit.deliveryStatus, {
@@ -418,9 +411,11 @@ export async function closeSettlementUnit(
     documents,
     adjustments,
     taxCategories: src.taxCategories,
-    offsets: [],
+    offsets: src.offsets.map((o) => ({ offsetId: o.offsetId, amount: o.amount })),
     printLayout: layout,
   });
   await appendVersion(tx, "settlementUnit", unitId, version, change, snapshot);
+
+  for (const id of counterparts) if (id !== unitId) await writeCounterpartClose(tx, scope!, id);
   return { version, overpay };
 }

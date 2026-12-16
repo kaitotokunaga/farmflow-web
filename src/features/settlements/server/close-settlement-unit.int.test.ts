@@ -241,7 +241,7 @@ describe("入出金のある請求／支払の締め直し（設計 §4.4）", (
     });
   });
 
-  test("closeSettlementUnit は外した額を返す。相殺か繰越のある請求は止まる", async () => {
+  test("closeSettlementUnit は外した額を返す。繰越のある請求も止まらず、対象額に繰越が入る", async () => {
     await withRollback(async (db) => {
       const x = await paidInvoice(db);
       await db.update(cashAllocations).set({ cancelled: true }).where(eq(cashAllocations.settlementUnitId, x.unitId));
@@ -271,7 +271,12 @@ describe("入出金のある請求／支払の締め直し（設計 §4.4）", (
         amount: 100,
         carryoverDate: "2098-02-10",
       });
-      await expect(x.edit("40")).rejects.toThrow("相殺・繰越のある請求は、まだ直せません。");
+      await x.edit("40");
+      expect(await unitRow(db, x.unitId)).toMatchObject({
+        carryoverAmount: 100,
+        targetAmount: 4100,
+        allocatedTotal: 4100,
+      });
     });
   });
 

@@ -355,7 +355,7 @@ describe("savePurchase", () => {
       expect((await unitOf(db, u.id)).version).toBe(opened + 1);
     }));
 
-  it("繰越のある支払に入った仕入は保存を拒み、仕入も支払も変わらない（清算 3 からは充当だけなら止めない）", () =>
+  it("繰越のある支払に入った仕入も保存でき、支払は対象額に繰越を入れて締め直す", () =>
     withRollback(async (db) => {
       const s = await setup(db);
       const lines = [lineForm({ specId: s.specId, taxCategoryId: STANDARD })];
@@ -379,12 +379,13 @@ describe("savePurchase", () => {
         carryoverDate: "2090-02-01",
       });
       const before = await unitOf(db, u.id);
-      await expect(savePurchase(USER, purchaseForm({ ...s, id, version: 1, memo: "x", lines }), db)).rejects.toThrow(
-        "相殺・繰越のある支払は、まだ直せません。",
-      );
-      expect(await doc(db, id)).toMatchObject({ version: 1, memo: null });
-      expect(await versionsOf(db, id)).toHaveLength(1);
-      expect(await unitOf(db, u.id)).toEqual(before);
+      await savePurchase(USER, purchaseForm({ ...s, id, version: 1, memo: "x", lines }), db);
+      expect(await doc(db, id)).toMatchObject({ version: 2, memo: "x" });
+      expect(await unitOf(db, u.id)).toMatchObject({
+        version: before.version + 1,
+        carryoverAmount: 100,
+        targetAmount: before.clearingAmount + 100,
+      });
     }));
 
   it("取り消した仕入は保存を拒み、何も変わらない", () =>

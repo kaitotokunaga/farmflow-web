@@ -220,9 +220,9 @@ describe("入出金まわりの文言", () => {
     expect(payableWeightBlocked("交付").fact).toBe("所属の仕入に清算重量未確定の明細があるため、交付できません。");
   });
 
-  it("cashLockedMessage は相殺・繰越だけ、partnerLockedMessage は取引先を変えられない", () => {
+  it("cashLockedMessage は繰越のある削除を止める、partnerLockedMessage は取引先を変えられない", () => {
     expect(cashLockedMessage("receivable")).toBe("相殺・繰越のある請求は、まだ直せません。");
-    expect(partnerLockedMessage("receivable")).toBe("入金のある請求は、得意先を変えられません。");
-    expect(partnerLockedMessage("payable")).toBe("出金のある支払は、仕入先を変えられません。");
+    expect(partnerLockedMessage("receivable")).toBe("入金・相殺・繰越のある請求は、得意先を変えられません。");
+    expect(partnerLockedMessage("payable")).toBe("出金・相殺・繰越のある支払は、仕入先を変えられません。");
   });
 });

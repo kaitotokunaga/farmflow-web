@@ -129,12 +129,17 @@ export async function overpayOf(tx: Db, partnerId: string, side: Side, amount: n
   return { side, partnerId, amount, balance: await readPartnerBalance(tx, partnerId, side) };
 }
 
-/** 締めた対象額と今の充当から状態を出し、超過の充当を外し（取消＋残す額の行）、状態の列を書く。外した額があれば知らせの値 */
+/**
+ * 締めた対象額と今の充当から状態を出し、超過の充当を外し（取消＋残す額の行）、状態の列を書く。外した額があれば知らせの値。
+ * 書くのはトークンに入った行だけ。充当を持つ入金は呼び手が先に lockAllocatedEntries でロックしておく
+ */
 export async function settleUnitCash(
   tx: Db,
+  scope: SettlementScope,
   unit: { id: string; side: Side; partnerId: string; hasBeenFullySettled: boolean },
   amounts: { targetAmount: number; amountUnconfirmed: boolean },
 ): Promise<{ state: SettlementState; overpay: Overpay | null }> {
+  assertInScope(scope, unit.id);
   const r = settleWithCash({
     ...amounts,
     hasBeenFullySettled: unit.hasBeenFullySettled,
@@ -203,7 +208,7 @@ export async function writeSettlementState(
     const allocations = await readUnitAllocations(tx, unitId);
     if (allocations.reduce((sum, a) => sum + a.amount, 0) === 0) unit.hasBeenFullySettled = false;
   }
-  const { overpay } = await settleUnitCash(tx, unit, {
+  const { overpay } = await settleUnitCash(tx, scope, unit, {
     targetAmount: unit.targetAmount,
     amountUnconfirmed: await hasUnconfirmedLine(tx, unitId),
   });

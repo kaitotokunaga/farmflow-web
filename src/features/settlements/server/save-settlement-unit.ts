@@ -192,14 +192,13 @@ export async function saveSettlementUnit(
       if (!ok) throw new BusinessError("rule_violation", SELECTION_CHANGED_MESSAGE);
     }
 
-    // 4. 有効な充当がある請求／支払は取引先を変えられない（前の取引先の入金が別の取引先に残るため。設計 §4.4）。
+    // 4. 有効な充当・相殺・繰越がある請求／支払は取引先を変えられない（前の取引先の入金が別の取引先に残る・相殺と繰越は取引先をまたげない。仮決定 11）。
     //    取引先を変えるときは詳細の候補と同じ条件（変えないなら役割を見ない。WinUI と同じ。設計 §4.1）。調整の品目は調整の区分の規格だけ、税率区分は存在するもの
-    if (
-      existing !== null &&
-      existing.partnerId !== input.partnerId &&
-      (await readCashActivity(tx, existing.id)).allocations
-    )
-      throw new BusinessError("rule_violation", partnerLockedMessage(side));
+    if (existing !== null && existing.partnerId !== input.partnerId) {
+      const a = await readCashActivity(tx, existing.id);
+      if (a.allocations || a.offsets || a.carryovers)
+        throw new BusinessError("rule_violation", partnerLockedMessage(side));
+    }
     if (existing?.partnerId !== input.partnerId) {
       const [partner] = await tx
         .select({ id: partners.id })
@@ -307,7 +306,10 @@ export async function saveSettlementUnit(
     if (existing !== null) await setMembership(tx, side, id, before, input.documentIds);
 
     // 7. 締め直す
-    const closed = await closeSettlementUnit(tx, id, existing ? "updated" : "created", { version, scope, printBefore });
+    const closed =
+      scope === null
+        ? await closeSettlementUnit(tx, id, "created", { version, scope: null })
+        : await closeSettlementUnit(tx, id, "updated", { version, scope, printBefore });
     return { id, unitNumber, version: closed.version, overpay: closed.overpay };
   });
 }

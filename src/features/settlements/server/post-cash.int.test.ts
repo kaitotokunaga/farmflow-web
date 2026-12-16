@@ -7,7 +7,6 @@ import type { Db } from "@/platform/db/client";
 import {
   cashAllocations,
   cashEntries,
-  offsets,
   salesDocuments,
   settlementUnits,
   settlementUnitVersions,
@@ -23,7 +22,7 @@ import {
   seedPartner,
   USER,
 } from "@/testing/purchase-fixtures";
-import { seedAdjustmentCategory, seedInvoices, settlementForm } from "@/testing/settlement-fixtures";
+import { seedAdjustmentCategory, seedInvoices, seedOffset, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { AutoCreateInput } from "../rules/auto-create";
@@ -436,7 +435,7 @@ describe("入金を登録した請求／支払の締め直し（設計 §4.3・�
     });
   });
 
-  test("相殺のある請求と支払は、締め直しで止まる", async () => {
+  test("相殺のある請求と支払も、締め直しで止まらない（相殺は上限まで縮む）", async () => {
     await withRollback(async (db) => {
       const s = await seedInvoices(db, "2098");
       const x = await s.invoice("50");
@@ -445,16 +444,18 @@ describe("入金を登録した請求／支払の締め直し（設計 §4.3・�
         settlementForm({ side: "payable", partnerId: s.supplierId, issueDate: "2098-01-31" }),
         db,
       );
-      await db.insert(offsets).values({
+      await seedOffset(db, {
         partnerId: s.customerId,
         receivableUnitId: x.unitId,
         payableUnitId: payable.id,
+        amount: 1000,
         offsetDate: "2098-02-10",
       });
-      await expect(x.edit("40")).rejects.toThrow("相殺・繰越のある請求は、まだ直せません。");
-      await expect(runInTransaction(db, USER, (tx) => closeSettlementUnit(tx, payable.id, "reclosed"))).rejects.toThrow(
-        "相殺・繰越のある支払は、まだ直せません。",
-      );
+      await x.edit("40");
+      // 支払は清算額 0 なので相殺上限 0、相殺は 0 に縮む
+      expect(await unitRow(db, x.unitId)).toMatchObject({ offsetAmount: 0, targetAmount: 4000 });
+      await runInTransaction(db, USER, (tx) => closeSettlementUnit(tx, payable.id, "reclosed"));
+      expect(await unitRow(db, payable.id)).toMatchObject({ offsetAmount: 0, targetAmount: 0 });
     });
   });
 });

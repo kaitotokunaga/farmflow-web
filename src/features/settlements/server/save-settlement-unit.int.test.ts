@@ -594,7 +594,7 @@ describe("saveSettlementUnit", () => {
     });
   });
 
-  test("繰越のある支払は直せない・消せない", async () => {
+  test("繰越のある支払は保存でき（対象額に繰越が入る）、削除は止まる", async () => {
     await withRollback(async (db) => {
       const s = await setup(db);
       const r = await saveSettlementUnit(
@@ -611,14 +611,18 @@ describe("saveSettlementUnit", () => {
         amount: 100,
         carryoverDate: "2093-02-01",
       });
-      await expect(
-        saveSettlementUnit(
-          USER,
-          settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [s.p1], id: r.id, version: 1 }),
-          db,
-        ),
-      ).rejects.toThrow("相殺・繰越のある支払は、まだ直せません。");
-      await expect(voidSettlementUnit(USER, { id: r.id, version: 1 }, db)).rejects.toThrow(
+      const before = await unitRow(db, r.id);
+      await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [s.p1], id: r.id, version: 1 }),
+        db,
+      );
+      expect(await unitRow(db, r.id)).toMatchObject({
+        version: 2,
+        carryoverAmount: 100,
+        targetAmount: before.clearingAmount + 100,
+      });
+      await expect(voidSettlementUnit(USER, { id: r.id, version: 2 }, db)).rejects.toThrow(
         "相殺・繰越のある支払は、まだ直せません。",
       );
     });

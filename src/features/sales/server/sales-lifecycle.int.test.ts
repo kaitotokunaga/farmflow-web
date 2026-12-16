@@ -132,7 +132,7 @@ describe("請求に入っている販売", () => {
       expect(await x.lastChange()).toBe("reclosed");
     }));
 
-  it("繰越のある請求に入った販売は保存を拒み、販売も請求も変わらない（清算 3 からは充当だけなら止めない）", () =>
+  it("繰越のある請求に入った販売も保存でき、請求は対象額に繰越を入れて締め直す", () =>
     withRollback(async (db) => {
       const x = await invoiced(db);
       const other = await saveSettlementUnit(
@@ -149,11 +149,13 @@ describe("請求に入っている販売", () => {
         carryoverDate: "2090-02-01",
       });
       const before = await x.unit();
-      await expect(
-        saveSales(USER, salesForm({ customerId: x.s.customerId, id: x.r.id, version: 1, lines: x.lines }), db),
-      ).rejects.toThrow("相殺・繰越のある請求は、まだ直せません。");
-      expect((await salesRow(db, x.r.id)).version).toBe(1);
-      expect(await x.unit()).toEqual(before);
+      await saveSales(USER, salesForm({ customerId: x.s.customerId, id: x.r.id, version: 1, lines: x.lines }), db);
+      expect((await salesRow(db, x.r.id)).version).toBe(2);
+      expect(await x.unit()).toMatchObject({
+        version: before.version + 1,
+        carryoverAmount: 100,
+        targetAmount: before.clearingAmount + 100,
+      });
     }));
 });
 
