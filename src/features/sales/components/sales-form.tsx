@@ -21,7 +21,7 @@ import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { AMOUNT_TOO_LARGE_MESSAGE, documentTotals, formatLineAmount, totalLines } from "@/core/document-amounts";
 import { needsRenumber } from "@/core/document-number";
 import { resolveRoundingMethod, resolveTaxRatePercent } from "@/core/money-rounding";
-import { wouldExceedOffsets } from "@/core/offset-excess";
+import { excessOffsetWarning } from "@/core/offset-excess";
 import { resolveUnitPrice } from "@/core/unit-price";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
@@ -254,15 +254,8 @@ function SalesFormBody({
     const a = amountOf(l);
     return a === "too_large" ? [] : [{ lineAmount: a, unitPriceTaxMode: l.unitPriceTaxMode }];
   });
-  // 削除で相殺が超えるか（WinUI と同じ近似: この販売の外税を外す）
-  const deleteExceedsOffsets =
-    excessOffsetCopy !== null &&
-    doc?.offsetGuard != null &&
-    wouldExceedOffsets({
-      ...doc.offsetGuard,
-      removedTaxExcluded: documentTotals(doc.lines).taxExcluded,
-      addedTaxExcluded: 0,
-    });
+  // 削除の確認の補足: いま既に相殺が相殺上限を超えているときだけ超過の補足（WinUI SalesDetailPage:1184-1189）
+  const deleteExceedsOffsets = excessOffsetWarning(excessOffsetCopy === null ? null : (doc?.offsetGuard ?? null));
   const totalTexts = amounts.length < active.length ? [AMOUNT_TOO_LARGE_MESSAGE] : totalLines(documentTotals(amounts));
 
   const allocating = (l: LineState) => isWeight(l) && l.allocate;

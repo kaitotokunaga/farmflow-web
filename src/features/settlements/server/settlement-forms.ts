@@ -6,6 +6,7 @@ import { alias } from "drizzle-orm/pg-core";
 
 import { itemSpecLabel } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
+import type { OffsetGuard } from "@/core/offset-excess";
 import type { RevisionPrice } from "@/core/unit-price";
 import { getDb, type Db } from "@/platform/db/client";
 import {
@@ -308,20 +309,19 @@ export async function readStatusResetWarning(db: Db, unitId: string | null): Pro
   return needsStatusResetWarning({ ...u, hasCashOrOffset: a.liveCashEntries || a.offsets });
 }
 
-/** 仕入・販売の相殺の超過の確認の材料: 取り消していない相殺の最新の額の合計と列の清算額。相殺が無い・null（新規）は null */
-export async function readOffsetGuard(
-  db: Db,
-  unitId: string | null,
-): Promise<{ offsetTotal: number; clearingAmount: number } | null> {
+/** 仕入・販売の相殺の超過の確認の材料: 取り消していない相殺の最新の額の合計・列の清算額・相殺上限（offsetCapacities）。相殺が無い・null（新規）は null */
+export async function readOffsetGuard(db: Db, unitId: string | null): Promise<OffsetGuard | null> {
   if (unitId === null) return null;
-  const [row] = await db.execute<{ offsetTotal: number; clearingAmount: number }>(sql`
-    SELECT sum(${offsetAmounts.amount})::integer AS "offsetTotal", u.clearing_amount AS "clearingAmount"
+  const [row] = await db.execute<{ id: string; offsetTotal: number; clearingAmount: number }>(sql`
+    SELECT u.id, sum(${offsetAmounts.amount})::integer AS "offsetTotal", u.clearing_amount AS "clearingAmount"
     FROM ${settlementUnits} u
     JOIN ${offsets} ON (${offsets.receivableUnitId} = u.id OR ${offsets.payableUnitId} = u.id) AND NOT ${offsets.cancelled}
     JOIN ${offsetAmounts} ON ${offsetAmounts.offsetId} = ${offsets.id}
     WHERE u.id = ${unitId}
-    GROUP BY u.clearing_amount`);
-  return row ?? null;
+    GROUP BY u.id, u.clearing_amount`);
+  if (!row) return null;
+  const capacity = await offsetCapacities(db, [row], await readLiveCarryovers(db, [unitId]));
+  return { offsetTotal: row.offsetTotal, clearingAmount: row.clearingAmount, capacity: capacity.get(unitId)! };
 }
 
 /** 詳細の値。side が違う・取り消した請求／支払は null。id が null なら新規（unit null） */

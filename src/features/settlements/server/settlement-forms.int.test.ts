@@ -185,7 +185,7 @@ describe("readStatusResetWarning", () => {
 });
 
 describe("readOffsetGuard（仕入・販売の相殺の超過の確認。設計 §5.7）", () => {
-  test("取り消していない相殺の最新の額の合計と列の清算額。相殺が無い・null は null", async () => {
+  test("取り消していない相殺の最新の額の合計・列の清算額・相殺上限（充当が無ければ清算額）。相殺が無い・null は null", async () => {
     await withRollback(async (db) => {
       const s = await seedOffsetParties(db);
       const R = await s.receivable("100");
@@ -206,10 +206,33 @@ describe("readOffsetGuard（仕入・販売の相殺の超過の確認。設計 
       const O3 = await o(P3, 999);
       await db.update(offsets).set(CANCEL_MARK).where(eq(offsets.id, O3));
 
-      expect(await readOffsetGuard(db, R)).toEqual({ offsetTotal: 4000, clearingAmount: 10000 });
-      expect(await readOffsetGuard(db, P1)).toEqual({ offsetTotal: 2500, clearingAmount: 2500 });
+      expect(await readOffsetGuard(db, R)).toEqual({ offsetTotal: 4000, clearingAmount: 10000, capacity: 10000 });
+      expect(await readOffsetGuard(db, P1)).toEqual({ offsetTotal: 2500, clearingAmount: 2500, capacity: 2500 });
       expect(await readOffsetGuard(db, P3)).toBeNull();
       expect(await readOffsetGuard(db, null)).toBeNull();
+    });
+  });
+
+  test("清算額 10,000・充当済みの入金 7,000・相殺 4,000（WinUI HasExcessOffsets が真になる形）→ 相殺上限 3,000", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const R = await s.receivable("100");
+      const P = await s.payable("40");
+      await seedOffset(db, {
+        partnerId: s.partnerId,
+        receivableUnitId: R,
+        payableUnitId: P,
+        amount: 4000,
+        offsetDate: "2098-02-01",
+      });
+      await seedCash(db, {
+        side: "receivable",
+        partnerId: s.partnerId,
+        amount: 7000,
+        entryDate: "2098-02-02",
+        unitId: R,
+      });
+      expect(await readOffsetGuard(db, R)).toEqual({ offsetTotal: 4000, clearingAmount: 10000, capacity: 3000 });
     });
   });
 });

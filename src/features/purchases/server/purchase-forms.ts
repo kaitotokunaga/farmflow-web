@@ -7,6 +7,7 @@ import { Decimal } from "@/core/decimal";
 import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
 import type { RoundingMethod } from "@/core/money-rounding";
 import type { RevisionPrice } from "@/core/unit-price";
+import type { OffsetGuard } from "@/core/offset-excess";
 import { readOffsetGuard, readStatusResetWarning } from "@/features/settlements";
 import { getDb, type Db } from "@/platform/db/client";
 import {
@@ -70,7 +71,7 @@ export type PurchaseFormDocument = Pick<
   /** 保存・削除の前に要精算の確認を出すか（所属する支払の交付・決済・入出金。設計 §6.5） */
   statusResetWarning: boolean;
   /** 相殺の超過の確認の材料（所属の請求／支払に取り消していない相殺があるときだけ。設計 §5.7） */
-  offsetGuard: { offsetTotal: number; clearingAmount: number } | null;
+  offsetGuard: OffsetGuard | null;
   lines: PurchaseFormLine[];
 };
 

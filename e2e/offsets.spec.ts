@@ -119,7 +119,7 @@ test("相殺: 請求の詳細で支払を選んで登録 → サマリ → 直�
     await shot(card(page), "offset-card-pc");
   });
 
-  await test.step("仕入・販売の確認の文言: 相殺が超えない保存は要精算、単価を下げる保存と削除は相殺の超過（どれも書かずに戻る）", async () => {
+  await test.step("仕入・販売の確認の文言: 相殺が超えない保存は要精算、単価を下げる保存は相殺の超過。まだ超えていない削除は要精算の補足のまま（WinUI は削除で見込みを見ない。どれも書かずに戻る）", async () => {
     await page.goto(purchase.url);
     await page.getByRole("button", { name: "保存", exact: true }).click();
     const reset = page.getByRole("alertdialog", { name: "要精算の確認" });
@@ -132,11 +132,15 @@ test("相殺: 請求の詳細で支払を選んで登録 → サマリ → 直�
     await reset.getByRole("button", { name: "キャンセル" }).click();
     await page.getByRole("button", { name: "取引を削除" }).click();
     const del = page.getByRole("alertdialog", { name: "削除の確認" });
-    await expect(del).toContainText("一覧に表示されなくなります。超えた分の相殺は自動で減り、");
+    await expect(del).toContainText("一覧に表示されなくなります。相殺額は必要に応じて自動で調整されます。出金のあとで");
+    await expect(del).not.toContainText("超えた分の相殺");
     await del.getByRole("button", { name: "戻る" }).click();
     await page.goto(salesUrl);
     await page.getByRole("button", { name: "取引を削除" }).click();
-    await expect(del).toContainText("紐づけた仕入の残りに戻ります。超えた分の相殺は自動で減り、");
+    await expect(del).toContainText(
+      "紐づけた仕入の残りに戻ります。相殺額は必要に応じて自動で調整されます。入金のあとで",
+    );
+    await expect(del).not.toContainText("超えた分の相殺");
     await del.getByRole("button", { name: "戻る" }).click();
     await page.goto(r.url);
   });
