@@ -271,6 +271,8 @@ function SettlementFormBody({
           cash: AMOUNT_TOO_LARGE_MESSAGE,
           target: AMOUNT_TOO_LARGE_MESSAGE,
           remaining: AMOUNT_TOO_LARGE_MESSAGE,
+          carryoverReceive: [],
+          carryoverPayout: [],
         };
   const amountUnconfirmed = close?.amounts.amountUnconfirmed ?? false;
 

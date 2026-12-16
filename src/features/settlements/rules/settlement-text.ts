@@ -4,6 +4,7 @@ import { Decimal, formatN0, formatN1, formatYen as yen } from "@/core/decimal";
 import { AMOUNT_UNCONFIRMED, documentTotals, formatLineAmount, totalLines } from "@/core/document-amounts";
 import { itemSpecLabel } from "@/core/list-query";
 
+import type { carryoverSummaryLines } from "./carryover";
 import type { CashProgress, CloseResult, Side, TaxCategoryRates } from "./settlement-close";
 import { documentKindLabel, cashLabel, printTitle, sideLabel } from "./settlement-input";
 import { rateOn, type SourceDocument, type SourceLine } from "./version-content";
@@ -175,8 +176,17 @@ function byRate(buckets: CloseResult["taxBuckets"], pick: (b: CloseResult["taxBu
 }
 
 /** 詳細の浮かぶサマリ（WinUI RefreshCombinedSummary と閉じた見出し）。金額は符号つきの N0 円。入金繰越額は 入金額と請求額から引く（残額は変えない。F-052） */
-export function summaryLines(close: CloseResult, cashCarryover = 0) {
+export function summaryLines(
+  close: CloseResult,
+  cashCarryover = 0,
+  carryover: ReturnType<typeof carryoverSummaryLines> = { receive: [], payout: [] },
+) {
   const { amounts, taxBuckets, state } = close;
+  // 繰越の受入・払出の行は保存済みの値で、清算重量未確定でも出す（Detail.xaml.cs:1784-1809）
+  const carryoverRows = {
+    carryoverReceive: carryover.receive.map((r) => ({ label: r.label, amount: yen(r.amount) })),
+    carryoverPayout: carryover.payout.map((r) => ({ label: r.label, amount: yen(r.amount) })),
+  };
   if (amounts.amountUnconfirmed) {
     const u = AMOUNT_UNCONFIRMED;
     return {
@@ -190,6 +200,7 @@ export function summaryLines(close: CloseResult, cashCarryover = 0) {
       cash: summaryYen(state.allocatedTotal),
       target: u,
       remaining: u,
+      ...carryoverRows,
     };
   }
   return {
@@ -204,6 +215,7 @@ export function summaryLines(close: CloseResult, cashCarryover = 0) {
     cash: summaryYen(Math.max(0, state.allocatedTotal - cashCarryover)),
     target: yen(amounts.targetAmount - cashCarryover),
     remaining: yen(state.difference),
+    ...carryoverRows,
   };
 }
 

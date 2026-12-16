@@ -251,6 +251,22 @@ describe("summaryLines", () => {
     expect(summaryLines(unconfirmed)).toMatchObject({ target: "未確定", cash: "3,200 円" });
   });
 
+  it("繰越の受入・払出の行は {N0} 円。未確定でも出す。省略すると空", () => {
+    const carryover = {
+      receive: [{ label: "R-0008 からの繰越額", amount: 1200 }],
+      payout: [{ label: "R-0020 への繰越額", amount: 500 }],
+    };
+    const expected = {
+      carryoverReceive: [{ label: "R-0008 からの繰越額", amount: "1,200 円" }],
+      carryoverPayout: [{ label: "R-0020 への繰越額", amount: "500 円" }],
+    };
+    const confirmed = closeOf("receivable", [doc([line({ taxCategoryId: NON, lineAmount: 5000 })])]);
+    expect(summaryLines(confirmed, 0, carryover)).toMatchObject(expected);
+    const unconfirmed = closeOf("payable", [doc([line({ quantity: null, lineAmount: null })])]);
+    expect(summaryLines(unconfirmed, 0, carryover)).toMatchObject(expected);
+    expect(summaryLines(confirmed)).toMatchObject({ carryoverReceive: [], carryoverPayout: [] });
+  });
+
   it("小計は 清算額 − 税。率ごとの行は同じ率を区分をまたいで足し、0 円を除き、率の昇順", () => {
     const result = closeOf("receivable", [
       doc([
@@ -278,6 +294,8 @@ describe("summaryLines", () => {
       cash: "0 円",
       target: "3,580 円",
       remaining: "3,580 円",
+      carryoverReceive: [],
+      carryoverPayout: [],
     });
   });
 
@@ -326,6 +344,8 @@ describe("summaryLines", () => {
       cash: "0 円",
       target: "未確定",
       remaining: "未確定",
+      carryoverReceive: [],
+      carryoverPayout: [],
     });
   });
 });
