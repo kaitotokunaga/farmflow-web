@@ -1,4 +1,4 @@
-// 責務: 請求／支払と入金／出金（登録・充当・返金・取消・修正）・相殺（選択・取消）の Server Action（セッション → 入力の検証 → settlements のユースケース → 画面の読み直し）
+// 責務: 請求／支払と入金／出金（登録・充当・返金・取消・修正）・相殺（選択・取消）・繰越の取込の Server Action（セッション → 入力の検証 → settlements のユースケース → 画面の読み直し）
 "use server";
 
 import { z } from "zod";
@@ -18,6 +18,8 @@ import {
   cancelOffset,
   countUnpricedLines,
   DeleteSettlementUnitInput,
+  ImportCarryoversInput,
+  importCarryovers,
   listSettlementCandidates,
   PostCashInput,
   postCash,
@@ -114,4 +116,12 @@ export async function selectOffsetsAction(input: unknown): Promise<ActionResult<
 export async function cancelOffsetAction(input: unknown): Promise<ActionResult<{ version: number }>> {
   const { userId } = await requireUser();
   return refreshOnOk(await handleAction(CancelOffsetInput, input, (i) => cancelOffset(userId, i)));
+}
+
+/** 今日（繰越の日付）はサーバーで決める */
+export async function importCarryoversAction(input: unknown): Promise<ActionResult<{ version: number }>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(
+    await handleAction(ImportCarryoversInput, input, (i) => importCarryovers(userId, i, todayJst(new Date()))),
+  );
 }

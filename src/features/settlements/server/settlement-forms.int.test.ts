@@ -1,5 +1,5 @@
 // 責務: 請求／支払の詳細の読み取り（候補・詳細のデータ・要精算の確認）と入出金の内容の結合テスト（設計 §6.3・§4.9）。日付は 2093 年（入出金の内容は 2098 年）
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq, inArray, lt } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
 import { deletePurchase, saveHarvest } from "@/features/purchases";
@@ -26,6 +26,7 @@ import {
 import { seedPurchaseLine } from "@/testing/sales-fixtures";
 import {
   seedAdjustmentCategory,
+  seedCarryover,
   seedCash,
   seedInvoices,
   seedOffset,
@@ -603,6 +604,118 @@ describe("getSettlementForm の相殺（設計 §6.1・§6.2）", () => {
       const unit = (await getSettlementForm("receivable", R, db))!.unit!;
       expect(unit.offsets).toMatchObject([{ counterpartId: foreign, counterpartTargetBefore: 2000, amount: 2000 }]);
       expect(unit.offsetDialog.candidates.map((c) => c.unitId)).toEqual([]);
+    });
+  });
+});
+
+describe("SettlementQueryTests", () => {
+  test("QuerySettlementsForUnit_returns_offsets_and_carryovers: R に相殺 R–P 100 と繰越 X → R 300、取引先に未充当の入金 50 → R は相殺 1・繰越 1（受入）・入金なし、X は送出 1", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const { partnerId } = s;
+      const X = await s.receivable("10", { issueDate: "2098-01-15" });
+      const R = await s.receivable("100");
+      const P = await s.payable("10");
+      await seedOffset(db, { partnerId, receivableUnitId: R, payableUnitId: P, amount: 100, offsetDate: "2098-02-01" });
+      await seedCarryover(db, {
+        partnerId,
+        side: "receivable",
+        fromUnitId: X,
+        toUnitId: R,
+        amount: 300,
+        carryoverDate: "2098-02-02",
+      });
+      await seedCash(db, { side: "receivable", partnerId, amount: 50, entryDate: "2098-02-03" });
+
+      const r = (await getSettlementForm("receivable", R, db))!.unit!;
+      const [x] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, X));
+      const [rRow] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, R));
+      expect(r.offsets).toMatchObject([{ counterpartId: P, amount: 100 }]);
+      expect(r.carryovers).toEqual([
+        {
+          id: expect.any(String),
+          direction: "in",
+          counterpartId: X,
+          counterpartNumber: x.unitNumber,
+          counterpartName: x.name,
+          amount: 300,
+          date: "2098-02-02",
+        },
+      ]);
+      expect(r.cashEntries).toEqual([]);
+      const xUnit = (await getSettlementForm("receivable", X, db))!.unit!;
+      expect(xUnit.carryovers).toEqual([
+        expect.objectContaining({
+          direction: "out",
+          counterpartId: R,
+          counterpartNumber: rRow.unitNumber,
+          counterpartName: rRow.name,
+          amount: 300,
+        }),
+      ]);
+    });
+  });
+});
+
+describe("getSettlementForm の繰越の候補（設計 §4.5・§6.1）", () => {
+  test("先 B（08-31）: 前の発行日で差額（列）> 0 の元が 発行日 → 番号 の順。同じ日・差額 0・外へ繰り越し済み・別の取引先は出ない", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const { partnerId } = s;
+      const B = await s.receivable("10", { issueDate: "2098-08-31" });
+      const A = await s.receivable("35", { issueDate: "2098-07-31" });
+      // 作った順と発行日の順を変える
+      const A0 = await s.receivable("10", { issueDate: "2098-06-30" });
+      const A2 = await s.receivable("20", { issueDate: "2098-07-31" });
+      await s.receivable("10", { issueDate: "2098-08-31" });
+      const zero = await s.receivable("10", { issueDate: "2098-07-01" });
+      await db.update(settlementUnits).set({ difference: 0 }).where(eq(settlementUnits.id, zero));
+      const carried = await s.receivable("10", { issueDate: "2098-07-02" });
+      const D = await s.receivable("10", { issueDate: "2098-09-30" });
+      await seedCarryover(db, {
+        partnerId,
+        side: "receivable",
+        fromUnitId: carried,
+        toUnitId: D,
+        amount: 1000,
+        carryoverDate: "2098-09-30",
+      });
+      await (await seedOffsetParties(db)).receivable("10", { issueDate: "2098-07-31" });
+      // 差額は列の値（今の値 3,500 とずらす）
+      await db.update(settlementUnits).set({ difference: 1234 }).where(eq(settlementUnits.id, A));
+
+      const unit = (await getSettlementForm("receivable", B, db))!.unit!;
+      const rows = await db
+        .select()
+        .from(settlementUnits)
+        .where(inArray(settlementUnits.id, [A0, A, A2]));
+      const expected = rows
+        .sort((a, b) =>
+          a.issueDate === b.issueDate ? (a.unitNumber < b.unitNumber ? -1 : 1) : a.issueDate < b.issueDate ? -1 : 1,
+        )
+        .map((u) => u.id);
+      expect(unit.carryoverCandidates.map((c) => c.unitId)).toEqual(expected);
+      expect(expected[0]).toBe(A0);
+      const a = rows.find((u) => u.id === A)!;
+      expect(unit.carryoverCandidates.find((c) => c.unitId === A)).toEqual({
+        unitId: A,
+        unitNumber: a.unitNumber,
+        name: a.name,
+        difference: 1234,
+      });
+    });
+  });
+
+  test("支払: 清算重量未確定の支払は元に出ない（仮決定 42）", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const B = await s.payable("10", s.partnerId, { issueDate: "2098-08-31" });
+      const unconfirmed = await s.payable("", s.partnerId, { issueDate: "2098-07-31" });
+      await db.update(settlementUnits).set({ difference: 1000 }).where(eq(settlementUnits.id, unconfirmed));
+      const P1 = await s.payable("10", s.partnerId, { issueDate: "2098-07-31" });
+
+      const unit = (await getSettlementForm("payable", B, db))!.unit!;
+      expect(unit.carryoverCandidates.map((c) => c.unitId)).toEqual([P1]);
     });
   });
 });

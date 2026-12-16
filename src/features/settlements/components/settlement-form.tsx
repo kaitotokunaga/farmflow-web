@@ -1,6 +1,6 @@
 "use client";
 
-// 責務: 請求／支払の詳細（新規・編集）。基本情報・対象取引（選択のダイアログ）・調整項目・入金情報・浮かぶサマリ・保存／キャンセル／削除・交付の切替・入金／出金の登録と未充当の充当・過入金の知らせ（設計 §6、WinUI SettlementUnitDetailPage）
+// 責務: 請求／支払の詳細（新規・編集）。基本情報・対象取引（選択のダイアログ）・調整項目・繰越・相殺・入金情報・浮かぶサマリ・保存／キャンセル／削除・交付の切替・入金／出金の登録と未充当の充当・繰越の取込・過入金の知らせ（設計 §6、WinUI SettlementUnitDetailPage）
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -14,7 +14,7 @@ import { Field, FormMessage } from "@/components/form/field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { Decimal } from "@/core/decimal";
+import { Decimal, formatYen } from "@/core/decimal";
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 import { needsRenumber } from "@/core/document-number";
@@ -36,7 +36,7 @@ import {
   SETTLE_LABEL,
   settleWithCash,
 } from "../rules/cash";
-import { cashCarryoverApplied } from "../rules/carryover";
+import { CARRYOVER_COPY, carryoverBandText, carryoverSummaryLines, cashCarryoverApplied } from "../rules/carryover";
 import { CancelOffsetInput, OFFSET_COPY } from "../rules/offsets";
 import { closeSettlement } from "../rules/settlement-close";
 import {
@@ -72,6 +72,8 @@ import { rateOn, type SourceDocument } from "../rules/version-content";
 import type { SettlementFormData } from "../server/settlement-forms";
 import { AdjustmentLines, type AdjustmentRow } from "./adjustment-lines";
 import { ApplyBalanceDialog, type ApplyBalance } from "./apply-balance-dialog";
+import { CarryoverCard } from "./carryover-card";
+import { CarryoverImportDialog, type ImportCarryovers } from "./carryover-import-dialog";
 import { CashCard } from "./cash-card";
 import { CashEntryDialog, type PostCash } from "./cash-entry-dialog";
 import { DocumentLinesTable, DocumentPickerDialog, type ListCandidates } from "./document-picker-dialog";
@@ -103,6 +105,7 @@ type Props = {
   applyBalance: ApplyBalance;
   selectOffsets: SelectOffsets;
   cancelOffset: (input: z.input<typeof CancelOffsetInput>) => Promise<ActionResult<{ version: number }>>;
+  importCarryovers: ImportCarryovers;
   /** 一覧の条件（検証済み）。戻る・削除のあとに一覧へ渡して条件を残す */
   listQuery?: string;
 };
@@ -149,6 +152,7 @@ function SettlementFormBody({
   applyBalance,
   selectOffsets,
   cancelOffset,
+  importCarryovers,
   listQuery = "",
   notify,
 }: Props & { notify: Notify }) {
@@ -257,9 +261,22 @@ function SettlementFormBody({
         allocations: unit?.allocations ?? [],
       }).state
     : null;
+  // 繰越の受入・払出の行は保存済みの繰越から（設計 §4.7）
+  const carryoverRows = unit?.carryovers ?? [];
+  const carryover = carryoverSummaryLines(
+    unit?.id ?? "",
+    carryoverRows.map((c) => ({
+      id: c.id,
+      fromUnitId: c.direction === "in" ? c.counterpartId : unit!.id,
+      toUnitId: c.direction === "in" ? unit!.id : c.counterpartId,
+      amount: c.amount,
+      date: c.date,
+    })),
+    (id) => carryoverRows.find((c) => c.counterpartId === id)?.counterpartNumber ?? null,
+  );
   const lines =
     close && preview
-      ? summaryLines({ ...close, state: preview }, cashCarryoverApplied(unit?.allocations ?? []))
+      ? summaryLines({ ...close, state: preview }, cashCarryoverApplied(unit?.allocations ?? []), carryover)
       : {
           subtotal: AMOUNT_TOO_LARGE_MESSAGE,
           subtotalByRate: [],
@@ -271,8 +288,8 @@ function SettlementFormBody({
           cash: AMOUNT_TOO_LARGE_MESSAGE,
           target: AMOUNT_TOO_LARGE_MESSAGE,
           remaining: AMOUNT_TOO_LARGE_MESSAGE,
-          carryoverReceive: [],
-          carryoverPayout: [],
+          carryoverReceive: carryover.receive.map((r) => ({ label: r.label, amount: formatYen(r.amount) })),
+          carryoverPayout: carryover.payout.map((r) => ({ label: r.label, amount: formatYen(r.amount) })),
         };
   const amountUnconfirmed = close?.amounts.amountUnconfirmed ?? false;
 
@@ -422,6 +439,9 @@ function SettlementFormBody({
       .filter(Boolean)
       .join("\n") || null;
   const [applyOpen, setApplyOpen] = useState(false);
+  // 繰越の取込は先の版が上がって画面を作り直すので、直しかけの間は押させない。清算重量未確定の支払でも押せる（仮決定 38）
+  const carryoverCandidates = unit?.carryoverCandidates ?? [];
+  const [carryoverOpen, setCarryoverOpen] = useState(false);
 
   /** 未確定の支払は画面が先に止める（サーバーの文言に頼らない）。判定は保存済みの所属（WinUI と同じ。下書きの対象取引ではない） */
   function blockedByWeight(action: "出金" | "充当") {
@@ -487,6 +507,35 @@ function SettlementFormBody({
           <Button type="button" size="sm" className="self-end sm:self-auto" disabled={pending} onClick={startCash}>
             {SETTLE_LABEL}
           </Button>
+        </div>
+      )}
+      {carryoverCandidates.length > 0 && (
+        <div
+          role="status"
+          className="flex flex-col gap-2 rounded-lg border border-notice-border bg-notice px-4 py-2 text-sm text-notice-foreground sm:flex-row sm:items-center"
+        >
+          <p className="flex-1">
+            <span className="mr-2 font-semibold">{CARRYOVER_COPY.bandTitle}</span>
+            {carryoverBandText(
+              side,
+              carryoverCandidates.length,
+              carryoverCandidates.reduce((sum, c) => sum + c.difference, 0),
+            )}
+          </p>
+          <div className="flex flex-col gap-1 sm:items-end">
+            {dirty && <span id="carryover-save-first">{CARRYOVER_COPY.saveFirstNote}</span>}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="w-full sm:w-auto"
+              disabled={pending || dirty}
+              aria-describedby={dirty ? "carryover-save-first" : undefined}
+              onClick={() => setCarryoverOpen(true)}
+            >
+              {CARRYOVER_COPY.bandButton}
+            </Button>
+          </div>
         </div>
       )}
       {band && (
@@ -639,6 +688,7 @@ function SettlementFormBody({
         onRemove={(key) => setRows((rs) => rs.filter((r) => r.key !== key))}
       />
 
+      <CarryoverCard side={side} rows={carryoverRows} />
       <OffsetCard
         side={side}
         rows={unit?.offsets ?? []}
@@ -706,6 +756,16 @@ function SettlementFormBody({
           existing={unit.offsets}
           select={selectOffsets}
           onClose={() => setOffsetOpen(false)}
+        />
+      )}
+      {unit && carryoverOpen && (
+        <CarryoverImportDialog
+          side={side}
+          unitId={unit.id}
+          version={unit.version}
+          candidates={carryoverCandidates}
+          importCarryovers={importCarryovers}
+          onClose={() => setCarryoverOpen(false)}
         />
       )}
       {unit && applyOpen && (

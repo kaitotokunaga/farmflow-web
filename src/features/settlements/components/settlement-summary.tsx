@@ -1,6 +1,6 @@
 "use client";
 
-// 責務: 請求／支払の詳細の右下に浮かぶサマリ（WinUI Detail.xaml:523-536・RefreshCombinedSummary）。閉じると 請求額／支払額 と 残額、開くとバッジ・番号・小計・消費税・合計・相殺額・入金額／出金額
+// 責務: 請求／支払の詳細の右下に浮かぶサマリ（WinUI Detail.xaml:523-536・610-656・RefreshCombinedSummary）。閉じると 請求額／支払額 と 残額、開くとバッジ・番号・小計・消費税・合計・繰越の受入・相殺額・入金額／出金額・繰越の払出
 import { ChevronDownIcon, ChevronUpIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -66,9 +66,20 @@ export function SettlementSummary({
           ))}
           <Row label="合計" value={lines.total} />
           <hr />
+          {lines.carryoverReceive.length > 0 && (
+            <>
+              {lines.carryoverReceive.map((r, i) => (
+                <Row key={i} label={r.label} value={r.amount} />
+              ))}
+              <hr />
+            </>
+          )}
           <Row label="相殺額" value={lines.offset} />
           {lines.cashCarryover && <Row label={cashCarryoverLabel(side)} value={lines.cashCarryover} />}
           <Row label={`${cashLabel(side)}額`} value={lines.cash} />
+          {lines.carryoverPayout.map((r, i) => (
+            <Row key={i} label={r.label} value={r.amount} />
+          ))}
           <hr />
         </>
       )}

@@ -19,10 +19,12 @@ import { USER } from "@/testing/purchase-fixtures";
 import { seedCarryover, seedCash, seedOffset, seedOffsetParties, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
+import { PostCashInput } from "../rules/cash";
 import { CARRYOVER_COPY, ImportCarryoversInput } from "../rules/carryover";
 import { settlementVersionSnapshot } from "../rules/version-snapshot";
 import { closeSettlementUnit } from "./close-settlement-unit";
 import { importCarryovers } from "./import-carryovers";
+import { postCash } from "./post-cash";
 import { saveSettlementUnit } from "./save-settlement-unit";
 import { setDeliveryStatus } from "./set-delivery-status";
 import { voidSettlementUnit } from "./void-settlement-unit";
@@ -122,6 +124,35 @@ describe("importCarryovers", () => {
       expect(b).toMatchObject({ carryoverAmount: 3500, targetAmount: 4500, deliveryStatus: "needs_redelivery" });
       expect((await lastVersion(db, B)).change).toBe("reclosed");
       expect(r.version).toBe(b.version);
+    });
+  });
+
+  test("決済済み（入金で差額 0・旗・交付済）の先 B に A を取り込む → B は差額 > 0・要精算・再交付必要（WinUI SBS:356-366）", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const A = await s.receivable("35", { issueDate: "2098-07-31" });
+      const B = await s.receivable("10", { issueDate: "2098-08-31" });
+      await postCash(
+        USER,
+        PostCashInput.parse({ unitId: B, side: "receivable", amount: 1000, entryDate: "2098-09-01" }),
+        db,
+      );
+      await deliver(db, B);
+      expect(await unitRow(db, B)).toMatchObject({
+        difference: 0,
+        cashProgress: "paid",
+        hasBeenFullySettled: true,
+        needsSettlement: false,
+        deliveryStatus: "delivered",
+      });
+
+      await run(db, { unitId: B, fromUnitIds: [A] });
+
+      expect(await unitRow(db, B)).toMatchObject({
+        difference: 3500,
+        needsSettlement: true,
+        deliveryStatus: "needs_redelivery",
+      });
     });
   });
 

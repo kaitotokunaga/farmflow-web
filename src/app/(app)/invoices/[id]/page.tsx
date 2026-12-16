@@ -17,6 +17,7 @@ import {
   applyPartnerBalanceAction,
   cancelOffsetAction,
   deleteSettlementUnitAction,
+  importCarryoversAction,
   listSettlementCandidatesAction,
   postCashAction,
   saveSettlementUnitAction,
@@ -50,6 +51,7 @@ export default async function InvoiceDetailPage({ params, searchParams }: PagePr
         applyBalance={applyPartnerBalanceAction}
         selectOffsets={selectOffsetsAction}
         cancelOffset={cancelOffsetAction}
+        importCarryovers={importCarryoversAction}
         listQuery={listQuery}
       />
       <EditPresence

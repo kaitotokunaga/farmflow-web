@@ -1,4 +1,4 @@
-// 責務: 請求／支払の詳細の読み取り（画面の値・対象取引の候補・要精算の確認・相殺のカードと選択のダイアログの値）と入金／出金の内容。設計 §6.3・§4.9
+// 責務: 請求／支払の詳細の読み取り（画面の値・対象取引の候補・要精算の確認・相殺のカードと選択のダイアログの値・繰越のカードと取込の候補）と入金／出金の内容。設計 §6.1・§6.3・§4.9
 import "server-only";
 
 import { and, asc, desc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
@@ -53,6 +53,12 @@ import {
   readSourceDocuments,
   readTaxCategories,
 } from "./close-settlement-unit";
+import {
+  readCarryoverCandidates,
+  readCarryoverRows,
+  type CarryoverCandidate,
+  type CarryoverCardRow,
+} from "./carryovers";
 import { readRelatedRefunds } from "./cash-entry-scope";
 import {
   hasUnconfirmedLine,
@@ -273,6 +279,10 @@ export type SettlementFormData = {
         offsets: OffsetCardRow[];
         /** 相殺の選択のダイアログ。ownRoom は相殺上限 */
         offsetDialog: { clearingAmount: number; ownRoom: number; candidates: OffsetCandidate[] };
+        /** 取り消していない繰越（日付 → id） */
+        carryovers: CarryoverCardRow[];
+        /** 繰越の取込の候補（帯とダイアログ。列の差額） */
+        carryoverCandidates: CarryoverCandidate[];
         /** 繰越（受入 − 払出。列の値）。入力中のプレビューに入れる */
         carryoverAmount: number;
       });
@@ -444,6 +454,8 @@ export async function getSettlementForm(
           cashEntries: await readUnitCashEntries(db, unit.id),
           amountUnconfirmed: await hasUnconfirmedLine(db, unit.id),
           ...(await readOffsetView(db, unit)),
+          carryovers: await readCarryoverRows(db, unit.id),
+          carryoverCandidates: await readCarryoverCandidates(db, unit),
           carryoverAmount: unit.carryoverAmount,
         }
       : null,
