@@ -179,8 +179,10 @@ export const offsetAmounts = pgView("offset_amounts", {
   offsetId: uuid("offset_id").notNull(),
   generation: integer("generation").notNull(),
   amount: integer("amount").notNull(),
+  memo: text("memo"),
+  offsetDate: date("offset_date").notNull(),
 }).with({ securityInvoker: true }).as(sql`
-SELECT DISTINCT ON (offset_id) offset_id, generation, amount
+SELECT DISTINCT ON (offset_id) offset_id, generation, amount, memo, offset_date
 FROM offset_generations
 ORDER BY offset_id, generation DESC`);
 

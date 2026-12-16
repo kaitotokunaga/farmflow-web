@@ -105,6 +105,8 @@ export const LegacySampleIds = {
   refundAllocation: id(921),
   offsetGeneration1: id(931),
   offsetGeneration2: id(932),
+  offsetDuplicateGeneration: id(933),
+  entryDuplicate: id(906),
   inventoryAdjustment: id(951),
   inventoryAdjustmentAux: id(952),
   backup: id(961),
@@ -266,7 +268,7 @@ INSERT INTO legacy.settlement_entries (id, kind, entry_date, primary_partner_id,
   ('${I.receipt}', 0, '2026-12-20', '${I.partnerCustomer}', NULL, 1000, false, NULL, NULL, NULL, NULL, ${t("20")}, NULL, NULL),
   ('${I.refund}', 0, '2026-12-21', '${I.partnerCustomer}', '返金', -200, false, NULL, NULL, NULL, NULL, ${t("21")}, NULL, NULL),
   ('${I.payment}', 1, '2026-12-22', '${I.partnerSupplier}', NULL, 500, false, NULL, NULL, NULL, NULL, ${t("22")}, NULL, NULL),
-  ('${I.offset}', 2, '2026-12-15', '${I.partnerCustomer}', NULL, 300, false, '${I.invoice}', '${I.payable}', NULL, NULL, ${t("15")}, NULL, NULL),
+  ('${I.offset}', 2, '2026-12-15', '${I.partnerCustomer}', '旧メモ', 300, false, '${I.invoice}', '${I.payable}', NULL, NULL, ${t("15")}, NULL, NULL),
   ('${I.carryover}', 3, '2026-12-25', '${I.partnerCustomer}', NULL, 100, false, NULL, NULL, '${I.invoice}', '${I.invoice2}', ${t("25")}, NULL, NULL);
 INSERT INTO legacy.settlement_allocations (id, entry_id, receivable_unit_id, payable_unit_id, amount, is_cancelled,
   allocation_date, cancelled_at, created_at) VALUES

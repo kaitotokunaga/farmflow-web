@@ -87,6 +87,21 @@ test("行数: 旧と新が一致する（設計 §6.6）", async () => {
   });
 });
 
+test("相殺の世代: 全部の世代に相殺の日付、メモは最新の世代だけ", async () => {
+  await withRollback(async (db) => {
+    await prepare(db);
+    await copyAll(db);
+    const rows = await q<{ generation: number; offset_date: string; memo: string | null }>(
+      db,
+      `SELECT generation, offset_date::text, memo FROM offset_generations WHERE offset_id = '${I.offset}' ORDER BY generation`,
+    );
+    expect([...rows]).toEqual([
+      { generation: 1, offset_date: "2026-12-15", memo: null },
+      { generation: 2, offset_date: "2026-12-15", memo: "旧メモ" },
+    ]);
+  });
+});
+
 test("重量清算の仕入の quantity = 0 は NULL、収穫の 0 は 0 のまま（Review Focus 1）", async () => {
   await withRollback(async (db) => {
     await prepare(db);

@@ -164,6 +164,17 @@ const BLOCKING: [string, string][] = [
        HAVING count(*) FILTER (WHERE g.is_latest) <> 1
            OR max(g.generation_number) FILTER (WHERE g.is_latest) <> max(g.generation_number))`,
   ],
+  // 新は取り消していない相殺を (請求, 支払) の組ごとに 1 本、繰越を元ごとに 1 本に部分一意で絞る。余りは写せない
+  [
+    "offset_live_pair_duplicate",
+    `SELECT coalesce(sum(n - 1), 0) FROM (SELECT count(*) AS n FROM legacy.settlement_entries
+       WHERE kind = 2 AND NOT is_cancelled GROUP BY receivable_unit_id, payable_unit_id HAVING count(*) > 1) x`,
+  ],
+  [
+    "carryover_live_from_duplicate",
+    `SELECT coalesce(sum(n - 1), 0) FROM (SELECT count(*) AS n FROM legacy.settlement_entries
+       WHERE kind = 3 AND NOT is_cancelled GROUP BY carryover_from_unit_id HAVING count(*) > 1) x`,
+  ],
   [
     "carryover_units",
     `SELECT count(*) FROM legacy.settlement_entries e

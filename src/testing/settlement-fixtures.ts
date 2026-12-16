@@ -146,11 +146,20 @@ export async function seedInvoices(db: Db, year: string) {
 /** 相殺 1 本と世代 1（額 amount）を直接入れて id を返す。請求／支払の列は書かない */
 export async function seedOffset(
   db: Db,
-  o: { partnerId: string; receivableUnitId: string; payableUnitId: string; amount: number; offsetDate: DateOnly },
+  o: {
+    partnerId: string;
+    receivableUnitId: string;
+    payableUnitId: string;
+    amount: number;
+    offsetDate: DateOnly;
+    memo?: string | null;
+  },
 ): Promise<string> {
-  const { amount, ...offset } = o;
+  const { amount, memo, ...offset } = o;
   const [row] = await db.insert(offsets).values(offset).returning({ id: offsets.id });
-  await db.insert(offsetGenerations).values({ offsetId: row.id, generation: 1, amount });
+  await db
+    .insert(offsetGenerations)
+    .values({ offsetId: row.id, generation: 1, amount, offsetDate: o.offsetDate, memo: memo ?? null });
   return row.id;
 }
 

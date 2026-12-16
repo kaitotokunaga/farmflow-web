@@ -62,9 +62,10 @@ export async function copySettlements(tx: Db): Promise<void> {
        created_at)
      SELECT id, primary_partner_id, receivable_unit_id, payable_unit_id, entry_date, is_cancelled, cancelled_at, created_at
      FROM legacy.settlement_entries WHERE kind = 2`,
-    // 旧の世代には時刻が無いので、相殺の created_at を入れる
-    `INSERT INTO offset_generations (offset_id, generation, amount, created_at)
-     SELECT g.entry_id, g.generation_number, g.amount, e.created_at
+    // 旧の世代には時刻も日付も無いので、相殺の created_at と entry_date を入れる。メモは最新の世代（世代番号の最大）だけ
+    `INSERT INTO offset_generations (offset_id, generation, amount, offset_date, memo, created_at)
+     SELECT g.entry_id, g.generation_number, g.amount, e.entry_date,
+       CASE WHEN g.generation_number = max(g.generation_number) OVER (PARTITION BY g.entry_id) THEN e.memo END, e.created_at
      FROM legacy.settlement_offset_generations g JOIN legacy.settlement_entries e ON e.id = g.entry_id`,
     // side は元の請求／支払の side
     `INSERT INTO carryovers (id, partner_id, side, from_unit_id, to_unit_id, amount, carryover_date, cancelled,

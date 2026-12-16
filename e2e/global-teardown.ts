@@ -48,14 +48,22 @@ export default async function globalTeardown() {
       const units = tx`select id from settlement_units where partner_id in (select id from partners where name like 'E2E%')`;
       // 入出金と充当（返金充当も）。充当の FK が restrict なので請求／支払より先。どれも追記だけの表なので版と同じくトリガーを外す。
       // 外すのはこのトランザクションの中だけで、途中で落ちればロールバックでトリガーも戻る（中止したトランザクションでは finally の enable は流せない）
+      const offsetIds = tx`select id from offsets where partner_id in (select id from partners where name like 'E2E%')`;
       const entries = tx`select id from cash_entries where partner_id in (select id from partners where name like 'E2E%')`;
-      for (const t of ["cash_refund_allocations", "cash_allocations", "cash_entries"])
-        await tx`alter table ${tx(t)} disable trigger guard_append_only`;
+      const appendOnly = [
+        "offset_generations",
+        "offsets",
+        "cash_refund_allocations",
+        "cash_allocations",
+        "cash_entries",
+      ];
+      for (const t of appendOnly) await tx`alter table ${tx(t)} disable trigger guard_append_only`;
+      await tx`delete from offset_generations where offset_id in (${offsetIds})`;
+      await tx`delete from offsets where id in (${offsetIds})`;
       await tx`delete from cash_refund_allocations where source_entry_id in (${entries}) or refund_entry_id in (${entries})`;
       await tx`delete from cash_allocations where cash_entry_id in (${entries}) or settlement_unit_id in (${units})`;
       await tx`delete from cash_entries where id in (${entries})`;
-      for (const t of ["cash_refund_allocations", "cash_allocations", "cash_entries"])
-        await tx`alter table ${tx(t)} enable trigger guard_append_only`;
+      for (const t of appendOnly) await tx`alter table ${tx(t)} enable trigger guard_append_only`;
       await tx`alter table settlement_unit_versions disable trigger guard_append_only`;
       await tx`delete from settlement_unit_versions where unit_id in (${units})`;
       await tx`alter table settlement_unit_versions enable trigger guard_append_only`;

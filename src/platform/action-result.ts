@@ -4,10 +4,10 @@ import "server-only";
 import { z } from "zod";
 import { BusinessError, conflict, INVALID_INPUT_MESSAGE, type ErrorCode } from "@/platform/errors";
 import { uniqueViolationConstraint } from "@/platform/tx/pg-errors";
-import { VERSION_UNIQUE_CONSTRAINTS } from "@/platform/tx/version";
+import { CONFLICT_UNIQUE_CONSTRAINTS } from "@/platform/tx/version";
 
-// 版の (親, version) 一意違反は同時保存の競合。bumpVersion が先に弾くので念のための網
-const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set(VERSION_UNIQUE_CONSTRAINTS);
+// 版の (親, version) 一意違反と相殺・繰越の部分一意違反は同時操作の競合
+const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set(CONFLICT_UNIQUE_CONSTRAINTS);
 
 export type ActionResult<T> =
   | { ok: true; data: T }

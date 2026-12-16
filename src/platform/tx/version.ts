@@ -13,11 +13,13 @@ import {
 } from "@/platform/db/schema";
 import { conflict } from "@/platform/errors";
 
-/** 版の表の (親, version) 一意の制約名。同時保存の競合として扱う（handleAction が conflict に変える。念のための網） */
-export const VERSION_UNIQUE_CONSTRAINTS = [
+/** 同時の操作の競合として扱う一意の制約名（handleAction が conflict に変える）。版の (親, version) は念のための網、相殺と繰越の部分一意は同時の登録の負け側 */
+export const CONFLICT_UNIQUE_CONSTRAINTS = [
   "purchase_document_versions_document_id_version_key",
   "sales_document_versions_document_id_version_key",
   "settlement_unit_versions_unit_id_version_key",
+  "offsets_live_pair_key",
+  "carryovers_live_from_key",
 ] as const;
 
 export type VersionChange = (typeof versionChange.enumValues)[number];

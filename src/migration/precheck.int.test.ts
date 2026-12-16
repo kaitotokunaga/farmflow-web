@@ -130,3 +130,40 @@ test("新の unique・CHECK に当たる行（税率・自社・sort_order の�
     expect(nonZero(report.info).adjustment_category_print_spec_forced_off).toBe(1);
   });
 });
+
+test("同じ (請求, 支払) の生きた相殺が 2 本 → blocking が 1。片方が取消なら 0", async () => {
+  await withRollback(async (db) => {
+    await prepare(db);
+    await q(
+      db,
+      `INSERT INTO legacy.settlement_entries (id, kind, entry_date, primary_partner_id, amount, is_cancelled,
+        receivable_unit_id, payable_unit_id, created_at)
+       SELECT '${I.entryDuplicate}', kind, entry_date, primary_partner_id, amount, false, receivable_unit_id,
+         payable_unit_id, created_at FROM legacy.settlement_entries WHERE id = '${I.offset}'`,
+    );
+    await q(
+      db,
+      `INSERT INTO legacy.settlement_offset_generations (id, entry_id, generation_number, amount, is_latest)
+       VALUES ('${I.offsetDuplicateGeneration}', '${I.entryDuplicate}', 1, 10, true)`,
+    );
+    expect(nonZero((await precheck(db)).blocking)).toEqual({ offset_live_pair_duplicate: 1 });
+    await q(db, `UPDATE legacy.settlement_entries SET is_cancelled = true WHERE id = '${I.entryDuplicate}'`);
+    expect(nonZero((await precheck(db)).blocking)).toEqual({});
+  });
+});
+
+test("同じ元の生きた繰越が 2 本 → blocking が 1。片方が取消なら 0", async () => {
+  await withRollback(async (db) => {
+    await prepare(db);
+    await q(
+      db,
+      `INSERT INTO legacy.settlement_entries (id, kind, entry_date, primary_partner_id, amount, is_cancelled,
+        carryover_from_unit_id, carryover_to_unit_id, created_at)
+       SELECT '${I.entryDuplicate}', kind, entry_date, primary_partner_id, amount, false, carryover_from_unit_id,
+         carryover_to_unit_id, created_at FROM legacy.settlement_entries WHERE id = '${I.carryover}'`,
+    );
+    expect(nonZero((await precheck(db)).blocking)).toEqual({ carryover_live_from_duplicate: 1 });
+    await q(db, `UPDATE legacy.settlement_entries SET is_cancelled = true WHERE id = '${I.entryDuplicate}'`);
+    expect(nonZero((await precheck(db)).blocking)).toEqual({});
+  });
+});

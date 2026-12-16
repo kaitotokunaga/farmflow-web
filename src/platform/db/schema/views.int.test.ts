@@ -389,10 +389,10 @@ test("offset_amounts: 今の額は世代番号のいちばん大きい行", asyn
     );
     await run(
       db,
-      `insert into offset_generations (offset_id, generation, amount) values ('${o}', 1, 500), ('${o}', 3, 300), ('${o}', 2, 700)`,
+      `insert into offset_generations (offset_id, generation, amount, offset_date, memo) values ('${o}', 1, 500, '2026-12-01', NULL), ('${o}', 3, 300, '2026-12-05', '後'), ('${o}', 2, 700, '2026-12-03', '中')`,
     );
     expect(await db.select().from(offsetAmounts).where(eq(offsetAmounts.offsetId, o))).toEqual([
-      { offsetId: o, generation: 3, amount: 300 },
+      { offsetId: o, generation: 3, amount: 300, memo: "後", offsetDate: "2026-12-05" },
     ]);
   });
 });

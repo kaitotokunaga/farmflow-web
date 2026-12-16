@@ -14,6 +14,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -255,6 +256,10 @@ export const offsets = pgTable(
     index("offsets_payable_unit_id_idx")
       .on(t.payableUnitId)
       .where(sql`NOT ${t.cancelled}`),
+    // 取り消していない相殺は (請求, 支払) の組ごとに 1 本（同時の登録を DB で止める。設計 §5.8）
+    uniqueIndex("offsets_live_pair_key")
+      .on(t.receivableUnitId, t.payableUnitId)
+      .where(sql`NOT ${t.cancelled}`),
   ],
 );
 
@@ -264,6 +269,9 @@ export const offsetGenerations = pgTable(
     offsetId: uuid("offset_id").notNull(),
     generation: integer("generation").notNull(),
     amount: integer("amount").notNull(),
+    // 日付とメモは世代に持つ（WinUI は選び直すたびに書き換える。最新の世代がビュー offset_amounts に出る）
+    offsetDate: date("offset_date").notNull(),
+    memo: text("memo"),
     ...createdCols(),
   },
   (t) => [
@@ -303,5 +311,9 @@ export const carryovers = pgTable(
     index("carryovers_partner_id_idx").on(t.partnerId),
     index("carryovers_from_unit_id_idx").on(t.fromUnitId),
     index("carryovers_to_unit_id_idx").on(t.toUnitId),
+    // 取り消していない繰越は元の請求／支払ごとに 1 本
+    uniqueIndex("carryovers_live_from_key")
+      .on(t.fromUnitId)
+      .where(sql`NOT ${t.cancelled}`),
   ],
 );

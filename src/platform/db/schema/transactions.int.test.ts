@@ -1,6 +1,9 @@
 // 責務: 伝票・請求支払・在庫・採番の制約と、追記だけのトリガーを実 Postgres で確かめる（ロールバックで後片付け）
 import { sql } from "drizzle-orm";
 import { expect, test } from "vitest";
+import { z } from "zod";
+
+import { handleAction } from "@/platform/action-result";
 
 import { violated } from "@/testing/violated";
 import { withRollback } from "@/testing/with-rollback";
@@ -115,7 +118,7 @@ test("追記だけの表（cancelled 列なし）: 版と世代は UPDATE も DE
     );
     await run(
       db,
-      `insert into offset_generations (offset_id, generation, amount) values ('00000000-0000-0000-0000-0000000000a9', 1, 5)`,
+      `insert into offset_generations (offset_id, generation, amount, offset_date) values ('00000000-0000-0000-0000-0000000000a9', 1, 5, '2026-12-01')`,
     );
     expect(await violated(db, (tx) => run(tx, `update offset_generations set amount = 6`))).toMatch(/append-only/);
     expect(await violated(db, (tx) => run(tx, `delete from offset_generations`))).toMatch(/append-only/);
@@ -181,5 +184,49 @@ test("監査: 根は updated_by、追記の表は created_by が入る", async (
       ),
     );
     expect([r[0].a, r[0].b]).toEqual([uid, uid]);
+  });
+});
+
+const offsetRow = (id: string, r: string, p: string) =>
+  `insert into offsets (id, partner_id, receivable_unit_id, payable_unit_id, offset_date) values ('${id}', '${P1}', '${r}', '${p}', '2026-12-01')`;
+const O1 = "00000000-0000-0000-0000-0000000000a1";
+const O2 = "00000000-0000-0000-0000-0000000000a2";
+const cancelRow = (t: string, id: string) =>
+  `update ${t} set cancelled = true, cancelled_at = now() where id = '${id}'`;
+
+test("offsets: 取り消していない相殺は (請求, 支払) の組ごとに 1 本。取消マークの後は入る", async () => {
+  await withRollback(async (db) => {
+    await base(db);
+    await run(db, unit(U_R, "receivable", P1, "'2026-12-31'"));
+    await run(db, unit(U_P, "payable", P1, "NULL"));
+    await run(db, offsetRow(O1, U_R, U_P));
+    expect(await violated(db, (tx) => run(tx, offsetRow(O2, U_R, U_P)))).toBe("offsets_live_pair_key");
+    await run(db, cancelRow("offsets", O1));
+    await run(db, offsetRow(O2, U_R, U_P));
+  });
+});
+
+test("carryovers: 取り消していない繰越は元ごとに 1 本。取消マークの後は入る", async () => {
+  await withRollback(async (db) => {
+    await base(db);
+    await run(db, unit(U_R, "receivable", P1, "'2026-12-31'"));
+    await run(db, unit(U_R2, "receivable", P1, "'2026-12-31'"));
+    const co = (id: string) =>
+      `insert into carryovers (id, partner_id, side, from_unit_id, to_unit_id, amount, carryover_date) values ('${id}', '${P1}', 'receivable', '${U_R}', '${U_R2}', 100, '2026-12-01')`;
+    await run(db, co(O1));
+    expect(await violated(db, (tx) => run(tx, co(O2)))).toBe("carryovers_live_from_key");
+    await run(db, cancelRow("carryovers", O1));
+    await run(db, co(O2));
+  });
+});
+
+test("handleAction: 相殺の部分一意の違反は conflict で返る", async () => {
+  await withRollback(async (db) => {
+    await base(db);
+    await run(db, unit(U_R, "receivable", P1, "'2026-12-31'"));
+    await run(db, unit(U_P, "payable", P1, "NULL"));
+    await run(db, offsetRow(O1, U_R, U_P));
+    const r = await handleAction(z.object({}), {}, () => db.transaction((tx) => run(tx, offsetRow(O2, U_R, U_P))));
+    expect(r).toMatchObject({ ok: false, error: { code: "conflict" } });
   });
 });
