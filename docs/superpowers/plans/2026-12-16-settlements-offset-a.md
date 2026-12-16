@@ -12,6 +12,8 @@
 
 ## Global Constraints
 
+> 実行後の注（2026-12-17）: 次の 3 つは実行中に置き換えた。E2E は 8788 の一時設定でなく通常の 8787（12/12 の preview を止めたため）。新しい同時のテストは「4 本まで」でなく、守りを外すと輪が起きる形に絞る（設計 §7.3）。超過の確認の入口は `wouldExceedOffsets` でなく core の `excessOffsetWarning`（式は設計 §10.1 の 13）。ロックは `FOR NO KEY UPDATE`（仮決定 36）。
+
 - 4a に入れないもの: 繰越の候補・取込・カード・帯・サマリの繰越の行・ログの繰越の行・自動作成の取り込み（4b）、精算の画面（4c）、印刷（§5.10）。繰越のある請求／支払の**削除**は 4b まで今の文言で止める（計画で決めたこと 3）。保存・伝票からの締め直しは繰越を読んで締める
 - 書く前に `docs/conventions/`（features.md・core.md・app.md・platform.md）を読み、画面を書くタスクは `node_modules/next/dist/docs/` の該当ガイドも読む。サーバー側のデータキャッシュを使わない（F8）
 - `offsets`・`carryovers`・`offset_generations` は追記と取消マークだけ（`guard_append_only`）。取消は `.set(CANCEL_MARK)`（WHERE に `cancelled = false`）。世代は INSERT だけ（ADR 010）
