@@ -38,7 +38,10 @@ export async function cancelOffset(
       .update(offsets)
       .set(CANCEL_MARK)
       .where(and(eq(offsets.id, input.offsetId), eq(offsets.cancelled, false)));
-    const { version } = await rebalanceAndWrite(tx, scope, { operatedUnitId: input.unitId });
+    const { version } = await rebalanceAndWrite(tx, scope, {
+      operatedUnitId: input.unitId,
+      offsetsChangedOf: [found.receivableUnitId, found.payableUnitId],
+    });
     return { version: version! };
   });
 }

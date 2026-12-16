@@ -191,20 +191,9 @@ export async function lockCashUnit(tx: Db, unitId: string, side: Side) {
   return { ...unit, scope };
 }
 
-/** clearIfNoCash（入出金の取消の充当先）で取り消していない充当が 0 なら決済済みの旗を下ろした値、ほかは今の値（WinUI ClearSettledFlagIfNoCash） */
-export async function settledFlagAfterCancel(
-  tx: Db,
-  unit: { id: string; hasBeenFullySettled: boolean },
-  clearIfNoCash: boolean,
-): Promise<boolean> {
-  if (!clearIfNoCash || !unit.hasBeenFullySettled) return unit.hasBeenFullySettled;
-  const allocations = await readUnitAllocations(tx, unit.id);
-  return allocations.reduce((sum, a) => sum + a.amount, 0) !== 0;
-}
-
 /**
  * 状態だけの書き戻し。トークンに入った（ロック済みの）請求／支払の、締めた金額の列（target_amount）と今の未確定で settleUnitCash。
- * clearSettledIfNoCash: 取り消していない充当が 0 なら決済済みの旗を下ろしてから（WinUI ClearSettledFlagIfNoCash。入出金の取消だけが使う）
+ * clearSettledIfNoCash: 導出の後に取り消していない充当が 0 なら決済済みの旗を下ろす（WinUI ClearSettledFlagIfNoCash。入出金の取消だけが使う）
  */
 export async function writeSettlementState(
   tx: Db,
@@ -224,7 +213,6 @@ export async function writeSettlementState(
     .from(settlementUnits)
     .where(eq(settlementUnits.id, unitId));
   if (!unit) throw notFound();
-  unit.hasBeenFullySettled = await settledFlagAfterCancel(tx, unit, opts.clearSettledIfNoCash ?? false);
   const { overpay } = await settleUnitCash(
     tx,
     scope,

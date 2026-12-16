@@ -15,8 +15,9 @@ import { seedPartner, USER } from "@/testing/purchase-fixtures";
 import { seedCash, seedOffset, seedOffsetParties } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
-import { OFFSET_COPY, SelectOffsetsInput } from "../rules/offsets";
+import { CancelOffsetInput, OFFSET_COPY, SelectOffsetsInput } from "../rules/offsets";
 import { payableWeightBlocked } from "../rules/settlement-input";
+import { cancelOffset } from "./cancel-offset";
 import { selectOffsets } from "./select-offsets";
 import { setDeliveryStatus } from "./set-delivery-status";
 import { voidSettlementUnit } from "./void-settlement-unit";
@@ -309,6 +310,81 @@ describe("selectOffsets", () => {
       await select(db, { unitId: R, version: before.version, picked: [], seen: [O] });
       expect(await liveOf(db, R)).toEqual([]);
       expect(await db.select().from(offsets).where(eq(offsets.receivableUnitId, R))).toHaveLength(1);
+    });
+  });
+
+  /** その請求／支払の最新の版 */
+  const lastVersion = async (db: Db, id: string) =>
+    (
+      await db
+        .select()
+        .from(settlementUnitVersions)
+        .where(eq(settlementUnitVersions.unitId, id))
+        .orderBy(asc(settlementUnitVersions.version))
+    ).at(-1)!;
+
+  test("同じ額で相手を入れ替える（WinUI は相殺を足す・取り消すたびに両側を再交付必要）: 交付済の R の相殺 P1 1,000 → P2 1,000 で R の version が上がり再交付必要、最新の版の offsets は P2。P1・P2 も reclosed", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const R = await s.receivable("100");
+      const P1 = await s.payable("10");
+      const P2 = await s.payable("10");
+      const first = await select(db, { unitId: R, version: 1, picked: [P1] });
+      const [o1] = await liveOf(db, R);
+      await setDeliveryStatus(USER, { id: R, version: first.version, to: "delivered" }, db);
+      const before = await unitRow(db, R);
+      expect(before).toMatchObject({ offsetAmount: 1000, deliveryStatus: "delivered" });
+
+      const r = await select(db, { unitId: R, version: before.version, picked: [P2], seen: [o1.id] });
+
+      const [o2] = await liveOf(db, R);
+      expect(o2).toMatchObject({ payableUnitId: P2, amount: 1000 });
+      expect(r.version).toBe(before.version + 1);
+      expect(await unitRow(db, R)).toMatchObject({
+        version: before.version + 1,
+        offsetAmount: 1000,
+        deliveryStatus: "needs_redelivery",
+      });
+      const latest = await lastVersion(db, R);
+      expect(latest).toMatchObject({ version: before.version + 1, change: "reclosed" });
+      expect((latest.snapshot as { offsets?: unknown }).offsets).toEqual([{ offsetId: o2.id, amount: 1000 }]);
+      expect(await lastChange(db, P1)).toBe("reclosed");
+      expect(await lastChange(db, P2)).toBe("reclosed");
+    });
+  });
+
+  test("額 0 の相殺の取消（合計は変わらない）: 交付済の R の version が上がり再交付必要、最新の版の offsets は空。P も reclosed", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const R = await s.receivable("100");
+      const P = await s.payable("10");
+      // P は出金で払い切り（相殺上限 0）なので R–P は 0 のまま
+      await seedCash(db, { side: "payable", partnerId: s.partnerId, amount: 1000, entryDate: "2098-02-01", unitId: P });
+      const O = await seedOffset(db, {
+        partnerId: s.partnerId,
+        receivableUnitId: R,
+        payableUnitId: P,
+        amount: 0,
+        offsetDate: "2098-02-10",
+      });
+      await setDeliveryStatus(USER, { id: R, version: 1, to: "delivered" }, db);
+      const before = await unitRow(db, R);
+      expect(before).toMatchObject({ offsetAmount: 0, deliveryStatus: "delivered" });
+      const pVersion = (await unitRow(db, P)).version;
+
+      const r = await cancelOffset(
+        USER,
+        CancelOffsetInput.parse({ offsetId: O, unitId: R, side: "receivable", version: before.version }),
+        db,
+      );
+
+      expect(r.version).toBe(before.version + 1);
+      expect(await unitRow(db, R)).toMatchObject({ version: before.version + 1, deliveryStatus: "needs_redelivery" });
+      const latest = await lastVersion(db, R);
+      expect(latest.change).toBe("reclosed");
+      expect((latest.snapshot as { offsets?: unknown }).offsets).toEqual([]);
+      expect(await unitRow(db, P)).toMatchObject({ version: pVersion + 1 });
+      expect(await lastChange(db, P)).toBe("reclosed");
     });
   });
 });

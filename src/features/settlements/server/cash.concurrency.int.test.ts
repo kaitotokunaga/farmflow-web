@@ -637,21 +637,20 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
         created.partners.push(o.partnerId);
         const x = await s.invoice("100");
         // 保存する側の請求／支払の ID が相手より小さい・大きいを決める
-        const wanted = (p: string) => (doc === "sales" ? x.unitId < p : p < x.unitId) === editedIsSmaller;
-        // 順を合わせるのは伝票の無い支払で（作り直しを軽くする）、合ったものに仕入 4,000 を入れる
-        const bare = async () =>
-          (
-            await saveSettlementUnit(
-              USER,
-              settlementForm({ side: "payable", partnerId: s.customerId, issueDate: "2099-01-31" }),
-              seed,
-            )
-          ).id;
-        let P = await bare();
-        for (let i = 0; !wanted(P); i++) {
-          if (i >= 20) throw new Error("支払の ID の順が合わない");
-          P = await bare();
-        }
+        // ID の順は、伝票の無い支払の id を端（00000000-… か ffffffff-…）に付け替えて決める（外部キーのトリガーを止めて版の行と一緒に）。
+        // その支払に仕入 4,000 を入れる
+        const pIsLarger = (doc === "sales") === editedIsSmaller;
+        const { id: bareId } = await saveSettlementUnit(
+          USER,
+          settlementForm({ side: "payable", partnerId: s.customerId, issueDate: "2099-01-31" }),
+          seed,
+        );
+        const P = `${pIsLarger ? "ffffffff-ffff-4fff-bfff" : "00000000-0000-4000-8000"}-${crypto.randomUUID().slice(-12)}`;
+        await seed.transaction(async (tx) => {
+          await tx.execute(sql`SET LOCAL session_replication_role = replica`);
+          await tx.update(settlementUnitVersions).set({ unitId: P }).where(eq(settlementUnitVersions.unitId, bareId));
+          await tx.update(settlementUnits).set({ id: P }).where(eq(settlementUnits.id, bareId));
+        });
         const [c] = o.categories;
         const bought = await savePurchase(
           USER,

@@ -1,5 +1,5 @@
 // 責務: 請求／支払の段のロック（設計 §5.5）。請求／支払の行をロックするのはここだけ。
-//       種から取り消していない相殺でつながる成分を ID 昇順で FOR UPDATE し、読み直して、ロックした id のトークンを返す。
+//       種から取り消していない相殺でつながる成分を ID 昇順で FOR NO KEY UPDATE し、読み直して、ロックした id のトークンを返す。
 //       1 トランザクションで 1 回だけ（2 回目は小さい ID を後から取りうるので例外）。請求／支払の行を書くのはトークンに入った行だけ。
 //       次の段（入金／出金）の先取り lockAllocatedEntries もここ
 import "server-only";
@@ -55,7 +55,7 @@ export async function readCarryoverNeighbors(db: Db, unitIds: readonly string[])
 }
 
 /**
- * ① ロックせずに成分（component: false なら種だけ）と種の繰越の隣を読む ② 成分を ID 昇順で FOR UPDATE
+ * ① ロックせずに成分（component: false なら種だけ）と種の繰越の隣を読む ② 成分を ID 昇順で FOR NO KEY UPDATE
  * ③ 読み直す: 成分か種の繰越の隣が①より増えていれば衝突（減っただけは通す）④ tx に印を付けてトークンを返す。
  * 無い・削除した種では止めない（呼び手が notFound にする）
  */

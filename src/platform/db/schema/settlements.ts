@@ -241,6 +241,7 @@ export const offsets = pgTable(
     partnerId: uuid("partner_id").notNull(),
     receivableUnitId: uuid("receivable_unit_id").notNull(),
     payableUnitId: uuid("payable_unit_id").notNull(),
+    // 作ったときの日付。今の日付は世代（offset_amounts）が正
     offsetDate: date("offset_date").notNull(),
     ...cancelCols(),
     ...createdCols(),

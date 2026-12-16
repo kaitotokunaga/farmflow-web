@@ -24,7 +24,7 @@ import { offsetCapacity, rebalanceOffsets } from "../rules/offsets";
 import { closeAmounts } from "../rules/settlement-close";
 import { settlementVersionSnapshot } from "../rules/version-snapshot";
 
-import { hasUnconfirmedLine, settledFlagAfterCancel, settleUnitCash, writeSettlementState } from "./cash-state";
+import { hasUnconfirmedLine, settleUnitCash, writeSettlementState } from "./cash-state";
 import { assertInScope, lockAllocatedEntries, type SettlementScope } from "./settlement-scope";
 import { copyLatestSnapshot } from "./unit-snapshot";
 
@@ -182,13 +182,13 @@ export async function rebalanceScope(
 /**
  * 相手の締め直し（税を計算し直さない）: version + 1 → 最新の相殺・繰越で 相殺額・繰越額・対象額（= 列の清算額 − 相殺 + 繰越）の列
  * → settleUnitCash → 交付済で 3 つの額のどれかが変わったら再交付必要 → 最新の版を写して額・相殺・header を差し替えた版（reclosed）。
- * 入金の行は呼び手が先に lockAllocatedEntries でロックしておく
+ * 入金の行は呼び手が先に lockAllocatedEntries でロックしておく。offsetsChanged: 相殺の相手が足された・取り消された（額が同じでも印字の相殺の行が変わる）
  */
 export async function writeCounterpartClose(
   tx: Db,
   scope: SettlementScope,
   unitId: string,
-  opts: { clearSettledIfNoCash?: boolean } = {},
+  opts: { clearSettledIfNoCash?: boolean; offsetsChanged?: boolean } = {},
 ): Promise<{ version: number; overpay: Overpay | null }> {
   assertInScope(scope, unitId);
   const [unit] = await tx
@@ -212,18 +212,17 @@ export async function writeCounterpartClose(
     .set({ offsetAmount, carryoverAmount, targetAmount })
     .where(eq(settlementUnits.id, unitId));
 
-  const hasBeenFullySettled = await settledFlagAfterCancel(tx, unit, opts.clearSettledIfNoCash ?? false);
   const { state, overpay } = await settleUnitCash(
     tx,
     scope,
-    { ...unit, hasBeenFullySettled },
+    unit,
     { targetAmount, amountUnconfirmed: await hasUnconfirmedLine(tx, unitId) },
     opts,
   );
 
   const deliveryStatus = deliveryAfterClose(unit.deliveryStatus, {
     reclosedByDocument: false,
-    printChanged: amountsChanged,
+    printChanged: amountsChanged || (opts.offsetsChanged ?? false),
     resetsDelivery: state.resetsDelivery,
   });
   if (deliveryStatus !== unit.deliveryStatus) {
@@ -249,7 +248,11 @@ export async function writeCounterpartClose(
 export async function rebalanceAndWrite(
   tx: Db,
   scope: SettlementScope,
-  opts: { operatedUnitId: string | null; clearSettledIfNoCash?: readonly string[] },
+  opts: {
+    operatedUnitId: string | null;
+    clearSettledIfNoCash?: readonly string[];
+    offsetsChangedOf?: readonly string[];
+  },
 ): Promise<{ version: number | null; overpay: Overpay | null }> {
   await lockAllocatedEntries(tx, scope);
   const changed = await rebalanceScope(tx, scope);
@@ -264,9 +267,12 @@ export async function rebalanceAndWrite(
   let overpay: Overpay | null = null;
   for (const { id } of live) {
     const o = { clearSettledIfNoCash: opts.clearSettledIfNoCash?.includes(id) ?? false };
-    const r = changed.has(id)
-      ? await writeCounterpartClose(tx, scope, id, o)
-      : await writeSettlementState(tx, scope, id, o);
+    const offsetsChanged = opts.offsetsChangedOf?.includes(id) ?? false;
+    // 相殺を足した・取り消した請求／支払は、合計が同じでも締め直す（版の offsets・再交付必要。WinUI SBS:1558-1598・487-496）
+    const r =
+      changed.has(id) || offsetsChanged
+        ? await writeCounterpartClose(tx, scope, id, { ...o, offsetsChanged })
+        : await writeSettlementState(tx, scope, id, o);
     if (id === opts.operatedUnitId) overpay = r.overpay;
   }
   if (opts.operatedUnitId === null) return { version: null, overpay };

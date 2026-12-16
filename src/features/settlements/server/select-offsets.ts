@@ -114,7 +114,15 @@ export async function selectOffsets(
         .values({ offsetId: row.id, generation: 1, amount: p.amount, offsetDate, memo });
     }
 
-    const { version } = await rebalanceAndWrite(tx, scope, { operatedUnitId: self.id });
+    // 相手を足した・取り消した組は、額が同じでも両側を締め直す（日付・メモだけの世代は入れない。仮決定 24）
+    const cancelledCounterparts = own
+      .filter((o) => cancelIds.includes(o.offsetId))
+      .map((o) => counterpartOf(o, self.id));
+    const pairs = [...cancelledCounterparts, ...added.map((p) => p.unitId)];
+    const { version } = await rebalanceAndWrite(tx, scope, {
+      operatedUnitId: self.id,
+      offsetsChangedOf: pairs.length === 0 ? [] : [self.id, ...pairs],
+    });
     return { version: version! };
   });
 }
