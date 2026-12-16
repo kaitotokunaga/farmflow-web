@@ -90,14 +90,16 @@ test("行数: 旧と新が一致する（設計 §6.6）", async () => {
 test("相殺の世代: 全部の世代に相殺の日付、メモは最新の世代だけ", async () => {
   await withRollback(async (db) => {
     await prepare(db);
+    // 相殺の日付が created_at（12-15）から来ていないことを見るため、entry_date を作成日と別の日にする
+    await q(db, `UPDATE legacy.settlement_entries SET entry_date = '2026-08-10' WHERE id = '${I.offset}'`);
     await copyAll(db);
     const rows = await q<{ generation: number; offset_date: string; memo: string | null }>(
       db,
       `SELECT generation, offset_date::text, memo FROM offset_generations WHERE offset_id = '${I.offset}' ORDER BY generation`,
     );
     expect([...rows]).toEqual([
-      { generation: 1, offset_date: "2026-12-15", memo: null },
-      { generation: 2, offset_date: "2026-12-15", memo: "旧メモ" },
+      { generation: 1, offset_date: "2026-08-10", memo: null },
+      { generation: 2, offset_date: "2026-08-10", memo: "旧メモ" },
     ]);
   });
 });
