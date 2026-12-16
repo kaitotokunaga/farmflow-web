@@ -31,7 +31,7 @@ export async function autoCreateSettlementUnits(
     const { side, from, to, selections } = input;
     const t = SIDES[side];
 
-    // 1. 未算入の伝票をその side の表だけで ID 昇順に行ロック（ロックの順: 伝票 → 番号 → 新しい請求／支払）
+    // 1. 未算入の伝票をその side の表だけで ID 昇順に行ロック（ロックの順: 伝票 → 請求／支払（元）→ 番号 → 新しい請求／支払）
     const ids = (
       await tx
         .select({ id: t.doc.id })

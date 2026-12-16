@@ -1,5 +1,5 @@
 // 責務: 取引先のログ（UNION ALL・並び・ページ送り・番号と行き先・金額の文）の結合テスト。WinUI PartnerActivityServiceTests の移し先。日付は 2098 年
-import { and, eq, lt } from "drizzle-orm";
+import { and, eq, lt, sql } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
 import { deletePurchase, savePurchase } from "@/features/purchases";
@@ -413,6 +413,11 @@ describe("Web 版のみ", () => {
         db,
       );
       const [{ id: C }] = await db.select({ id: carryovers.id }).from(carryovers).where(eq(carryovers.fromUnitId, A));
+      // 請求 B を繰越より後に作った形にする（created_at の降順では B が上。繰越 → 請求 は rank で決まる）
+      await db
+        .update(settlementUnits)
+        .set({ createdAt: sql`clock_timestamp()` })
+        .where(eq(settlementUnits.id, B));
       const cash = await seedCash(db, {
         side: "receivable",
         partnerId: s.partnerId,

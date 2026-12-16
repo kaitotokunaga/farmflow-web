@@ -519,12 +519,12 @@ describe("繰越の取り込み（Scn S9。設計 §4.6・§5.5、仮決定 32�
   const runS9 = (
     db: Db,
     selections: { partnerId: string; categoryIds: string[] }[],
-    o: { today?: DateOnly; importCarryovers?: boolean } = {},
+    o: { today?: DateOnly; importCarryovers?: boolean; side?: Side } = {},
   ) =>
     autoCreateSettlementUnits(
       USER,
       AutoCreateInput.parse({
-        side: "receivable",
+        side: o.side ?? "receivable",
         from: "2098-08-01",
         to: "2098-08-31",
         selections,
@@ -541,7 +541,12 @@ describe("繰越の取り込み（Scn S9。設計 §4.6・§5.5、仮決定 32�
     await setDeliveryStatus(USER, { id: A, version: a.version, to: "delivered" }, db);
     const [c] = s.categories;
     await sale(db, s.partnerId, "2098-08-10", [{ specId: c.specId }]);
-    return { partnerId: s.partnerId, A, selection: { partnerId: s.partnerId, categoryIds: [c.categoryId] } };
+    return {
+      parties: s,
+      partnerId: s.partnerId,
+      A,
+      selection: { partnerId: s.partnerId, categoryIds: [c.categoryId] },
+    };
   }
   const carryoversOf = (db: Db, partnerId: string) =>
     db
@@ -609,6 +614,68 @@ describe("繰越の取り込み（Scn S9。設計 §4.6・§5.5、仮決定 32�
           { fromUnitId: s.A, toUnitId: u.id, amount: 3500, carryoverDate: S9_TODAY },
         ]);
       }
+    });
+  });
+
+  test("1 つの取引先に元 2 件なら、両方を取り込む（importedCount 2・繰越 2 本）", async () => {
+    await withRollback(async (db) => {
+      const s = await setupS9(db);
+      const A2 = await s.parties.receivable("20", { issueDate: "2098-07-15" as DateOnly });
+
+      expect(await runS9(db, [s.selection])).toEqual({ createdCount: 1, importedCount: 2 });
+
+      const u = (await unitsOf(db, s.partnerId)).find((x) => x.id !== s.A && x.id !== A2)!;
+      const rows = await carryoversOf(db, s.partnerId);
+      expect(rows.map((r) => [r.fromUnitId, r.toUnitId, r.amount]).sort()).toEqual(
+        [
+          [s.A, u.id, 3500],
+          [A2, u.id, 2000],
+        ].sort(),
+      );
+    });
+  });
+
+  test("清算重量未確定の支払の元は取り込まず、数えない（importedCount 0）", async () => {
+    await withRollback(async (db) => {
+      const p = await seedOffsetParties(db);
+      const [c, w] = p.categories;
+      // 元 A = 確定の仕入（差額 > 0 で列の候補に入る）+ 清算重量未確定の仕入。ロックの後の判定で未確定として飛ばされる
+      const confirmed = await seedPurchase(db, c, { partnerId: p.partnerId, date: "2098-07-10" });
+      const unconfirmed = await seedPurchaseLine(db, w, { partnerId: p.partnerId, gross: "40", date: "2098-07-11" });
+      const { id: A } = await saveSettlementUnit(
+        USER,
+        settlementForm({
+          side: "payable",
+          partnerId: p.partnerId,
+          issueDate: "2098-07-31",
+          documentIds: [confirmed.id, unconfirmed.purchaseDocumentId],
+        }),
+        db,
+      );
+      expect((await db.select().from(settlementUnits).where(eq(settlementUnits.id, A)))[0].difference).toBeGreaterThan(
+        0,
+      );
+      await seedPurchase(db, c, { partnerId: p.partnerId, date: "2098-08-10" });
+
+      expect(
+        await runS9(db, [{ partnerId: p.partnerId, categoryIds: [c.categoryId, w.categoryId] }], { side: "payable" }),
+      ).toEqual({ createdCount: 1, importedCount: 0 });
+      expect(await carryoversOf(db, p.partnerId)).toEqual([]);
+    });
+  });
+
+  test("Scn S9: 取り込んだ元は、もう候補に出ない（もう一度自動作成して importedCount 0）", async () => {
+    await withRollback(async (db) => {
+      const s = await setupS9(db);
+      expect(await runS9(db, [s.selection])).toEqual({ createdCount: 1, importedCount: 1 });
+      await sale(db, s.partnerId, "2098-08-20", [{ specId: s.parties.categories[0].specId }]);
+
+      // 今日のまま（1 回目に作った請求は発行日 = 今日で元にならない）。A は差額 0 で候補でない
+      expect(await runS9(db, [s.selection])).toEqual({
+        createdCount: 1,
+        importedCount: 0,
+      });
+      expect(await carryoversOf(db, s.partnerId)).toHaveLength(1);
     });
   });
 });
