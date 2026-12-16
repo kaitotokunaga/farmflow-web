@@ -81,6 +81,38 @@ export async function readLiveCarryovers(
 const carryoverOf = (rows: Awaited<ReturnType<typeof readLiveCarryovers>>, unitId: string) =>
   closeAmounts({ clearingAmount: 0, offsets: [], carryovers: rows.filter((c) => c.unitId === unitId) }).carryoverAmount;
 
+/** 相殺上限: 列の清算額（override の 1 件だけはその値）・取り消していない繰越（carry は readLiveCarryovers）・取り消していない充当の合計。再充当と相殺の選択の余地が使う */
+export async function offsetCapacities(
+  tx: Db,
+  units: readonly { id: string; clearingAmount: number }[],
+  carry: Awaited<ReturnType<typeof readLiveCarryovers>>,
+  override?: { unitId: string; clearingAmount: number },
+): Promise<Map<string, number>> {
+  const ids = units.map((u) => u.id);
+  const allocated = new Map(
+    (
+      await tx
+        .select({
+          unitId: cashAllocations.settlementUnitId,
+          total: sql<number>`sum(${cashAllocations.amount})::integer`.mapWith(Number),
+        })
+        .from(cashAllocations)
+        .where(and(inArray(cashAllocations.settlementUnitId, ids), eq(cashAllocations.cancelled, false)))
+        .groupBy(cashAllocations.settlementUnitId)
+    ).map((a) => [a.unitId, a.total]),
+  );
+  return new Map(
+    units.map((u) => [
+      u.id,
+      offsetCapacity({
+        clearingAmount: u.id === override?.unitId ? override.clearingAmount : u.clearingAmount,
+        carryover: carryoverOf(carry, u.id),
+        allocatedTotal: allocated.get(u.id) ?? 0,
+      }),
+    ]),
+  );
+}
+
 /**
  * 成分（トークン）の相殺を再充当する。相殺上限は 列の清算額（override の 1 件だけはその値）・取り消していない繰越・取り消していない充当の合計。
  * 額の変わった相殺に世代を積み（日付・メモは前の世代のまま）、相殺合計か繰越が列と違う（削除していない）請求／支払の id を返す
@@ -106,28 +138,7 @@ export async function rebalanceScope(
   // 成分の外に触れる相殺があれば、上限 0 として黙って減らしてしまう
   for (const o of live) [o.receivableUnitId, o.payableUnitId].forEach((id) => assertInScope(scope, id));
   const carry = await readLiveCarryovers(tx, ids);
-  const allocated = new Map(
-    (
-      await tx
-        .select({
-          unitId: cashAllocations.settlementUnitId,
-          total: sql<number>`sum(${cashAllocations.amount})::integer`.mapWith(Number),
-        })
-        .from(cashAllocations)
-        .where(and(inArray(cashAllocations.settlementUnitId, [...ids]), eq(cashAllocations.cancelled, false)))
-        .groupBy(cashAllocations.settlementUnitId)
-    ).map((a) => [a.unitId, a.total]),
-  );
-  const capacity = new Map(
-    units.map((u) => [
-      u.id,
-      offsetCapacity({
-        clearingAmount: u.id === override?.unitId ? override.clearingAmount : u.clearingAmount,
-        carryover: carryoverOf(carry, u.id),
-        allocatedTotal: allocated.get(u.id) ?? 0,
-      }),
-    ]),
-  );
+  const capacity = await offsetCapacities(tx, units, carry, override);
 
   const changes = rebalanceOffsets({
     capacity,

@@ -1,6 +1,10 @@
 // 責務: 相殺の規則（相殺上限・相殺可能額・再充当・選択の計画）と文言。WinUI 版 SettlementBalanceService（ComputeOffsetCapacity・RebalanceOffsets）・
-//       SettlementUnitDetailPage の相殺の選択・UiCopy と同じ結果。純粋関数だけ
+//       SettlementUnitDetailPage の相殺の選択・UiCopy と同じ結果。相殺の選択・取消の入力の検証も。純粋関数だけ
+import { z } from "zod";
+
 import { formatYen } from "@/core/decimal";
+import { Version } from "@/core/decimal-text";
+import { Id } from "@/core/id";
 import type { DateOnly } from "@/core/primitives";
 
 import type { Side } from "./settlement-close";
@@ -148,3 +152,24 @@ export const EXCESS_OFFSET_WARNING = {
   caption: "超えた分の相殺は自動で減り、相殺の相手も合わせて再計算されます。",
   prompt: "この内容で続行しますか？",
 } as const;
+
+// 入力（相手の額・自分の余地は送らない。サーバーが実行のときに計算し直す。設計 §2.3）
+const sideField = z.enum(["receivable", "payable"]);
+
+/** picked は選んだ順（空 = 全部取消）。seenOffsetIds は選択を開いたときの自分の取り消していない相殺（§5.6） */
+export const SelectOffsetsInput = z.object({
+  unitId: Id,
+  side: sideField,
+  version: Version,
+  picked: z.array(Id).refine((ids) => new Set(ids).size === ids.length, "同じ相手が 2 回選ばれています"),
+  memo: z
+    .string()
+    .nullable()
+    .transform((s) => s?.trim() || null),
+  seenOffsetIds: z.array(Id),
+});
+export type SelectOffsetsInput = z.infer<typeof SelectOffsetsInput>;
+
+/** unitId は取り消す画面の請求／支払（その version を確かめる） */
+export const CancelOffsetInput = z.object({ offsetId: Id, unitId: Id, side: sideField, version: Version });
+export type CancelOffsetInput = z.infer<typeof CancelOffsetInput>;

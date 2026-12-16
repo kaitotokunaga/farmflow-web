@@ -1,7 +1,7 @@
-// 責務: 同じ仕入を 2 つの支払の作成が別の接続で同時に入れても、片方だけが通ること（設計 §6.8）と、請求／支払の段のロックの読み直し（§5.5）を実 Postgres で確かめる。
+// 責務: 同じ仕入を 2 つの支払の作成が別の接続で同時に入れても、片方だけが通ること（設計 §6.8）と、請求／支払の段のロックの読み直し（§5.5）・同じ組の相殺の同時の選択（Review Focus 2）を実 Postgres で確かめる。
 // 2 つの接続はコミットしたデータしか見ないので、種はコミットし、最後に消す（版の表は追記だけなので、消すときだけトリガーを止める）。
-// 日付は他のテストが使わない 2097 年。コミットした採番が残ると他のテストの -001 が崩れるので、2097 年の採番の行も消す
-import { eq, inArray, like, sql } from "drizzle-orm";
+// 日付は他のテストが使わない 2097 年（相殺の同時の選択は計画どおり 2099 年）。コミットした採番が残ると他のテストの -001 が崩れるので、2097・2099 年の採番の行も消す
+import { and, eq, inArray, like, or, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { createDb, type Db } from "@/platform/db/client";
@@ -27,8 +27,10 @@ import { seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
 import { seedOffset, seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
 import { testDatabaseUrl } from "@/testing/test-database";
 
+import { SelectOffsetsInput } from "../rules/offsets";
 import { SELECTION_CHANGED_MESSAGE } from "../rules/settlement-input";
 import { saveSettlementUnit } from "./save-settlement-unit";
+import { selectOffsets } from "./select-offsets";
 import { lockSettlementScope } from "./settlement-scope";
 
 const url = testDatabaseUrl();
@@ -112,7 +114,9 @@ afterAll(async () => {
         await tx.delete(itemCategories).where(inArray(itemCategories.id, categoryIds));
       }
       if (created.partners.length > 0) await tx.delete(partners).where(inArray(partners.id, created.partners));
-      await tx.delete(numberSequences).where(like(numberSequences.period, "2097%"));
+      await tx
+        .delete(numberSequences)
+        .where(or(like(numberSequences.period, "2097%"), like(numberSequences.period, "2099%")));
     });
   } finally {
     await Promise.all([seed, a, b, holder].map((db) => db.$client.end()));
@@ -221,5 +225,67 @@ describe("請求／支払の段のロック（lockSettlementScope。設計 §5.5
       });
     });
     expect(result.ok ? null : result.error.message).toBe(CONFLICT_MESSAGE);
+  });
+});
+
+describe("同じ組の相殺の同時の選択（Review Focus 2）", () => {
+  /** 行を別の接続で for update で押さえたまま first・second の順に走らせ、2 つとも待ってから離す（待つ順にロックが渡る） */
+  async function race<T, U>(lock: (tx: Db) => Promise<unknown>, first: () => Promise<T>, second: () => Promise<U>) {
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const hold = holder.transaction(async (tx) => {
+      await lock(tx);
+      locked();
+      await released;
+    });
+    await isLocked;
+    // 待ちの確かめで落ちてもロックを離す（離さないと hold が残り、後のテストが止まる）
+    const [p1, p2] = await (async () => {
+      const p1 = settle(first());
+      await waitForWaiters(1);
+      const p2 = settle(second());
+      await waitForWaiters(2);
+      return [p1, p2] as const;
+    })().finally(async () => {
+      release();
+      await hold;
+    });
+    return [await p1, await p2] as const;
+  }
+  const lockUnit = (id: string) => (tx: Db) =>
+    tx.select({ id: settlementUnits.id }).from(settlementUnits).where(eq(settlementUnits.id, id)).for("update");
+
+  it("R の詳細で [P] と P の詳細で [R] を同時: 片方だけ通り、後は衝突。取り消していない R–P の相殺は 1 本", async () => {
+    const partnerId = await seedPartner(seed, { isCustomer: true });
+    created.partners.push(partnerId);
+    const unit = async (side: "receivable" | "payable", amount: number) => {
+      const { id } = await saveSettlementUnit(USER, settlementForm({ side, partnerId, issueDate: "2099-01-31" }), seed);
+      // 相殺上限を 0 より大きくする（伝票を作らずに清算額の列だけ入れる）
+      await seed
+        .update(settlementUnits)
+        .set({ clearingAmount: amount, targetAmount: amount, difference: amount })
+        .where(eq(settlementUnits.id, id));
+      return id;
+    };
+    const r = await unit("receivable", 10000);
+    const p = await unit("payable", 4000);
+    const choose = (db: Db, unitId: string, side: "receivable" | "payable", picked: string) => () =>
+      selectOffsets(
+        USER,
+        SelectOffsetsInput.parse({ unitId, side, version: 1, picked: [picked], memo: null, seenOffsetIds: [] }),
+        db,
+      );
+
+    const [r1, r2] = await race(lockUnit([r, p].sort()[0]), choose(a, r, "receivable", p), choose(b, p, "payable", r));
+
+    expect(r1.ok ? null : r1.error.message).toBeNull();
+    expect(r2.ok ? null : r2.error.message).toBe(CONFLICT_MESSAGE);
+    const live = await seed
+      .select({ id: offsets.id })
+      .from(offsets)
+      .where(and(eq(offsets.receivableUnitId, r), eq(offsets.payableUnitId, p), eq(offsets.cancelled, false)));
+    expect(live).toHaveLength(1);
   });
 });

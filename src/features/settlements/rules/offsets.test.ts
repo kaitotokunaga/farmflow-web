@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CancelOffsetInput,
   offsetCapacity,
   offsetDetailLines,
   offsetDialogCopy,
@@ -10,6 +11,7 @@ import {
   planOffsetSelection,
   rebalanceOffsets,
   rebalanceOffsetsWithRounds,
+  SelectOffsetsInput,
   type OffsetLink,
 } from "./offsets";
 
@@ -174,5 +176,23 @@ describe("文言", () => {
       "相殺後の相手支払対象額 3,500 円",
       "相殺後の請求対象額 9,500 円",
     ]);
+  });
+});
+
+describe("SelectOffsetsInput・CancelOffsetInput", () => {
+  const U = "11111111-1111-4111-8111-111111111111";
+  const P = "22222222-2222-4222-8222-222222222222";
+  const base = { unitId: U, side: "receivable", version: 1, picked: [P], memo: null, seenOffsetIds: [] };
+  it("picked の重複は通さない。空は通す", () => {
+    expect(SelectOffsetsInput.safeParse({ ...base, picked: [P, P] }).success).toBe(false);
+    expect(SelectOffsetsInput.parse({ ...base, picked: [] }).picked).toEqual([]);
+  });
+  it("memo は前後の空白を落とし、空なら null", () => {
+    expect(SelectOffsetsInput.parse({ ...base, memo: "  " }).memo).toBeNull();
+    expect(SelectOffsetsInput.parse({ ...base, memo: " 更新 " }).memo).toBe("更新");
+  });
+  it("取消の入力", () => {
+    const input = { offsetId: P, unitId: U, side: "payable", version: 2 };
+    expect(CancelOffsetInput.parse(input)).toEqual(input);
   });
 });

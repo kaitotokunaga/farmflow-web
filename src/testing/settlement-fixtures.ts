@@ -1,12 +1,14 @@
-// 責務: 請求／支払の結合テストの種（仕入・調整項目の区分）と、保存の入力の組み立て
+// 責務: 請求／支払の結合テストの種（仕入・調整項目の区分・相殺の当事者）と、保存の入力の組み立て
+import { eq } from "drizzle-orm";
+
 import type { DateOnly } from "@/core/primitives";
 import { savePurchase } from "@/features/purchases";
 import { saveSales } from "@/features/sales";
 import { cashEntrySeen, getCashEntryDetail, saveSettlementUnit, SaveSettlementUnitInput } from "@/features/settlements";
 import type { Db } from "@/platform/db/client";
-import { cashAllocations, cashEntries, offsetGenerations, offsets } from "@/platform/db/schema";
+import { cashAllocations, cashEntries, offsetGenerations, offsets, salesLines } from "@/platform/db/schema";
 
-import { lineForm, purchaseForm, seedCategory, seedPartner, USER } from "./purchase-fixtures";
+import { insertSale, lineForm, purchaseForm, seedCategory, seedPartner, USER } from "./purchase-fixtures";
 import { salesForm, salesLine, seedPurchaseLine } from "./sales-fixtures";
 
 /** 種まきの税率区分（標準 10%） */
@@ -167,4 +169,51 @@ export async function seedOffset(
 export async function seenOf(db: Db, entryId: string) {
   const detail = await getCashEntryDetail(entryId, db);
   return detail ? cashEntrySeen(detail) : { seenUnitIds: [], seenRefundIds: [] };
+}
+
+/**
+ * 同じ取引先（得意先かつ仕入先）の請求と支払を作る関数（内税。清算額 = 数量 × 100 円。発行日は year-01-31）。
+ * 支払の quantity が "" なら清算重量が未確定の仕入。partnerId を渡すと別の取引先の支払
+ */
+export async function seedOffsetParties(db: Db, year = "2098") {
+  const c = await seedCategory(db);
+  const weight = await seedCategory(db, { pricingMode: "weight_settlement" });
+  const partnerId = await seedPartner(db, { isCustomer: true });
+  const issueDate = `${year}-01-31`;
+  const receivable = async (quantity: string) => {
+    const [lineId] = await insertSale(
+      db,
+      {
+        documentNumber: `S-${year}01-${crypto.randomUUID().slice(0, 8)}`,
+        salesDate: `${year}-01-05`,
+        customerId: partnerId,
+      },
+      [{ specId: c.specId, sourcePartnerId: null, quantity, unitPriceTaxMode: "inclusive" }],
+    );
+    const [sale] = await db
+      .select({ documentId: salesLines.documentId })
+      .from(salesLines)
+      .where(eq(salesLines.id, lineId));
+    const form = settlementForm({ side: "receivable", partnerId, documentIds: [sale.documentId], issueDate });
+    return (await saveSettlementUnit(USER, form, db)).id;
+  };
+  const payable = async (quantity: string, partner = partnerId) => {
+    const p = await savePurchase(
+      USER,
+      purchaseForm({
+        categoryId: quantity === "" ? weight.categoryId : c.categoryId,
+        partnerId: partner,
+        purchaseDate: `${year}-01-10`,
+        lines: [
+          quantity === ""
+            ? lineForm({ specId: weight.specId, pricingMode: "weight_settlement", quantity: "", grossQuantity: "40" })
+            : lineForm({ specId: c.specId, quantity, unitPrice: "100", unitPriceTaxMode: "inclusive" }),
+        ],
+      }),
+      db,
+    );
+    const form = settlementForm({ side: "payable", partnerId: partner, documentIds: [p.id], issueDate });
+    return (await saveSettlementUnit(USER, form, db)).id;
+  };
+  return { partnerId, receivable, payable, categories: [c, weight] };
 }

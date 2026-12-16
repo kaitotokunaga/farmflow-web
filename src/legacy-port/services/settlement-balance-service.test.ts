@@ -1,7 +1,6 @@
 // 責務: 請求／支払の対象額・三軸ステータス・相殺／繰越・取消を固定する。WinUI 版 SettlementBalanceTests（FarmFlow.Domain.Tests/SettlementBalanceTests.cs）の移植。
 //       入出金の状態・超過外しの 6 件と CashDisplayAndNotificationTests の 8 行は 2026-12-15 に features/settlements/rules へ移して消した（台帳）
 import { describe, expect, it } from "vitest";
-import { addDays } from "@/core/date-only";
 import { Decimal } from "@/core/decimal";
 import {
   CashDisplayStatus,
@@ -383,47 +382,6 @@ describe("SettlementBalanceTests", () => {
     expect(kept).not.toBeNull();
     expect(kept!.isCancelled).toBe(true);
     expect(kept!.cancelledAt).not.toBeNull();
-  });
-
-  it("Apply_offset_selections_keeps_logical_id_and_cancels_deselected", () => {
-    const store = C.create();
-    const { receivable, payable } = offsetPair(store);
-    const date = "2026-08-10";
-    SettlementBalanceService.applyOffsetSelections(
-      store,
-      unitOf(store, receivable.id),
-      [{ counterpartUnitId: payable.id, amount: 3000 }],
-      date,
-      C.CustomerId,
-      null,
-    );
-
-    const offsets = SettlementBalanceService.findOffsetEntries(store, unitOf(store, receivable.id));
-    expect(offsets).toHaveLength(1);
-    const offsetId = offsets[0].id;
-
-    SettlementBalanceService.applyOffsetSelections(
-      store,
-      unitOf(store, receivable.id),
-      [{ counterpartUnitId: payable.id, amount: 3000 }],
-      addDays(date, 1),
-      C.CustomerId,
-      "更新",
-    );
-
-    const kept = store.findSettlement(offsetId);
-    expect(kept).not.toBeNull();
-    expect(kept!.isCancelled).toBe(false);
-    const again = SettlementBalanceService.findOffsetEntries(store, unitOf(store, receivable.id));
-    expect(again.map((e) => e.id)).toEqual([offsetId]);
-    expect(kept!.memo).toBe("更新");
-    expect(kept!.entryDate).toBe(addDays(date, 1));
-    expect(store.offsetGenerations.some((g) => g.entryId === offsetId)).toBe(true);
-
-    SettlementBalanceService.applyOffsetSelections(store, unitOf(store, receivable.id), [], date, C.CustomerId, null);
-
-    expect(store.findSettlement(offsetId)!.isCancelled).toBe(true);
-    expect(SettlementBalanceService.findOffsetEntries(store, unitOf(store, receivable.id))).toHaveLength(0);
   });
 
   // ---- 後半（Task 7）: 入出金・預り・返金 ----
