@@ -488,6 +488,25 @@ describe("交付の据え置き（keepDeliveryOf）", () => {
     });
   });
 
+  test("相殺の相手が変わった（offsetsChangedOf）元は、相殺額が同じでも keepDeliveryOf に入っていて再交付必要", async () => {
+    await withRollback(async (db) => {
+      const x = await carriedPair(db);
+      await runInTransaction(db, USER, async (tx) =>
+        rebalanceAndWrite(tx, await lockSettlementScope(tx, [x.A, x.B]), {
+          operatedUnitId: x.B,
+          keepDeliveryOf: [x.A],
+          offsetsChangedOf: [x.A],
+        }),
+      );
+      expect(await unitRow(db, x.A)).toMatchObject({
+        offsetAmount: 0,
+        carryoverAmount: -3500,
+        targetAmount: 0,
+        deliveryStatus: "needs_redelivery",
+      });
+    });
+  });
+
   test("同じ操作で相殺額が変わった元は据え置かない: 繰越 A → B 6,000 を取り消すと相殺 A–P が 8,000 に増え、A は再交付必要", async () => {
     await withRollback(async (db) => {
       const s = await seedOffsetParties(db);

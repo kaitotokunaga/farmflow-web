@@ -56,7 +56,7 @@ describe("lockSettlementScope", () => {
   test("carryoverNeighbors: 種の繰越の隣を種に足してから成分を読む。無ければ種の成分だけ", async () => {
     await withRollback(async (db) => {
       const s = await setup(db);
-      // 繰越 R1 → R2' と、R1 の相殺 R1–P1（setup）。R2' は相殺を持たない別の請求
+      // 繰越 R1 → b と、R1 の相殺 R1–P1（setup）。b は相殺を持たない別の請求
       const b = (
         await saveSettlementUnit(
           USER,

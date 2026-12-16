@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 
 import type { Db } from "@/platform/db/client";
 import { carryovers, offsetGenerations, settlementUnits } from "@/platform/db/schema";
+import { NOT_FOUND_MESSAGE } from "@/platform/errors";
 import { CANCEL_MARK } from "@/platform/tx/cancel-mark";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { USER } from "@/testing/purchase-fixtures";
@@ -55,6 +56,22 @@ describe("liveDifference", () => {
       expect(d).toBe(4500);
     });
   });
+
+  test("トークンの外の id は例外、行が無ければ not_found", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const R = await s.receivable("100");
+      const P = await s.payable("40");
+      await expect(
+        runInTransaction(db, USER, async (tx) => liveDifference(tx, await lockSettlementScope(tx, [R]), P)),
+      ).rejects.toThrow("ロックしていない請求／支払を書こうとした");
+      // 無い id もトークンには入る（lockSettlementScope は無い種で止めない）
+      const missing = crypto.randomUUID();
+      await expect(
+        runInTransaction(db, USER, async (tx) => liveDifference(tx, await lockSettlementScope(tx, [missing]), missing)),
+      ).rejects.toThrow(NOT_FOUND_MESSAGE);
+    });
+  });
 });
 
 describe("readCarryoverLinks", () => {
@@ -99,14 +116,13 @@ describe("readCarryoverLinks", () => {
       });
 
       const links = await readCarryoverLinks(db, { partnerId: s.partnerId, side: "receivable" });
-      const [a, b] = [late1, late2].sort();
-      const amountOf = { [late1]: 100, [late2]: 300 };
-      const fromOf = { [late1]: r1, [late2]: r3 };
-      expect(links).toEqual([
-        { id: early, fromUnitId: r2, toUnitId: to, amount: 200, date: "2098-02-01" },
-        { id: a, fromUnitId: fromOf[a], toUnitId: to, amount: amountOf[a], date: "2098-02-05" },
-        { id: b, fromUnitId: fromOf[b], toUnitId: to, amount: amountOf[b], date: "2098-02-05" },
-      ]);
+      // 並び: 日付の早い early が先、同じ日の 2 本は id の順。取り消した 1 本と payable の 1 本は出ない
+      expect(links.map((l) => l.id)).toEqual([early, ...[late1, late2].sort()]);
+      // 中身は id で引いて確かめる
+      const byId = new Map(links.map((l) => [l.id, l]));
+      expect(byId.get(early)).toEqual({ id: early, fromUnitId: r2, toUnitId: to, amount: 200, date: "2098-02-01" });
+      expect(byId.get(late1)).toEqual({ id: late1, fromUnitId: r1, toUnitId: to, amount: 100, date: "2098-02-05" });
+      expect(byId.get(late2)).toEqual({ id: late2, fromUnitId: r3, toUnitId: to, amount: 300, date: "2098-02-05" });
     });
   });
 });
