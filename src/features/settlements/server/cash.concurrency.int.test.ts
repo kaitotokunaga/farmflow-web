@@ -586,6 +586,41 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
 
   // ---- 4a: 相殺のある入金の取消（Task 7）----
 
+  it("請求 U に入金 E小（5,000 のうち 2,000）と E大（3,000 全部）。返金 1,000 が E小 を待つ間に E大 を取消: どちらも通る（③が E小 → E大 の順に取るので、返金と待ちの輪にならない）", async () => {
+    const s = await seedCustomer();
+    const { unitId } = await s.invoice("100");
+    // 返金（lockPartnerSources）は請求／支払を取らずに入金を ID 昇順で取る。取消が E大 だけを先に取ると、後の lockAllocatedEntries の E小 と輪になる
+    const [small, big] = [crypto.randomUUID(), crypto.randomUUID()].sort();
+    for (const [id, amount, allocated] of [
+      [small, 5000, 2000],
+      [big, 3000, 3000],
+    ] as const) {
+      await seed
+        .insert(cashEntries)
+        .values({ id, side: "receivable", partnerId: s.customerId, entryDate: "2099-02-01", amount });
+      await seed.insert(cashAllocations).values({
+        side: "receivable",
+        cashEntryId: id,
+        settlementUnitId: unitId,
+        amount: allocated,
+        allocationDate: "2099-02-01",
+      });
+    }
+
+    const [r1, r2] = await race(
+      lockEntry(small),
+      () => refund(a, s.customerId, 1000),
+      () => cancel(b, big),
+    );
+
+    expect([message(r1), message(r2)]).toEqual([null, null]);
+    expect((await seed.select().from(cashEntries).where(eq(cashEntries.id, big)))[0].cancelled).toBe(true);
+    expect(await unitRow(unitId)).toMatchObject({ allocatedTotal: 2000 });
+    const balances = await balancesOf(s.customerId);
+    expect(balances.find((e) => e.cashEntryId === small)?.unallocatedAmount).toBe(2000);
+    expect(balances.every((e) => e.unallocatedAmount >= 0)).toBe(true);
+  });
+
   for (const editFirst of [true, false]) {
     it(`相殺 R–P（P の出金 1,000 で P の上限 3,000）で、R の販売の 100 → 90 の保存と P の出金の取消を同時（${editFirst ? "保存" : "取消"}が先）: どちらも通り、相殺は P の上限 4,000`, async () => {
       const s = await seedCustomer();
