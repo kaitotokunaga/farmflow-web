@@ -261,19 +261,21 @@ function SettlementFormBody({
         allocations: unit?.allocations ?? [],
       }).state
     : null;
-  // 繰越の受入・払出の行は保存済みの繰越から（設計 §4.7）
+  // 繰越の受入・払出の行は保存済みの繰越から（設計 §4.7）。新規は無し
   const carryoverRows = unit?.carryovers ?? [];
-  const carryover = carryoverSummaryLines(
-    unit?.id ?? "",
-    carryoverRows.map((c) => ({
-      id: c.id,
-      fromUnitId: c.direction === "in" ? c.counterpartId : unit!.id,
-      toUnitId: c.direction === "in" ? unit!.id : c.counterpartId,
-      amount: c.amount,
-      date: c.date,
-    })),
-    (id) => carryoverRows.find((c) => c.counterpartId === id)?.counterpartNumber ?? null,
-  );
+  const carryover = unit
+    ? carryoverSummaryLines(
+        unit.id,
+        carryoverRows.map((c) => ({
+          id: c.id,
+          fromUnitId: c.direction === "in" ? c.counterpartId : unit.id,
+          toUnitId: c.direction === "in" ? unit.id : c.counterpartId,
+          amount: c.amount,
+          date: c.date,
+        })),
+        (id) => carryoverRows.find((c) => c.counterpartId === id)?.counterpartNumber ?? null,
+      )
+    : { receive: [], payout: [] };
   const lines =
     close && preview
       ? summaryLines({ ...close, state: preview }, cashCarryoverApplied(unit?.allocations ?? []), carryover)
@@ -576,7 +578,7 @@ function SettlementFormBody({
               aria-invalid={!!errors.fields.partnerId}
               // 充当・相殺・繰越のある請求／支払は取引先を変えられない（サーバーも止める）
               disabled={
-                unit !== null && (unit.allocations.length > 0 || unit.offsets.length > 0 || unit.carryoverAmount !== 0)
+                unit !== null && (unit.allocations.length > 0 || unit.offsets.length > 0 || unit.carryovers.length > 0)
               }
               onChange={(e) => selectPartner(e.target.value)}
             >
@@ -688,7 +690,7 @@ function SettlementFormBody({
         onRemove={(key) => setRows((rs) => rs.filter((r) => r.key !== key))}
       />
 
-      <CarryoverCard side={side} rows={carryoverRows} />
+      <CarryoverCard side={side} rows={carryoverRows} saved={unit !== null} />
       <OffsetCard
         side={side}
         rows={unit?.offsets ?? []}

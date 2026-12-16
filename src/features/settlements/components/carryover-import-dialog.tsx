@@ -77,7 +77,7 @@ export function CarryoverImportDialog({
 
   return (
     <Dialog open onOpenChange={(next) => !next && !pending && onClose()}>
-      <DialogContent className={cn(FULL_SCREEN_ON_MOBILE, "sm:max-w-xl")}>
+      <DialogContent className={cn(FULL_SCREEN_ON_MOBILE, "sm:max-w-xl md:max-h-[85svh]")}>
         <BusyOverlay show={pending} label={CARRYOVER_COPY.busy} />
         <DialogHeader>
           <DialogTitle>{CARRYOVER_COPY.dialogTitle}</DialogTitle>

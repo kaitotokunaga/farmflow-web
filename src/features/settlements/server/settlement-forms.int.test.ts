@@ -1,5 +1,5 @@
 // 責務: 請求／支払の詳細の読み取り（候補・詳細のデータ・要精算の確認）と入出金の内容の結合テスト（設計 §6.3・§4.9）。日付は 2093 年（入出金の内容は 2098 年）
-import { and, eq, inArray, lt } from "drizzle-orm";
+import { and, eq, lt } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
 import { deletePurchase, saveHarvest } from "@/features/purchases";
@@ -683,23 +683,23 @@ describe("getSettlementForm の繰越の候補（設計 §4.5・§6.1）", () =>
       await (await seedOffsetParties(db)).receivable("10", { issueDate: "2098-07-31" });
       // 差額は列の値（今の値 3,500 とずらす）
       await db.update(settlementUnits).set({ difference: 1234 }).where(eq(settlementUnits.id, A));
+      // 同じ発行日の 2 件は、後から作った A2 の番号を小さくする（Ordinal で "R-10" < "R-9"）
+      const prefix = `T${crypto.randomUUID().slice(0, 8)}`;
+      await db
+        .update(settlementUnits)
+        .set({ unitNumber: `${prefix}-9` })
+        .where(eq(settlementUnits.id, A));
+      await db
+        .update(settlementUnits)
+        .set({ unitNumber: `${prefix}-10` })
+        .where(eq(settlementUnits.id, A2));
 
       const unit = (await getSettlementForm("receivable", B, db))!.unit!;
-      const rows = await db
-        .select()
-        .from(settlementUnits)
-        .where(inArray(settlementUnits.id, [A0, A, A2]));
-      const expected = rows
-        .sort((a, b) =>
-          a.issueDate === b.issueDate ? (a.unitNumber < b.unitNumber ? -1 : 1) : a.issueDate < b.issueDate ? -1 : 1,
-        )
-        .map((u) => u.id);
-      expect(unit.carryoverCandidates.map((c) => c.unitId)).toEqual(expected);
-      expect(expected[0]).toBe(A0);
-      const a = rows.find((u) => u.id === A)!;
+      expect(unit.carryoverCandidates.map((c) => c.unitId)).toEqual([A0, A2, A]);
+      const [a] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, A));
       expect(unit.carryoverCandidates.find((c) => c.unitId === A)).toEqual({
         unitId: A,
-        unitNumber: a.unitNumber,
+        unitNumber: `${prefix}-9`,
         name: a.name,
         difference: 1234,
       });
