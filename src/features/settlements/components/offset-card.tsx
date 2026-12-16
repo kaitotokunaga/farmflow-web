@@ -2,6 +2,7 @@
 
 // 責務: 請求／支払の詳細の相殺情報のカード（設計 §6.1・§4.4、WinUI Detail.xaml:442-464・Detail.xaml.cs:2104-2245）。行を開くと相殺内容と［取り消す］
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
@@ -13,9 +14,17 @@ import { formatYen } from "@/core/decimal";
 import type { ActionResult } from "@/platform/action-result";
 
 import { CASH_MESSAGES } from "../rules/cash";
-import { cancelOffsetCopy, OFFSET_COPY, offsetDetailLines, offsetErrorCopy } from "../rules/offsets";
+import {
+  cancelOffsetCopy,
+  counterpartDetailHref,
+  OFFSET_COPY,
+  offsetDetailLines,
+  offsetErrorCopy,
+} from "../rules/offsets";
 import type { Side } from "../rules/settlement-close";
 import type { OffsetCardRow } from "../server/settlement-forms";
+
+const REASON_ID = "offset-select-reason";
 
 export function OffsetCard({
   side,
@@ -72,16 +81,23 @@ export function OffsetCard({
           variant="outline"
           size="sm"
           disabled={!saved || !canSelect || pending}
+          aria-describedby={!saved || note ? REASON_ID : undefined}
           onClick={onSelect}
         >
           {OFFSET_COPY.select}
         </Button>
       </div>
       {!saved ? (
-        <p className="py-2 text-sm text-muted-foreground">{OFFSET_COPY.newHint}</p>
+        <p id={REASON_ID} className="py-2 text-sm text-muted-foreground">
+          {OFFSET_COPY.newHint}
+        </p>
       ) : (
         <>
-          {note && <p className="text-sm whitespace-pre-wrap text-muted-foreground">{note}</p>}
+          {note && (
+            <p id={REASON_ID} className="text-sm whitespace-pre-wrap text-muted-foreground">
+              {note}
+            </p>
+          )}
           {rows.length === 0 ? (
             <p className="py-2 text-sm text-muted-foreground">{OFFSET_COPY.noEntries}</p>
           ) : (
@@ -99,7 +115,7 @@ export function OffsetCard({
                       {open ? <ChevronDownIcon className="size-4" /> : <ChevronRightIcon className="size-4" />}
                       {/* スマホは「番号 名前 / 額」の 2 行 */}
                       <span className="flex flex-1 flex-col tabular-nums sm:flex-row sm:items-center">
-                        <span className="sm:flex-1">
+                        <span className="whitespace-pre-wrap sm:flex-1">
                           {o.counterpartNumber}
                           {"  "}
                           {o.counterpartName}
@@ -126,7 +142,13 @@ export function OffsetCard({
                           <dt>メモ</dt>
                           <dd className="text-right break-all">{o.memo ?? OFFSET_COPY.memoNone}</dd>
                         </dl>
-                        <div className="flex justify-end">
+                        <div className="flex items-center justify-between gap-2">
+                          <Link
+                            href={counterpartDetailHref(side, o.counterpartId)}
+                            className="text-primary underline-offset-4 hover:underline"
+                          >
+                            {OFFSET_COPY.openCounterpart}
+                          </Link>
                           <Button
                             type="button"
                             variant="outline"

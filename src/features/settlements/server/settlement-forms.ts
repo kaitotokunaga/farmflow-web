@@ -1,4 +1,4 @@
-// 責務: 請求／支払の詳細の読み取り（画面の値・対象取引の候補・要精算の確認）と入金／出金の内容。設計 §6.3・§4.9
+// 責務: 請求／支払の詳細の読み取り（画面の値・対象取引の候補・要精算の確認・相殺のカードと選択のダイアログの値）と入金／出金の内容。設計 §6.3・§4.9
 import "server-only";
 
 import { and, asc, desc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
@@ -146,18 +146,36 @@ async function readOffsetView(db: Db, unit: UnitRow) {
 
   const own = touching(unit.id);
   const linked = new Set(own.map((o) => counterpartOf(o, unit.id)));
-  const rows: OffsetCardRow[] = own.map((o) => {
-    const c = others.find((u) => u.id === counterpartOf(o, unit.id))!;
-    return {
-      id: o.offsetId,
-      counterpartId: c.id,
-      counterpartNumber: c.unitNumber,
-      counterpartName: c.name,
-      counterpartTargetBefore: c.clearingAmount,
-      amount: o.amount,
-      memo: o.memo,
-      date: o.offsetDate,
-    };
+  // 相手は候補（同じ取引先）から探さず直接読む。切替で入った旧データで取引先が違っても行を出す
+  const counterpartIds = [...linked];
+  const counterparts =
+    counterpartIds.length === 0
+      ? []
+      : await db
+          .select({
+            id: settlementUnits.id,
+            unitNumber: settlementUnits.unitNumber,
+            name: settlementUnits.name,
+            clearingAmount: settlementUnits.clearingAmount,
+          })
+          .from(settlementUnits)
+          .where(inArray(settlementUnits.id, counterpartIds));
+  const rows: OffsetCardRow[] = own.flatMap((o) => {
+    const c = counterparts.find((u) => u.id === counterpartOf(o, unit.id));
+    // 外部キーがあるので無いことは無い（型のため）
+    if (!c) return [];
+    return [
+      {
+        id: o.offsetId,
+        counterpartId: c.id,
+        counterpartNumber: c.unitNumber,
+        counterpartName: c.name,
+        counterpartTargetBefore: c.clearingAmount,
+        amount: o.amount,
+        memo: o.memo,
+        date: o.offsetDate,
+      },
+    ];
   });
 
   const picked = others

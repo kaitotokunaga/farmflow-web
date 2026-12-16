@@ -120,8 +120,13 @@ export const OFFSET_COPY = {
   // Web 版のみ（清算重量未確定の相手は選べない。サーバーも衝突で止める）
   weightUnconfirmed: "清算重量未確定のため選べません。",
   afterSave: "保存してから相殺を変えられます",
+  openCounterpart: "相手の詳細を開く",
   weightUnconfirmedLinked: "清算重量未確定のため選べません。［更新］するとこの相殺は取り消されます。",
 } as const;
+
+/** カードの行の相手の詳細（請求は /invoices、支払は /payments） */
+export const counterpartDetailHref = (side: Side, counterpartId: string): string =>
+  `${otherSide(side) === "receivable" ? "/invoices" : "/payments"}/${counterpartId}`;
 
 export const offsetDialogCopy = (side: Side) => ({
   ...OFFSET_COPY,

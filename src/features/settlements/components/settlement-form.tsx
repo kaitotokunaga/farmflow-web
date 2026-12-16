@@ -37,7 +37,7 @@ import {
   settleWithCash,
 } from "../rules/cash";
 import { cashCarryoverApplied } from "../rules/carryover";
-import { OFFSET_COPY } from "../rules/offsets";
+import { CancelOffsetInput, OFFSET_COPY } from "../rules/offsets";
 import { closeSettlement } from "../rules/settlement-close";
 import {
   CANNOT_UNINVOICE,
@@ -102,12 +102,7 @@ type Props = {
   postCash: PostCash;
   applyBalance: ApplyBalance;
   selectOffsets: SelectOffsets;
-  cancelOffset: (input: {
-    offsetId: string;
-    unitId: string;
-    side: "receivable" | "payable";
-    version: number;
-  }) => Promise<ActionResult<{ version: number }>>;
+  cancelOffset: (input: z.input<typeof CancelOffsetInput>) => Promise<ActionResult<{ version: number }>>;
   /** 一覧の条件（検証済み）。戻る・削除のあとに一覧へ渡して条件を残す */
   listQuery?: string;
 };
@@ -419,11 +414,11 @@ function SettlementFormBody({
   const [offsetOpen, setOffsetOpen] = useState(false);
   // 相殺の選択・取消で額が変わると版が上がって画面を作り直すので、直しかけの間は押させない（交付の切替と同じ）
   const offsetWeightBlocked = side === "payable" && !!unit?.amountUnconfirmed;
-  const offsetNote = offsetWeightBlocked
-    ? `${payableWeightBlocked("相殺").title}\n${payableWeightBlocked("相殺").caption}`
-    : dirty
-      ? OFFSET_COPY.afterSave
-      : null;
+  const weightCopy = offsetWeightBlocked ? payableWeightBlocked("相殺") : null;
+  const offsetNote =
+    [weightCopy && `${weightCopy.title}\n${weightCopy.fact}\n${weightCopy.caption}`, dirty && OFFSET_COPY.afterSave]
+      .filter(Boolean)
+      .join("\n") || null;
   const [applyOpen, setApplyOpen] = useState(false);
 
   /** 未確定の支払は画面が先に止める（サーバーの文言に頼らない）。判定は保存済みの所属（WinUI と同じ。下書きの対象取引ではない） */
@@ -528,8 +523,10 @@ function SettlementFormBody({
               id="unit-partner"
               value={header.partnerId}
               aria-invalid={!!errors.fields.partnerId}
-              // 充当のある請求／支払は取引先を変えられない（サーバーも止める）
-              disabled={(unit?.allocations.length ?? 0) > 0}
+              // 充当・相殺・繰越のある請求／支払は取引先を変えられない（サーバーも止める）
+              disabled={
+                unit !== null && (unit.allocations.length > 0 || unit.offsets.length > 0 || unit.carryoverAmount !== 0)
+              }
               onChange={(e) => selectPartner(e.target.value)}
             >
               <option value="">（選択）</option>

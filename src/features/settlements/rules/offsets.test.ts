@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   CancelOffsetInput,
+  counterpartDetailHref,
   offsetCapacity,
   offsetDetailLines,
   offsetDialogCopy,
@@ -238,5 +239,12 @@ describe("SelectOffsetsInput・CancelOffsetInput", () => {
   it("取消の入力", () => {
     const input = { offsetId: P, unitId: U, side: "payable", version: 2 };
     expect(CancelOffsetInput.parse(input)).toEqual(input);
+  });
+});
+
+describe("counterpartDetailHref", () => {
+  it("請求の行の相手は支払の詳細、支払の行の相手は請求の詳細", () => {
+    expect(counterpartDetailHref("receivable", "x")).toBe("/payments/x");
+    expect(counterpartDetailHref("payable", "y")).toBe("/invoices/y");
   });
 });

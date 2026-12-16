@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { formatYen } from "@/core/decimal";
 import { cn } from "@/lib/utils";
 import type { ActionResult } from "@/platform/action-result";
+import { NOT_FOUND_MESSAGE } from "@/platform/errors";
 
 import {
   offsetDialogCopy,
@@ -83,8 +84,8 @@ export function OffsetSelectDialog({
       if (r.ok) return onClose();
       const e = offsetErrorCopy("select", r.error);
       toast.error(e.title, { description: e.description });
-      // 衝突は古い候補のまま開いておかない（閉じて読み直す）
-      if (r.error.code === "conflict") {
+      // 衝突・相手が見つからないは古い候補のまま開いておかない（閉じて読み直す）
+      if (r.error.code === "conflict" || r.error.message === NOT_FOUND_MESSAGE) {
         onClose();
         router.refresh();
       }
@@ -98,11 +99,14 @@ export function OffsetSelectDialog({
         <DialogHeader>
           <DialogTitle>{copy.dialogTitle}</DialogTitle>
         </DialogHeader>
-        <div className="flex flex-col gap-1 tabular-nums">
-          <p>{offsetHeaderText(dialog.clearingAmount, ownRoom)}</p>
-          <p>{copy.total(totals.total)}</p>
-          <p>{copy.remaining(totals.remaining)}</p>
-        </div>
+        {/* 相手が 0 件なら文言だけ（WinUI） */}
+        {candidates.length > 0 && (
+          <div className="flex flex-col gap-1 tabular-nums">
+            <p>{offsetHeaderText(dialog.clearingAmount, ownRoom)}</p>
+            <p>{copy.total(totals.total)}</p>
+            <p>{copy.remaining(totals.remaining)}</p>
+          </div>
+        )}
         <div className="-mx-4 flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4">
           {empty && <p className="text-muted-foreground">{empty}</p>}
           {candidates.map((c) => {
@@ -118,7 +122,7 @@ export function OffsetSelectDialog({
                     onCheckedChange={() => toggle(c.unitId)}
                   />
                   <label htmlFor={`offset-${c.unitId}`} className="flex flex-1 flex-col tabular-nums">
-                    <span>{offsetRowText(c)}</span>
+                    <span className="whitespace-pre-wrap">{offsetRowText(c)}</span>
                     {c.amountUnconfirmed && (
                       <span className="text-sm text-muted-foreground">
                         {c.linked ? copy.weightUnconfirmedLinked : copy.weightUnconfirmed}

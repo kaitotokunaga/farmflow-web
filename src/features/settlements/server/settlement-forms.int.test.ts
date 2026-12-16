@@ -473,4 +473,81 @@ describe("getSettlementForm の相殺（設計 §6.1・§6.2）", () => {
       expect(candidates.find((c) => c.unitId === unconfirmed)).toMatchObject({ linked: true, amountUnconfirmed: true });
     });
   });
+
+  test("支払の詳細から: 行は相手の請求、候補は請求（番号の降順）、自分の残枠は支払の相殺上限", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const { partnerId } = s;
+      const P = await s.payable("40");
+      const R = await s.receivable("100");
+      const R2 = await s.receivable("10");
+      await seedOffset(db, {
+        partnerId,
+        receivableUnitId: R,
+        payableUnitId: P,
+        amount: 1500,
+        offsetDate: "2098-02-05",
+        memo: "p",
+      });
+
+      const unit = (await getSettlementForm("payable", P, db))!.unit!;
+      const [rRow] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, R));
+      expect(unit.offsets).toEqual([
+        {
+          id: expect.any(String),
+          counterpartId: R,
+          counterpartNumber: rRow.unitNumber,
+          counterpartName: rRow.name,
+          counterpartTargetBefore: 10000,
+          amount: 1500,
+          memo: "p",
+          date: "2098-02-05",
+        },
+      ]);
+      expect(unit.offsetDialog).toMatchObject({ clearingAmount: 4000, ownRoom: 4000 });
+      const candidates = unit.offsetDialog.candidates;
+      expect(new Set(candidates.map((c) => c.unitId))).toEqual(new Set([R, R2]));
+      expect(candidates.map((c) => c.unitNumber)).toEqual(
+        candidates
+          .map((c) => c.unitNumber)
+          .sort()
+          .reverse(),
+      );
+      expect(candidates.find((c) => c.unitId === R)).toMatchObject({
+        room: 10000,
+        linked: true,
+        amountUnconfirmed: false,
+        documents: [expect.stringMatching(/^2098\/01\/05 {2}· {2}合計 /)],
+      });
+    });
+  });
+
+  test("旧データ: 相手が別の取引先の相殺も行に出る（落ちない）。相手が削除済みの相殺は出ない", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const { partnerId } = s;
+      const R = await s.receivable("100");
+      const foreign = await s.payable("20", await seedPartner(db));
+      await seedOffset(db, {
+        partnerId,
+        receivableUnitId: R,
+        payableUnitId: foreign,
+        amount: 2000,
+        offsetDate: "2098-02-05",
+      });
+      const voided = await s.payable("10");
+      await seedOffset(db, {
+        partnerId,
+        receivableUnitId: R,
+        payableUnitId: voided,
+        amount: 1000,
+        offsetDate: "2098-02-06",
+      });
+      await db.update(settlementUnits).set({ voidedAt: new Date() }).where(eq(settlementUnits.id, voided));
+
+      const unit = (await getSettlementForm("receivable", R, db))!.unit!;
+      expect(unit.offsets).toMatchObject([{ counterpartId: foreign, counterpartTargetBefore: 2000, amount: 2000 }]);
+      expect(unit.offsetDialog.candidates.map((c) => c.unitId)).toEqual([]);
+    });
+  });
 });
