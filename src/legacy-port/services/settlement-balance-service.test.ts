@@ -2,18 +2,16 @@
 //       入出金の状態・超過外しの 6 件と CashDisplayAndNotificationTests の 8 行は 2026-12-15 に features/settlements/rules へ移して消した（台帳）
 import { describe, expect, it } from "vitest";
 import { Decimal } from "@/core/decimal";
-import { SettlementEntryKind, SettlementUnitKind } from "../enums/domain-enums";
-import { createSettlementEntry, createSettlementUnit } from "../entities/inventory-and-settlements";
+import { SettlementUnitKind } from "../enums/domain-enums";
+import { createSettlementUnit } from "../entities/inventory-and-settlements";
 import type { SettlementUnit } from "../entities/inventory-and-settlements";
 import type { InMemoryAppDataStore } from "../store/in-memory-app-data-store";
-import { purchase, sale, standardLine, TestCatalog } from "../testing/test-catalog";
+import { purchase, standardLine, TestCatalog } from "../testing/test-catalog";
 
 type Store = InMemoryAppDataStore;
 const D = (n: number) => Decimal.fromInt(n);
 const C = TestCatalog;
 
-const saleOf = (s: Store, date: string, number: string, qty: number, price: number, amount: number) =>
-  sale(s.newId, date, C.CustomerId, number, C.PotatoSpecId, D(qty), price, amount);
 const purchaseOf = (s: Store, date: string, number: string, qty: number, price: number, amount: number) =>
   purchase(
     s.newId,
@@ -27,82 +25,7 @@ const newUnit = (s: Store, kind: SettlementUnitKind, partnerId: string, document
   createSettlementUnit({ id: s.newId(), kind, partnerId, issueDate: "2026-08-01", name: "test", documentIds });
 const unitOf = (s: Store, id: string) => s.findSettlementUnit(id)!;
 
-/** 売上 10000・仕入 5000 と、それぞれの請求／支払（相殺のテストの共通） */
-function offsetPair(s: Store) {
-  const sl = saleOf(s, "2026-08-01", "S-202608-001", 100, 100, 10000);
-  s.upsertSales(sl);
-  const p = purchaseOf(s, "2026-08-01", "P-202608-001", 50, 100, 5000);
-  s.upsertPurchase(p);
-  const receivable = newUnit(s, SettlementUnitKind.Receivable, C.CustomerId, [sl.id]);
-  const payable = newUnit(s, SettlementUnitKind.Payable, C.SupplierId, [p.id]);
-  s.upsertSettlementUnit(receivable);
-  s.upsertSettlementUnit(payable);
-  return { sale: sl, purchase: p, receivable, payable };
-}
-
 describe("SettlementBalanceTests", () => {
-  it("Void_unit_cancels_offset_and_carryover_without_removing_rows", () => {
-    const store = C.create();
-    const { receivable, payable } = offsetPair(store);
-    const offsetId = store.newId();
-    store.upsertSettlement(
-      createSettlementEntry({
-        id: offsetId,
-        kind: SettlementEntryKind.Offset,
-        entryDate: "2026-08-10",
-        primaryPartnerId: C.CustomerId,
-        amount: 2000,
-        receivableUnitId: receivable.id,
-        payableUnitId: payable.id,
-      }),
-    );
-    const carryoverId = store.newId();
-    store.upsertSettlement(
-      createSettlementEntry({
-        id: carryoverId,
-        kind: SettlementEntryKind.Carryover,
-        entryDate: "2026-08-10",
-        primaryPartnerId: C.CustomerId,
-        amount: 500,
-        carryoverToUnitId: receivable.id,
-        receivableUnitId: receivable.id,
-      }),
-    );
-
-    store.removeSettlementUnit(receivable.id);
-
-    const offset = store.findSettlement(offsetId);
-    expect(offset).not.toBeNull();
-    expect(offset!.isCancelled).toBe(true);
-    expect(offset!.cancelledAt).not.toBeNull();
-    const carryover = store.findSettlement(carryoverId);
-    expect(carryover).not.toBeNull();
-    expect(carryover!.isCancelled).toBe(true);
-    expect(store.findSettlementUnit(receivable.id)).toBeNull();
-    expect(store.findSettlementUnit(payable.id)).not.toBeNull();
-  });
-
-  it("Remove_settlement_cancels_instead_of_deleting", () => {
-    const store = C.create();
-    const id = store.newId();
-    store.upsertSettlement(
-      createSettlementEntry({
-        id,
-        kind: SettlementEntryKind.Carryover,
-        entryDate: "2026-08-10",
-        primaryPartnerId: C.CustomerId,
-        amount: 100,
-      }),
-    );
-
-    store.removeSettlement(id);
-
-    const kept = store.findSettlement(id);
-    expect(kept).not.toBeNull();
-    expect(kept!.isCancelled).toBe(true);
-    expect(kept!.cancelledAt).not.toBeNull();
-  });
-
   describe("Web 版のみ", () => {
     it("fk_linked_documents_follow_ef_rule", () => {
       // 前の状態が rev 1・DocumentIds [p1]、DB の紐づきは [p1, p2]

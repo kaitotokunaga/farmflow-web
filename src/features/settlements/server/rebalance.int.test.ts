@@ -249,7 +249,7 @@ describe("締め直しと再充当", () => {
     });
   });
 
-  test("相殺のある請求の保存も伝票からの締め直しも「まだ直せません」で止まらない", async () => {
+  test("相殺のある請求の保存も伝票からの締め直しも止まらない", async () => {
     await withRollback(async (db) => {
       const x = await deliveredPair(db);
       await saveSettlementUnit(USER, x.rForm({ id: x.R, version: 2, name: "名称を変えた" }), db);
@@ -258,7 +258,7 @@ describe("締め直しと再充当", () => {
     });
   });
 
-  test("繰越のある請求の保存は通り、対象額に繰越が入る。繰越のある請求の削除は今の文言で止まる", async () => {
+  test("繰越のある請求の保存は通り、対象額に繰越が入る。繰越のある請求の削除も通り、繰越は取消", async () => {
     await withRollback(async (db) => {
       const x = await pair(db);
       const other = await saveSettlementUnit(
@@ -280,9 +280,10 @@ describe("締め直しと再充当", () => {
         carryoverAmount: 100,
         targetAmount: 10100,
       });
-      await expect(voidSettlementUnit(USER, { id: x.R, version: 2 }, db)).rejects.toThrow(
-        "相殺・繰越のある請求は、まだ直せません。",
-      );
+      await voidSettlementUnit(USER, { id: x.R, version: 2 }, db);
+      expect(
+        await db.select({ cancelled: carryovers.cancelled }).from(carryovers).where(eq(carryovers.toUnitId, x.R)),
+      ).toEqual([{ cancelled: true }]);
     });
   });
 

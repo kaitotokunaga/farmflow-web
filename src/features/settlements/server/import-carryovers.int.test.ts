@@ -367,6 +367,17 @@ describe("importCarryovers", () => {
     });
   });
 
+  test("削除済みの元は「繰越の条件を満たしていません。」、繰越 0 本", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const A = await s.receivable("30", { issueDate: "2098-07-01" });
+      const B = await s.receivable("10", { issueDate: "2098-08-31" });
+      await voidSettlementUnit(USER, { id: A, version: 1 }, db);
+      await expect(run(db, { unitId: B, fromUnitIds: [A] })).rejects.toMatchObject(notCandidate);
+      expect(await liveCarryovers(db, s.partnerId)).toEqual([]);
+    });
+  });
+
   test("version の違い → 衝突。削除した先・side 違いの先・無い元の id → not_found。どれも何も書かない", async () => {
     await withRollback(async (db) => {
       const s = await seedOffsetParties(db);

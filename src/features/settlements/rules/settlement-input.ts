@@ -37,8 +37,6 @@ export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要�
 /** Web で足す文言。選んだ伝票がほかに入った・変わった・細工された */
 export const SELECTION_CHANGED_MESSAGE =
   "選んだ取引の一部が、ほかの請求／支払に入ったか変わりました。選び直してください。";
-/** Web で足す文言。繰越のある請求／支払は清算 4b まで削除できない */
-export const cashLockedMessage = (side: Side) => `相殺・繰越のある${sideLabel(side)}は、まだ直せません。`;
 /** Web で足す文言。有効な充当・相殺・繰越のある請求／支払は取引先を変える保存を止める */
 export const partnerLockedMessage = (side: Side) =>
   `${cashLabel(side)}・相殺・繰越のある${sideLabel(side)}は、${partnerLabel(side)}を変えられません。`;

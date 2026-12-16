@@ -594,7 +594,7 @@ describe("saveSettlementUnit", () => {
     });
   });
 
-  test("繰越のある支払は保存でき（対象額に繰越が入る）、削除は止まる", async () => {
+  test("繰越のある支払は保存でき（対象額に繰越が入る）、削除も通る", async () => {
     await withRollback(async (db) => {
       const s = await setup(db);
       const r = await saveSettlementUnit(
@@ -622,9 +622,8 @@ describe("saveSettlementUnit", () => {
         carryoverAmount: 100,
         targetAmount: before.clearingAmount + 100,
       });
-      await expect(voidSettlementUnit(USER, { id: r.id, version: 2 }, db)).rejects.toThrow(
-        "相殺・繰越のある支払は、まだ直せません。",
-      );
+      await voidSettlementUnit(USER, { id: r.id, version: 2 }, db);
+      expect((await unitRow(db, r.id)).voidedAt).not.toBeNull();
     });
   });
 
