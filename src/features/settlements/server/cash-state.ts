@@ -138,6 +138,7 @@ export async function settleUnitCash(
   scope: SettlementScope,
   unit: { id: string; side: Side; partnerId: string; hasBeenFullySettled: boolean },
   amounts: { targetAmount: number; amountUnconfirmed: boolean },
+  opts: { clearSettledIfNoCash?: boolean } = {},
 ): Promise<{ state: SettlementState; overpay: Overpay | null }> {
   assertInScope(scope, unit.id);
   const r = settleWithCash({
@@ -154,6 +155,9 @@ export async function settleUnitCash(
   if (r.keep.length > 0) {
     await tx.insert(cashAllocations).values(r.keep.map((k) => ({ ...k, side: unit.side, settlementUnitId: unit.id })));
   }
+  // 入出金の取消の充当先は、導出の後に充当が 0 なら旗を下ろす（WinUI ClearSettledFlagIfNoCash は RecalculateUnit の後。対象額 0 で paid でも下ろす）
+  if (opts.clearSettledIfNoCash && r.state.allocatedTotal === 0)
+    r.state = { ...r.state, hasBeenFullySettled: false, needsSettlement: false };
   const { allocatedTotal, difference, cashProgress, needsSettlement, hasBeenFullySettled } = r.state;
   await tx
     .update(settlementUnits)
@@ -216,9 +220,12 @@ export async function writeSettlementState(
     .where(eq(settlementUnits.id, unitId));
   if (!unit) throw notFound();
   unit.hasBeenFullySettled = await settledFlagAfterCancel(tx, unit, opts.clearSettledIfNoCash ?? false);
-  const { overpay } = await settleUnitCash(tx, scope, unit, {
-    targetAmount: unit.targetAmount,
-    amountUnconfirmed: await hasUnconfirmedLine(tx, unitId),
-  });
+  const { overpay } = await settleUnitCash(
+    tx,
+    scope,
+    unit,
+    { targetAmount: unit.targetAmount, amountUnconfirmed: await hasUnconfirmedLine(tx, unitId) },
+    opts,
+  );
   return { overpay };
 }

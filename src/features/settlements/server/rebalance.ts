@@ -218,6 +218,7 @@ export async function writeCounterpartClose(
     scope,
     { ...unit, hasBeenFullySettled },
     { targetAmount, amountUnconfirmed: await hasUnconfirmedLine(tx, unitId) },
+    opts,
   );
 
   const deliveryStatus = deliveryAfterClose(unit.deliveryStatus, {

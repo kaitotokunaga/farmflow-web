@@ -538,7 +538,7 @@ describe("replaceCashEntry", () => {
     });
   });
 
-  test("Review Focus 4: P 10,000・R に入金 6,000（相殺は 4,000 に切られる）を 6,000 のまま直すと相殺 10,000、付け直し 0、6,000 が全部未充当で知らせ 6,000", async () => {
+  test("取消で相殺が増えて付け直しの余地が無くなる: P 10,000・R に入金 6,000（相殺は 4,000 に切られる）を 6,000 のまま直すと相殺 10,000、付け直し 0、6,000 が全部未充当で知らせ 6,000", async () => {
     await withRollback(async (db) => {
       const x = await offsetAfterCash(db, { receivable: "100", payable: "100", cash: 6000 });
       expect(await x.offsetAmount()).toBe(4000);

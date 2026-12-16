@@ -12,5 +12,12 @@ function violatedConstraint(err: unknown, sqlState: string): string | null {
 
 export const uniqueViolationConstraint = (err: unknown) => violatedConstraint(err, "23505");
 export const foreignKeyViolationConstraint = (err: unknown) => violatedConstraint(err, "23503");
+/** その SQLSTATE のエラーか（.cause をたどる） */
+function hasSqlState(err: unknown, sqlState: string): boolean {
+  for (let e = err, i = 0; e && typeof e === "object" && i < 5; e = (e as { cause?: unknown }).cause, i++)
+    if ((e as { code?: unknown }).code === sqlState) return true;
+  return false;
+}
+
 /** 待ちの輪で止められた（deadlock_detected）。READ COMMITTED なので 40001 は起きない */
-export const isDeadlock = (err: unknown) => violatedConstraint(err, "40P01") !== null;
+export const isDeadlock = (err: unknown) => hasSqlState(err, "40P01");

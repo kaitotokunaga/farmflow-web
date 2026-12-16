@@ -17,7 +17,7 @@ import { CASH_MESSAGES } from "../rules/cash";
 import type { Side } from "../rules/settlement-close";
 
 import { sortableTime } from "./cash-state";
-import { lockSettlementScope, type SettlementScope } from "./settlement-scope";
+import { allocatedEntryIds, lockSettlementScope, type SettlementScope } from "./settlement-scope";
 
 export type CashEntryScope = {
   entry: { id: string; side: Side; partnerId: string; amount: number; entryDate: DateOnly; memo: string | null };
@@ -116,25 +116,7 @@ export async function lockCashEntryScope(tx: Db, entryId: string, seen: CashEntr
   await tx
     .select({ id: cashEntries.id })
     .from(cashEntries)
-    .where(
-      scope.unitIds.length === 0
-        ? own
-        : or(
-            own,
-            inArray(
-              cashEntries.id,
-              tx
-                .select({ id: cashAllocations.cashEntryId })
-                .from(cashAllocations)
-                .where(
-                  and(
-                    inArray(cashAllocations.settlementUnitId, [...scope.unitIds]),
-                    eq(cashAllocations.cancelled, false),
-                  ),
-                ),
-            ),
-          ),
-    )
+    .where(scope.unitIds.length === 0 ? own : or(own, inArray(cashEntries.id, allocatedEntryIds(tx, scope))))
     .orderBy(asc(cashEntries.id))
     .for("update");
 

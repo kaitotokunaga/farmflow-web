@@ -26,13 +26,14 @@ import {
   PostCashInput,
   RefundPartnerBalanceInput,
 } from "../rules/cash";
-import { SelectOffsetsInput } from "../rules/offsets";
+import { CancelOffsetInput, SelectOffsetsInput } from "../rules/offsets";
 import { applyPartnerBalance } from "./apply-partner-balance";
 import { cancelCashEntry } from "./cancel-cash-entry";
 import { readPartnerBalance, writeSettlementState } from "./cash-state";
 import { postCash } from "./post-cash";
 import { refundPartnerBalance } from "./refund-partner-balance";
 import { saveSettlementUnit } from "./save-settlement-unit";
+import { cancelOffset } from "./cancel-offset";
 import { selectOffsets } from "./select-offsets";
 import { lockSettlementScope } from "./settlement-scope";
 
@@ -387,6 +388,59 @@ describe("cancelCashEntry", () => {
           .orderBy(asc(settlementUnitVersions.version));
         expect(versions.at(-1)!.change).toBe("reclosed");
       }
+    });
+  });
+
+  test("取消で相殺が増えて対象額 0 になった充当先は paid でも決済済みの旗を下ろす（WinUI は RecalculateUnit の後に ClearSettledFlagIfNoCash）。相殺を取り消すと未入金・要精算なし", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const R = await s.receivable("100");
+      const P = await s.payable("100");
+      const entryId = await post(db, R, 6000);
+      await selectOffsets(
+        USER,
+        SelectOffsetsInput.parse({
+          unitId: R,
+          side: "receivable",
+          version: 1,
+          picked: [P],
+          memo: null,
+          seenOffsetIds: [],
+        }),
+        db,
+      );
+      expect(await unitRow(db, R)).toMatchObject({
+        offsetAmount: 4000,
+        cashProgress: "paid",
+        hasBeenFullySettled: true,
+      });
+
+      await cancel(db, entryId);
+      expect(await unitRow(db, R)).toMatchObject({
+        offsetAmount: 10000,
+        targetAmount: 0,
+        cashProgress: "paid",
+        needsSettlement: false,
+        hasBeenFullySettled: false,
+      });
+
+      const [o] = await db.select({ id: offsets.id }).from(offsets).where(eq(offsets.receivableUnitId, R));
+      await cancelOffset(
+        USER,
+        CancelOffsetInput.parse({
+          offsetId: o.id,
+          unitId: R,
+          side: "receivable",
+          version: (await unitRow(db, R)).version,
+        }),
+        db,
+      );
+      expect(await unitRow(db, R)).toMatchObject({
+        targetAmount: 10000,
+        cashProgress: "unpaid",
+        needsSettlement: false,
+        hasBeenFullySettled: false,
+      });
     });
   });
 });

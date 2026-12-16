@@ -102,20 +102,17 @@ export async function lockAllocatedEntries(tx: Db, scope: SettlementScope): Prom
   await tx
     .select({ id: cashEntries.id })
     .from(cashEntries)
-    .where(
-      inArray(
-        cashEntries.id,
-        tx
-          .select({ id: cashAllocations.cashEntryId })
-          .from(cashAllocations)
-          .where(
-            and(inArray(cashAllocations.settlementUnitId, [...scope.unitIds]), eq(cashAllocations.cancelled, false)),
-          ),
-      ),
-    )
+    .where(inArray(cashEntries.id, allocatedEntryIds(tx, scope)))
     .orderBy(asc(cashEntries.id))
     .for("update");
 }
+
+/** トークンの請求／支払に取り消していない充当を持つ入金／出金の id（副問い合わせ。unitIds が空でないときに使う） */
+export const allocatedEntryIds = (tx: Db, scope: SettlementScope) =>
+  tx
+    .select({ id: cashAllocations.cashEntryId })
+    .from(cashAllocations)
+    .where(and(inArray(cashAllocations.settlementUnitId, [...scope.unitIds]), eq(cashAllocations.cancelled, false)));
 
 /** トークンに無い請求／支払を書こうとしたらプログラムの誤り */
 export function assertInScope(scope: SettlementScope, unitId: string): void {
