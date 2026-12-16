@@ -18,6 +18,7 @@ import type { DeleteSettlementUnitInput } from "../rules/settlement-input";
 import { overpayOf } from "./cash-state";
 import { copyLatestSnapshot, guardCashActivity, memberOf } from "./close-settlement-unit";
 import { lockDocuments, readMemberIds } from "./save-settlement-unit";
+import { lockSettlementScope, readCarryoverNeighbors } from "./settlement-scope";
 
 export async function voidSettlementUnit(
   userId: string,
@@ -32,6 +33,7 @@ export async function voidSettlementUnit(
     if (!found) throw notFound();
     // 所属の伝票 → 請求／支払の順にロックする（設計 §6.8）。所属は請求／支払の保存でしか変わらず、それは版で衝突する
     await lockDocuments(tx, found.side, (await readMemberIds(tx, found.side, input.id)).sort());
+    await lockSettlementScope(tx, [input.id, ...(await readCarryoverNeighbors(tx, [input.id]))]);
     const version = await bumpVersion(tx, settlementUnits, input.id, input.version);
     const [current] = await tx.select().from(settlementUnits).where(eq(settlementUnits.id, input.id));
     if (current.voidedAt !== null) throw notFound();

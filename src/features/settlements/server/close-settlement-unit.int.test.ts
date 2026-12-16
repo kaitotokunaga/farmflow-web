@@ -24,6 +24,7 @@ import { settlementVersionSnapshot } from "../rules/version-snapshot";
 import { readPartnerBalance, writeSettlementState } from "./cash-state";
 import { closeSettlementUnit } from "./close-settlement-unit";
 import { saveSettlementUnit } from "./save-settlement-unit";
+import { lockSettlementScope } from "./settlement-scope";
 import { setDeliveryStatus } from "./set-delivery-status";
 
 const unitRow = async (db: Db, id: string) =>
@@ -54,7 +55,10 @@ describe("closeSettlementUnit", () => {
       );
       await setDeliveryStatus(USER, { id: r.id, version: 1, to: "delivered" }, db);
       const before = await unitRow(db, r.id);
-      expect(await closeSettlementUnit(db, r.id, "reclosed")).toEqual({ version: 3, overpay: null });
+      expect(await runInTransaction(db, USER, (tx) => closeSettlementUnit(tx, r.id, "reclosed"))).toEqual({
+        version: 3,
+        overpay: null,
+      });
       const after = await unitRow(db, r.id);
       expect(after).toMatchObject({ version: 3, deliveryStatus: "needs_redelivery", clearingAmount: 1100 });
       expect(after.clearingAmount).toBe(before.clearingAmount);
@@ -103,7 +107,7 @@ describe("closeSettlementUnit", () => {
         settlementVersionSnapshot.parse((await versions(db, r.id)).at(-1)!.snapshot).taxBuckets[0].taxAmount;
       expect((await unitRow(db, r.id)).taxTotal).toBe(100);
       expect(await taxOfLatest()).toBe(100);
-      await closeSettlementUnit(db, r.id, "reclosed");
+      await runInTransaction(db, USER, (tx) => closeSettlementUnit(tx, r.id, "reclosed"));
       expect((await unitRow(db, r.id)).taxTotal).toBe(101);
       expect(await taxOfLatest()).toBe(101);
     });
@@ -152,7 +156,7 @@ describe("closeSettlementUnit", () => {
         .update(settlementUnits)
         .set({ printLayout: { mergeGroups: "broken" } })
         .where(eq(settlementUnits.id, r.id));
-      await closeSettlementUnit(db, r.id, "reclosed");
+      await runInTransaction(db, USER, (tx) => closeSettlementUnit(tx, r.id, "reclosed"));
       const v = await versions(db, r.id);
       expect(settlementVersionSnapshot.parse(v[1].snapshot).printLayout).toEqual({ mergeGroups: [], lineSpecs: [] });
       await saveSettlementUnit(
@@ -166,7 +170,10 @@ describe("closeSettlementUnit", () => {
 });
 
 describe("入出金のある請求／支払の締め直し（設計 §4.4）", () => {
-  const write = (db: Db, id: string) => runInTransaction(db, USER, (tx) => writeSettlementState(tx, id));
+  const write = (db: Db, id: string) =>
+    runInTransaction(db, USER, async (tx) =>
+      writeSettlementState(tx, await lockSettlementScope(tx, [id], { component: false }), id),
+    );
 
   /** 内税 5,000 の販売 1 件を請求に入れて交付済にし、入金 7,000 のうち 5,000 を充当（決済済み）。請求の版は 2 */
   async function paidInvoice(db: Db) {
@@ -245,7 +252,7 @@ describe("入出金のある請求／支払の締め直し（設計 §4.4）", (
         entryDate: "2098-02-02",
         unitId: x.unitId,
       });
-      expect(await closeSettlementUnit(db, x.unitId, "reclosed")).toEqual({
+      expect(await runInTransaction(db, USER, (tx) => closeSettlementUnit(tx, x.unitId, "reclosed"))).toEqual({
         version: 3,
         // 最初の入金 7,000 は充当を外したので全部未充当。6,000 のうち 1,000 が超過
         overpay: { side: "receivable", partnerId: x.customerId, amount: 1000, balance: 7000 + 1000 },

@@ -39,6 +39,6 @@ export async function applyPartnerBalance(
         allocationDate: input.allocationDate,
       })),
     );
-    await writeSettlementState(tx, unit.id);
+    await writeSettlementState(tx, unit.scope, unit.id);
   });
 }

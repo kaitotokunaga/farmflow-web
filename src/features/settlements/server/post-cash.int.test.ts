@@ -13,6 +13,7 @@ import {
   settlementUnitVersions,
 } from "@/platform/db/schema";
 import { NOT_FOUND_MESSAGE } from "@/platform/errors";
+import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import {
   insertSale,
   lineForm,
@@ -451,7 +452,7 @@ describe("入金を登録した請求／支払の締め直し（設計 §4.3・�
         offsetDate: "2098-02-10",
       });
       await expect(x.edit("40")).rejects.toThrow("相殺・繰越のある請求は、まだ直せません。");
-      await expect(closeSettlementUnit(db, payable.id, "reclosed")).rejects.toThrow(
+      await expect(runInTransaction(db, USER, (tx) => closeSettlementUnit(tx, payable.id, "reclosed"))).rejects.toThrow(
         "相殺・繰越のある支払は、まだ直せません。",
       );
     });

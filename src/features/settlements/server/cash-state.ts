@@ -21,6 +21,8 @@ import { CANCEL_MARK } from "@/platform/tx/cancel-mark";
 import { settleWithCash, type FifoSource, type UnitAllocation } from "../rules/cash";
 import type { SettlementState, Side } from "../rules/settlement-close";
 
+import { assertInScope, lockSettlementScope, type SettlementScope } from "./settlement-scope";
+
 /** rules/cash の並びは文字列の比較なので、作成時刻は必ずこの形（UTC・マイクロ秒までの固定幅）で読んで渡す */
 export const sortableTime = (col: AnyPgColumn) =>
   sql<string>`to_char(${col} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
@@ -154,8 +156,9 @@ export async function settleUnitCash(
   return { state: r.state, overpay };
 }
 
-/** 入出金の書き込みの入口: 請求／支払を行ロックして読む。無い・取り消した・side が違う（入金を支払へ）は not_found（writeSettlementState は確かめない） */
+/** 入出金の書き込みの入口: 請求／支払を（自分だけ）lockSettlementScope でロックして読む。無い・取り消した・side が違う（入金を支払へ）は not_found（writeSettlementState は確かめない） */
 export async function lockCashUnit(tx: Db, unitId: string, side: Side) {
+  const scope = await lockSettlementScope(tx, [unitId], { component: false });
   const [unit] = await tx
     .select({
       id: settlementUnits.id,
@@ -167,21 +170,22 @@ export async function lockCashUnit(tx: Db, unitId: string, side: Side) {
       needsSettlement: settlementUnits.needsSettlement,
     })
     .from(settlementUnits)
-    .where(eq(settlementUnits.id, unitId))
-    .for("update");
+    .where(eq(settlementUnits.id, unitId));
   if (!unit || unit.voidedAt !== null || unit.side !== side) throw notFound();
-  return unit;
+  return { ...unit, scope };
 }
 
 /**
- * 状態だけの書き戻し。請求／支払を行ロックし、締めた金額の列（target_amount）と今の未確定で settleUnitCash。
+ * 状態だけの書き戻し。トークンに入った（ロック済みの）請求／支払の、締めた金額の列（target_amount）と今の未確定で settleUnitCash。
  * clearSettledIfNoCash: 取り消していない充当が 0 なら決済済みの旗を下ろしてから（WinUI ClearSettledFlagIfNoCash。入出金の取消だけが使う）
  */
 export async function writeSettlementState(
   tx: Db,
+  scope: SettlementScope,
   unitId: string,
   opts: { clearSettledIfNoCash?: boolean } = {},
 ): Promise<{ overpay: Overpay | null }> {
+  assertInScope(scope, unitId);
   const [unit] = await tx
     .select({
       id: settlementUnits.id,
@@ -191,8 +195,7 @@ export async function writeSettlementState(
       targetAmount: settlementUnits.targetAmount,
     })
     .from(settlementUnits)
-    .where(eq(settlementUnits.id, unitId))
-    .for("update");
+    .where(eq(settlementUnits.id, unitId));
   if (!unit) throw notFound();
   if (opts.clearSettledIfNoCash && unit.hasBeenFullySettled) {
     const allocations = await readUnitAllocations(tx, unitId);

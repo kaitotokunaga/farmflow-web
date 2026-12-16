@@ -47,6 +47,7 @@ import {
   readRoundingRules,
   withinYen,
 } from "./close-settlement-unit";
+import { lockSettlementScope, type SettlementScope } from "./settlement-scope";
 
 /** 今の所属の伝票 ID */
 export async function readMemberIds(tx: Db, side: Side, unitId: string): Promise<string[]> {
@@ -163,11 +164,13 @@ export async function saveSettlementUnit(
     const before = input.id === null ? [] : await readMemberIds(tx, side, input.id);
     const locked = await lockDocuments(tx, side, [...new Set([...before, ...input.documentIds])].sort());
 
-    // 2. 既存は版を上げてから（行ロック）、side と取り消しを確かめ、所属が読んだときのままか見る
+    // 2. 既存はロックして版を上げてから、side と取り消しを確かめ、所属が読んだときのままか見る
     let existing: typeof settlementUnits.$inferSelect | null = null;
     let version = 1;
     let printBefore = null;
+    let scope: SettlementScope | null = null;
     if (input.id !== null) {
+      scope = await lockSettlementScope(tx, [input.id]);
       version = await bumpVersion(tx, settlementUnits, input.id, input.version ?? 0);
       [existing] = await tx.select().from(settlementUnits).where(eq(settlementUnits.id, input.id));
       if (existing.side !== side || existing.voidedAt !== null) throw notFound();
@@ -304,7 +307,7 @@ export async function saveSettlementUnit(
     if (existing !== null) await setMembership(tx, side, id, before, input.documentIds);
 
     // 7. 締め直す
-    const closed = await closeSettlementUnit(tx, id, existing ? "updated" : "created", { version, printBefore });
+    const closed = await closeSettlementUnit(tx, id, existing ? "updated" : "created", { version, scope, printBefore });
     return { id, unitNumber, version: closed.version, overpay: closed.overpay };
   });
 }

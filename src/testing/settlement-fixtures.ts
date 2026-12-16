@@ -4,7 +4,7 @@ import { savePurchase } from "@/features/purchases";
 import { saveSales } from "@/features/sales";
 import { cashEntrySeen, getCashEntryDetail, saveSettlementUnit, SaveSettlementUnitInput } from "@/features/settlements";
 import type { Db } from "@/platform/db/client";
-import { cashAllocations, cashEntries } from "@/platform/db/schema";
+import { cashAllocations, cashEntries, offsetGenerations, offsets } from "@/platform/db/schema";
 
 import { lineForm, purchaseForm, seedCategory, seedPartner, USER } from "./purchase-fixtures";
 import { salesForm, salesLine, seedPurchaseLine } from "./sales-fixtures";
@@ -141,6 +141,17 @@ export async function seedInvoices(db: Db, year: string) {
     return { unitId: u.id, edit };
   };
   return { ...c, customerId, supplierId, invoice };
+}
+
+/** 相殺 1 本と世代 1（額 amount）を直接入れて id を返す。請求／支払の列は書かない */
+export async function seedOffset(
+  db: Db,
+  o: { partnerId: string; receivableUnitId: string; payableUnitId: string; amount: number; offsetDate: DateOnly },
+): Promise<string> {
+  const { amount, ...offset } = o;
+  const [row] = await db.insert(offsets).values(offset).returning({ id: offsets.id });
+  await db.insert(offsetGenerations).values({ offsetId: row.id, generation: 1, amount });
+  return row.id;
 }
 
 /** 取消・修正の入力の seen*（画面が今その入金を開いたときに見るもの） */

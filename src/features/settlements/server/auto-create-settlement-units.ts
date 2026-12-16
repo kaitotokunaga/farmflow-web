@@ -77,7 +77,7 @@ export async function autoCreateSettlementUnits(
         },
         b.documentIds,
       );
-      await closeSettlementUnit(tx, id, "created", { version: 1 });
+      await closeSettlementUnit(tx, id, "created", { version: 1, scope: null });
     }
     return { createdCount: bundles.length };
   });

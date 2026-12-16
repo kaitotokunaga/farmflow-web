@@ -29,7 +29,7 @@ export async function replaceCashEntry(
   db: Db = getDb(),
 ): Promise<{ id: string; overpay: Overpay | null }> {
   return runInTransaction(db, userId, async (tx) => {
-    const { entry, related, unitIds } = await lockCashEntryScope(tx, input.entryId, input);
+    const { entry, related, unitIds, scope } = await lockCashEntryScope(tx, input.entryId, input);
     if (entry.side !== input.side) throw notFound();
     const before = await readPartnerBalance(tx, entry.partnerId, entry.side);
 
@@ -95,7 +95,7 @@ export async function replaceCashEntry(
 
     // 部屋 = 元を取り消して締め直した後の差額（WinUI は付け直しの前に RecalculateUnit して max(0, Difference)）
     const claimUnitIds = [...new Set(liveClaims.map((c) => c.unitId))].sort();
-    for (const unitId of claimUnitIds) await writeSettlementState(tx, unitId);
+    for (const unitId of claimUnitIds) await writeSettlementState(tx, scope, unitId);
     const rooms =
       claimUnitIds.length === 0
         ? {}
@@ -130,7 +130,7 @@ export async function replaceCashEntry(
         })),
       );
 
-    for (const unitId of unitIds) await writeSettlementState(tx, unitId);
+    for (const unitId of unitIds) await writeSettlementState(tx, scope, unitId);
     const increased = (await readPartnerBalance(tx, entry.partnerId, entry.side)) - before;
     return {
       id: next.id,

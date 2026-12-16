@@ -21,6 +21,7 @@ import {
   settlementUnits,
 } from "@/platform/db/schema";
 import { CONFLICT_MESSAGE, NOT_FOUND_MESSAGE } from "@/platform/errors";
+import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import {
   harvestForm,
   harvestLine,
@@ -405,7 +406,7 @@ describe("saveSettlementUnit", () => {
       const r = await saveSettlementUnit(USER, form(null), db);
       await saveSettlementUnit(USER, form(1, r.id), db);
       await expect(saveSettlementUnit(USER, form(1, r.id), db)).rejects.toThrow(CONFLICT_MESSAGE);
-      const { version } = await closeSettlementUnit(db, r.id, "reclosed");
+      const { version } = await runInTransaction(db, USER, (tx) => closeSettlementUnit(tx, r.id, "reclosed"));
       expect(version).toBe(3);
       await expect(saveSettlementUnit(USER, form(2, r.id), db)).rejects.toThrow(CONFLICT_MESSAGE);
     });
@@ -666,7 +667,7 @@ describe("saveSettlementUnit", () => {
       expect(settlementVersionSnapshot.parse(v[1].snapshot).header.deliveryStatus).toBe("delivered");
 
       // 伝票からの締め直しで再交付必要 → 未交付には戻せない
-      await closeSettlementUnit(db, r.id, "reclosed");
+      await runInTransaction(db, USER, (tx) => closeSettlementUnit(tx, r.id, "reclosed"));
       expect((await unitRow(db, r.id)).deliveryStatus).toBe("needs_redelivery");
       await expect(setDeliveryStatus(USER, { id: r.id, version: 3, to: "undelivered" }, db)).rejects.toThrow(
         CANNOT_UNINVOICE.fact,

@@ -19,6 +19,7 @@ import { withRollback } from "@/testing/with-rollback";
 
 import { readPartnerBalance, readUnitAllocations, writeSettlementState } from "./cash-state";
 import { saveSettlementUnit } from "./save-settlement-unit";
+import { lockSettlementScope } from "./settlement-scope";
 import { setDeliveryStatus } from "./set-delivery-status";
 
 const unitRow = async (db: Db, id: string) =>
@@ -27,7 +28,10 @@ const versionCount = async (db: Db, id: string) =>
   (await db.select().from(settlementUnitVersions).where(eq(settlementUnitVersions.unitId, id))).length;
 const allocationsOf = (db: Db, unitId: string) =>
   db.select().from(cashAllocations).where(eq(cashAllocations.settlementUnitId, unitId));
-const write = (db: Db, unitId: string) => runInTransaction(db, USER, (tx) => writeSettlementState(tx, unitId));
+const write = (db: Db, unitId: string) =>
+  runInTransaction(db, USER, async (tx) =>
+    writeSettlementState(tx, await lockSettlementScope(tx, [unitId], { component: false }), unitId),
+  );
 
 /** 得意先 1 つと、請求を作る関数（内税の販売 1 件。対象額 = amount） */
 async function setup(db: Db) {

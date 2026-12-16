@@ -52,6 +52,7 @@ import {
 } from "../rules/version-snapshot";
 
 import { settleUnitCash } from "./cash-state";
+import { assertInScope, lockSettlementScope, type SettlementScope } from "./settlement-scope";
 
 type UnitRow = typeof settlementUnits.$inferSelect;
 
@@ -362,17 +363,20 @@ export async function copyLatestSnapshot(tx: Db, unit: UnitRow): Promise<Settlem
 }
 
 /**
- * 締め直す。opts.version が無ければ（伝票から呼ぶとき）今の version + 1 にする（行ロックを取る）。
+ * 締め直す。opts が無ければ（伝票から呼ぶとき）lockSettlementScope([自分]) でロックしてから今の version + 1 にする。
+ * opts.scope は呼び手がロックしたトークン。null は同じトランザクションで作ったばかりの行（他から見えない。保存の新規・自動作成）。
  * 締めた金額の列を書き、今の充当で状態の列を書き（超過は外す）、交付ステータスを決め、凍結の中身つきの版を 1 つ足す
  */
 export async function closeSettlementUnit(
   tx: Db,
   unitId: string,
   change: Extract<VersionChange, "created" | "updated" | "reclosed">,
-  opts?: { version?: number; printBefore?: PrintContent | null },
+  opts?: { version: number; scope: SettlementScope | null; printBefore?: PrintContent | null },
 ): Promise<{ version: number; overpay: Overpay | null }> {
   let version = opts?.version;
+  if (opts?.scope) assertInScope(opts.scope, unitId);
   if (version === undefined) {
+    await lockSettlementScope(tx, [unitId]);
     const [row] = await tx
       .update(settlementUnits)
       .set({ version: sql`${settlementUnits.version} + 1` })

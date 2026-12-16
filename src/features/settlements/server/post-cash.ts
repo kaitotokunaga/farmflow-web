@@ -44,7 +44,7 @@ export async function postCash(
         allocationDate: input.entryDate,
       });
     }
-    await writeSettlementState(tx, unit.id);
+    await writeSettlementState(tx, unit.scope, unit.id);
 
     const rest = input.amount - allocated;
     return { overpay: rest === 0 ? null : await overpayOf(tx, unit.partnerId, unit.side, rest) };

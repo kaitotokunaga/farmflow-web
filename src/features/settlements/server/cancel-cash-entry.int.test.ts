@@ -14,6 +14,7 @@ import {
 import { lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
 import { seedCash, seedInvoices, seenOf, settlementForm } from "@/testing/settlement-fixtures";
 import { CONFLICT_MESSAGE } from "@/platform/errors";
+import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { withRollback } from "@/testing/with-rollback";
 
 import {
@@ -29,6 +30,7 @@ import { readPartnerBalance, writeSettlementState } from "./cash-state";
 import { postCash } from "./post-cash";
 import { refundPartnerBalance } from "./refund-partner-balance";
 import { saveSettlementUnit } from "./save-settlement-unit";
+import { lockSettlementScope } from "./settlement-scope";
 
 const unitRow = async (db: Db, id: string) =>
   (await db.select().from(settlementUnits).where(eq(settlementUnits.id, id)))[0];
@@ -266,7 +268,9 @@ describe("cancelCashEntry", () => {
         entryDate: "2098-02-01",
         unitId: u.id,
       });
-      await writeSettlementState(db, u.id);
+      await runInTransaction(db, USER, async (tx) =>
+        writeSettlementState(tx, await lockSettlementScope(tx, [u.id], { component: false }), u.id),
+      );
       await savePurchase(USER, form("", 1, p.id), db);
       const before = await unitRow(db, u.id);
       expect(before).toMatchObject({ allocatedTotal: 0, hasBeenFullySettled: false });

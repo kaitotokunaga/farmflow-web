@@ -15,6 +15,7 @@ import { CANNOT_UNINVOICE, payableWeightBlocked, type SetDeliveryStatusInput } f
 
 import { hasUnconfirmedLine } from "./cash-state";
 import { closeSettlementUnit } from "./close-settlement-unit";
+import { lockSettlementScope } from "./settlement-scope";
 
 export async function setDeliveryStatus(
   userId: string,
@@ -22,6 +23,7 @@ export async function setDeliveryStatus(
   db: Db = getDb(),
 ): Promise<{ version: number; overpay: Overpay | null }> {
   return runInTransaction(db, userId, async (tx) => {
+    const scope = await lockSettlementScope(tx, [input.id]);
     const version = await bumpVersion(tx, settlementUnits, input.id, input.version);
     const [current] = await tx.select().from(settlementUnits).where(eq(settlementUnits.id, input.id));
     if (current.voidedAt !== null) throw notFound();
@@ -31,6 +33,6 @@ export async function setDeliveryStatus(
       throw new BusinessError("rule_violation", payableWeightBlocked("交付").fact);
     await tx.update(settlementUnits).set({ deliveryStatus: input.to }).where(eq(settlementUnits.id, input.id));
     // WinUI の切替は計算し直して保存する（SettlementUnitListPage.xaml.cs:810-813）。印字の「前」は渡さないので、計算し直しで再交付必要にはならない
-    return closeSettlementUnit(tx, input.id, "updated", { version });
+    return closeSettlementUnit(tx, input.id, "updated", { version, scope });
   });
 }
