@@ -37,6 +37,7 @@ import {
   settleWithCash,
 } from "../rules/cash";
 import { cashCarryoverApplied } from "../rules/carryover";
+import { OFFSET_COPY } from "../rules/offsets";
 import { closeSettlement } from "../rules/settlement-close";
 import {
   CANNOT_UNINVOICE,
@@ -74,6 +75,8 @@ import { ApplyBalanceDialog, type ApplyBalance } from "./apply-balance-dialog";
 import { CashCard } from "./cash-card";
 import { CashEntryDialog, type PostCash } from "./cash-entry-dialog";
 import { DocumentLinesTable, DocumentPickerDialog, type ListCandidates } from "./document-picker-dialog";
+import { OffsetCard } from "./offset-card";
+import { OffsetSelectDialog, type SelectOffsets } from "./offset-select-dialog";
 import { SettlementSummary } from "./settlement-summary";
 
 /** 送る前の入力（数量は文字列）。検証と変換はサーバーでもう一度する */
@@ -98,6 +101,13 @@ type Props = {
   listCandidates: ListCandidates;
   postCash: PostCash;
   applyBalance: ApplyBalance;
+  selectOffsets: SelectOffsets;
+  cancelOffset: (input: {
+    offsetId: string;
+    unitId: string;
+    side: "receivable" | "payable";
+    version: number;
+  }) => Promise<ActionResult<{ version: number }>>;
   /** 一覧の条件（検証済み）。戻る・削除のあとに一覧へ渡して条件を残す */
   listQuery?: string;
 };
@@ -142,6 +152,8 @@ function SettlementFormBody({
   listCandidates,
   postCash,
   applyBalance,
+  selectOffsets,
+  cancelOffset,
   listQuery = "",
   notify,
 }: Props & { notify: Notify }) {
@@ -231,8 +243,11 @@ function SettlementFormBody({
       documents,
       adjustments: summaryAdjustments,
       allocations: [],
-      offsets: [],
-      carryovers: [],
+      // 保存済みの相殺・繰越で見込む（再充当はしない。保存すると額が変わることがある。設計 §5.7）
+      offsets: (unit?.offsets ?? []).map((o) => ({ latestAmount: o.amount })),
+      carryovers: unit?.carryoverAmount
+        ? [{ amount: Math.abs(unit.carryoverAmount), direction: unit.carryoverAmount > 0 ? "in" : "out" }]
+        : [],
       hasBeenFullySettled: unit?.hasBeenFullySettled ?? false,
     });
   } catch {
@@ -401,6 +416,14 @@ function SettlementFormBody({
     ? balanceBandCopy(side, unit.partnerBalance, balanceApplyAmount(unit.partnerBalance, unit.difference))
     : null;
   const [cashOpen, setCashOpen] = useState(false);
+  const [offsetOpen, setOffsetOpen] = useState(false);
+  // 相殺の選択・取消で額が変わると版が上がって画面を作り直すので、直しかけの間は押させない（交付の切替と同じ）
+  const offsetWeightBlocked = side === "payable" && !!unit?.amountUnconfirmed;
+  const offsetNote = offsetWeightBlocked
+    ? `${payableWeightBlocked("相殺").title}\n${payableWeightBlocked("相殺").caption}`
+    : dirty
+      ? OFFSET_COPY.afterSave
+      : null;
   const [applyOpen, setApplyOpen] = useState(false);
 
   /** 未確定の支払は画面が先に止める（サーバーの文言に頼らない）。判定は保存済みの所属（WinUI と同じ。下書きの対象取引ではない） */
@@ -617,6 +640,17 @@ function SettlementFormBody({
         onRemove={(key) => setRows((rs) => rs.filter((r) => r.key !== key))}
       />
 
+      <OffsetCard
+        side={side}
+        rows={unit?.offsets ?? []}
+        ownClearingAmount={unit?.offsetDialog.clearingAmount ?? 0}
+        canSelect={!offsetWeightBlocked && !dirty}
+        canCancel={!dirty}
+        saved={unit !== null}
+        note={offsetNote}
+        onSelect={() => setOffsetOpen(true)}
+        cancel={(offsetId) => cancelOffset({ offsetId, unitId: unit!.id, side, version: unit!.version })}
+      />
       <CashCard side={side} unit={unit} canApply={canApply} onApply={startApply} />
 
       {unit && (
@@ -662,6 +696,17 @@ function SettlementFormBody({
             if (overpay) notify(overpay);
           }}
           onClose={() => setCashOpen(false)}
+        />
+      )}
+      {unit && offsetOpen && (
+        <OffsetSelectDialog
+          side={side}
+          unitId={unit.id}
+          version={unit.version}
+          dialog={unit.offsetDialog}
+          existing={unit.offsets}
+          select={selectOffsets}
+          onClose={() => setOffsetOpen(false)}
         />
       )}
       {unit && applyOpen && (

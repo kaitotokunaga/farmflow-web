@@ -33,6 +33,7 @@ async function offsetPair(db: Db) {
   await selectOffsets(
     USER,
     SelectOffsetsInput.parse({ unitId: R, side: "receivable", version: 1, picked: [P], memo: null, seenOffsetIds: [] }),
+    "2098-03-01",
     db,
   );
   const [o] = await db.select({ id: offsets.id }).from(offsets).where(eq(offsets.receivableUnitId, R));
@@ -59,6 +60,9 @@ describe("cancelOffset", () => {
         version: pBefore.version + 1,
         offsetAmount: 0,
         targetAmount: 4000,
+        // 相殺で決済済みになっていた P は、相殺が無くなって未出金・要精算
+        cashProgress: "unpaid",
+        needsSettlement: true,
       });
       expect(await lastChange(db, x.R)).toBe("reclosed");
       expect(await lastChange(db, x.P)).toBe("reclosed");
@@ -80,6 +84,10 @@ describe("cancelOffset", () => {
       await expect(cancel(db, { offsetId: x.O, unitId: x.R, version: 1 })).rejects.toThrow(CONFLICT_MESSAGE);
       await expect(cancel(db, { offsetId: x.O, unitId: other, version: 1 })).rejects.toThrow(NOT_FOUND_MESSAGE);
       await expect(cancel(db, { offsetId: x.O, unitId: x.P, version: pVersion })).rejects.toThrow(NOT_FOUND_MESSAGE);
+      // 無い offsetId
+      await expect(
+        cancel(db, { offsetId: "99999999-9999-4999-8999-999999999999", unitId: x.R, version: 2 }),
+      ).rejects.toThrow(NOT_FOUND_MESSAGE);
 
       await cancel(db, { offsetId: x.O, unitId: x.P, side: "payable", version: pVersion });
       expect(await unitRow(db, x.R)).toMatchObject({ targetAmount: 10000 });

@@ -275,6 +275,7 @@ describe("同じ組の相殺の同時の選択（Review Focus 2）", () => {
       selectOffsets(
         USER,
         SelectOffsetsInput.parse({ unitId, side, version: 1, picked: [picked], memo: null, seenOffsetIds: [] }),
+        "2098-03-01",
         db,
       );
 

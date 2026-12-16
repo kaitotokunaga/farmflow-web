@@ -1,7 +1,7 @@
 // 責務: 請求／支払の詳細の読み取り（画面の値・対象取引の候補・要精算の確認）と入金／出金の内容。設計 §6.3・§4.9
 import "server-only";
 
-import { and, asc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { itemSpecLabel } from "@/core/list-query";
@@ -28,6 +28,7 @@ import {
 
 import type { UnitAllocation } from "../rules/cash";
 import type { DeliveryStatus } from "../rules/delivery-status";
+import { offsetRoom } from "../rules/offsets";
 import {
   needsStatusResetWarning,
   type CashProgress,
@@ -36,6 +37,7 @@ import {
   type TaxCategoryRates,
 } from "../rules/settlement-close";
 import type { AdjustmentLine } from "../rules/settlement-input";
+import { pickerDocumentText } from "../rules/settlement-text";
 import type { SourceDocument } from "../rules/version-content";
 import type { PrintLayout } from "../rules/version-snapshot";
 
@@ -49,7 +51,14 @@ import {
   readTaxCategories,
 } from "./close-settlement-unit";
 import { readRelatedRefunds } from "./cash-entry-scope";
-import { hasUnconfirmedLine, readPartnerBalance, readUnitAllocations, sortableTime } from "./cash-state";
+import {
+  hasUnconfirmedLine,
+  readPartnerBalance,
+  readUnitAllocations,
+  sortableTime,
+  unconfirmedUnitIds,
+} from "./cash-state";
+import { offsetCapacities, readLiveCarryovers, readLiveOffsets } from "./rebalance";
 import { listSettlementPartners } from "./settlement-list";
 
 type UnitRow = typeof settlementUnits.$inferSelect;
@@ -75,6 +84,130 @@ function readUnitCashEntries(db: Db, unitId: string): Promise<CashEntryRow[]> {
       ),
     )
     .orderBy(asc(cashEntries.entryDate), asc(sortableTime(cashEntries.createdAt)), asc(cashEntries.id));
+}
+
+/** 取り消していない相殺 1 本（カードの行）。counterpartTargetBefore は相手の清算額 */
+export type OffsetCardRow = {
+  id: string;
+  counterpartId: string;
+  counterpartNumber: string;
+  counterpartName: string;
+  counterpartTargetBefore: number;
+  amount: number;
+  memo: string | null;
+  date: DateOnly;
+};
+
+/** 相殺の選択の相手。room は自分に触れる相殺を除いた相手の余地。documents は対象取引の見出し（pickerDocumentText） */
+export type OffsetCandidate = {
+  unitId: string;
+  unitNumber: string;
+  name: string;
+  room: number;
+  linked: boolean;
+  /** 清算重量未確定の支払（選べない。サーバーも衝突で止める） */
+  amountUnconfirmed: boolean;
+  documents: string[];
+  clearingAmount: number;
+  offsetAmount: number;
+  targetAmount: number;
+};
+
+/**
+ * 相殺のカードの行（日付 → id）と選択のダイアログの値（設計 §6.1・§6.2）。候補は同じ取引先・反対の side・削除していない・自分以外で、
+ * 余地 > 0 か結んでいるもの（仮決定 23）。番号の降順。自分の残枠は相殺上限（自分の相殺は全部自分に触れる）
+ */
+async function readOffsetView(db: Db, unit: UnitRow) {
+  const otherSide: Side = unit.side === "receivable" ? "payable" : "receivable";
+  const others = await db
+    .select({
+      id: settlementUnits.id,
+      unitNumber: settlementUnits.unitNumber,
+      name: settlementUnits.name,
+      clearingAmount: settlementUnits.clearingAmount,
+      offsetAmount: settlementUnits.offsetAmount,
+      targetAmount: settlementUnits.targetAmount,
+    })
+    .from(settlementUnits)
+    .where(
+      and(
+        eq(settlementUnits.partnerId, unit.partnerId),
+        eq(settlementUnits.side, otherSide),
+        isNull(settlementUnits.voidedAt),
+      ),
+    )
+    .orderBy(desc(settlementUnits.unitNumber));
+  const ids = [unit.id, ...others.map((o) => o.id)];
+  const [live, carry] = await Promise.all([readLiveOffsets(db, ids), readLiveCarryovers(db, ids)]);
+  const capacity = await offsetCapacities(db, [unit, ...others], carry);
+  const counterpartOf = (o: (typeof live)[number], unitId: string) =>
+    o.receivableUnitId === unitId ? o.payableUnitId : o.receivableUnitId;
+  const touching = (unitId: string) => live.filter((o) => o.receivableUnitId === unitId || o.payableUnitId === unitId);
+
+  const own = touching(unit.id);
+  const linked = new Set(own.map((o) => counterpartOf(o, unit.id)));
+  const rows: OffsetCardRow[] = own.map((o) => {
+    const c = others.find((u) => u.id === counterpartOf(o, unit.id))!;
+    return {
+      id: o.offsetId,
+      counterpartId: c.id,
+      counterpartNumber: c.unitNumber,
+      counterpartName: c.name,
+      counterpartTargetBefore: c.clearingAmount,
+      amount: o.amount,
+      memo: o.memo,
+      date: o.offsetDate,
+    };
+  });
+
+  const picked = others
+    .map((u) => ({
+      u,
+      room: offsetRoom({
+        capacity: capacity.get(u.id)!,
+        offsets: touching(u.id).map((o) => ({ counterpartId: counterpartOf(o, u.id), amount: o.amount })),
+        excludeCounterpartId: unit.id,
+      }),
+    }))
+    .filter((x) => x.room > 0 || linked.has(x.u.id));
+  const pickedIds = picked.map((x) => x.u.id);
+  const memberColumn =
+    otherSide === "receivable" ? salesDocuments.settlementUnitId : purchaseDocuments.settlementUnitId;
+  const [docs, unconfirmed] = await Promise.all([
+    pickedIds.length === 0 ? [] : readSourceDocuments(db, otherSide, inArray(memberColumn, pickedIds)),
+    otherSide === "payable" ? unconfirmedUnitIds(db, pickedIds) : new Set<string>(),
+  ]);
+  // SourceDocument は所属を持たないので、伝票 → 相手を引き直す
+  const docIds = docs.map((d) => d.id);
+  const docUnits =
+    docIds.length === 0
+      ? []
+      : otherSide === "receivable"
+        ? await db
+            .select({ id: salesDocuments.id, unitId: salesDocuments.settlementUnitId })
+            .from(salesDocuments)
+            .where(inArray(salesDocuments.id, docIds))
+        : await db
+            .select({ id: purchaseDocuments.id, unitId: purchaseDocuments.settlementUnitId })
+            .from(purchaseDocuments)
+            .where(inArray(purchaseDocuments.id, docIds));
+  const docUnit = new Map(docUnits.map((d) => [d.id, d.unitId]));
+  const candidates: OffsetCandidate[] = picked.map(({ u, room }) => ({
+    unitId: u.id,
+    unitNumber: u.unitNumber,
+    name: u.name,
+    room,
+    linked: linked.has(u.id),
+    amountUnconfirmed: unconfirmed.has(u.id),
+    documents: docs.filter((d) => docUnit.get(d.id) === u.id).map(pickerDocumentText),
+    clearingAmount: u.clearingAmount,
+    offsetAmount: u.offsetAmount,
+    targetAmount: u.targetAmount,
+  }));
+  return {
+    offsets: rows,
+    offsetDialog: { clearingAmount: unit.clearingAmount, ownRoom: capacity.get(unit.id)!, candidates },
+  };
 }
 
 export type SettlementFormData = {
@@ -115,6 +248,12 @@ export type SettlementFormData = {
         cashEntries: CashEntryRow[];
         /** 保存済みの所属に清算重量が未確定の仕入があるか（入出金を止める判定。WinUI IsPayableWeightUnconfirmed） */
         amountUnconfirmed: boolean;
+        /** 取り消していない相殺（日付 → id） */
+        offsets: OffsetCardRow[];
+        /** 相殺の選択のダイアログ。ownRoom は相殺上限 */
+        offsetDialog: { clearingAmount: number; ownRoom: number; candidates: OffsetCandidate[] };
+        /** 繰越（受入 − 払出。列の値）。入力中のプレビューに入れる */
+        carryoverAmount: number;
       });
   partners: { id: string; name: string }[];
   documents: SourceDocument[];
@@ -268,6 +407,8 @@ export async function getSettlementForm(
           allocations: await readUnitAllocations(db, unit.id),
           cashEntries: await readUnitCashEntries(db, unit.id),
           amountUnconfirmed: await hasUnconfirmedLine(db, unit.id),
+          ...(await readOffsetView(db, unit)),
+          carryoverAmount: unit.carryoverAmount,
         }
       : null,
     partners: partnerRows,

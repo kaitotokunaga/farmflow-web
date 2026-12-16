@@ -698,6 +698,7 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
             memo: null,
             seenOffsetIds: [],
           }),
+          "2098-03-01",
           seed,
         );
         const [offset] = await seed.select({ id: offsets.id }).from(offsets).where(eq(offsets.payableUnitId, P));

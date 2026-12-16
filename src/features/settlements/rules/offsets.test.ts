@@ -5,9 +5,11 @@ import {
   offsetCapacity,
   offsetDetailLines,
   offsetDialogCopy,
+  offsetErrorCopy,
   offsetHeaderText,
   offsetRoom,
   offsetRowText,
+  offsetSelectionTotals,
   planOffsetSelection,
   rebalanceOffsets,
   rebalanceOffsetsWithRounds,
@@ -176,6 +178,48 @@ describe("文言", () => {
       "相殺後の相手支払対象額 3,500 円",
       "相殺後の請求対象額 9,500 円",
     ]);
+  });
+
+  it("支払側: 相手は請求", () => {
+    expect(
+      offsetDetailLines("payable", { counterpartTargetBefore: 12000, amount: 2500, ownClearingAmount: 6000 }).map(
+        (l) => `${l.label} ${l.value}`,
+      ),
+    ).toEqual([
+      "相手の請求対象額（相殺前） 12,000 円",
+      "相殺額 2,500 円",
+      "相殺後の相手請求対象額 9,500 円",
+      "相殺後の支払対象額 3,500 円",
+    ]);
+  });
+});
+
+describe("offsetSelectionTotals", () => {
+  it("選んだ順に min で足し、残枠 = 自分の残枠 − 合計", () => {
+    const picked = [
+      { unitId: "a", room: 6000 },
+      { unitId: "b", room: 8000 },
+    ];
+    expect(offsetSelectionTotals({ ownRoom: 9000, picked })).toEqual({ total: 9000, remaining: 0 });
+    expect(offsetSelectionTotals({ ownRoom: 9000, picked: picked.slice(0, 1) })).toEqual({
+      total: 6000,
+      remaining: 3000,
+    });
+    expect(offsetSelectionTotals({ ownRoom: 9000, picked: [] })).toEqual({ total: 0, remaining: 9000 });
+  });
+});
+
+describe("offsetErrorCopy", () => {
+  it("全部 0 は「相殺できません」、ほかは選択「保存に失敗しました」・取消「削除できません」", () => {
+    expect(offsetErrorCopy("select", { message: "相殺額は0より大きい必要があります。" })).toEqual({
+      title: "相殺できません",
+      description: "相殺額は0より大きい必要があります。",
+    });
+    expect(offsetErrorCopy("select", { message: "x" })).toEqual({
+      title: "保存に失敗しました",
+      description: "x\n内容を確認して、もう一度操作してください。",
+    });
+    expect(offsetErrorCopy("cancel", { message: "x" }).title).toBe("削除できません");
   });
 });
 

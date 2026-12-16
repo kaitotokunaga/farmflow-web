@@ -2,7 +2,6 @@
 import { asc, eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
-import { todayJst } from "@/core/date-only";
 import type { Db } from "@/platform/db/client";
 import {
   offsetAmounts,
@@ -79,6 +78,7 @@ const select = (
       memo: o.memo ?? null,
       seenOffsetIds: o.seen ?? [],
     }),
+    "2098-03-01",
     db,
   );
 
@@ -96,7 +96,7 @@ describe("selectOffsets", () => {
       const [o] = await liveOf(db, R);
       expect(o).toMatchObject({ payableUnitId: P, amount: 4000 });
       expect(await generations(db, o.id)).toEqual([
-        { generation: 1, amount: 4000, offsetDate: todayJst(new Date()), memo: null },
+        { generation: 1, amount: 4000, offsetDate: "2098-03-01", memo: null },
       ]);
       expect(await unitRow(db, R)).toMatchObject({ version: r.version, offsetAmount: 4000, targetAmount: 6000 });
       expect(r.version).toBe(2);

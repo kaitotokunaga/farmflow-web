@@ -86,6 +86,15 @@ export function planOffsetSelection(i: {
   });
 }
 
+/** 選択のダイアログの「相殺額合計」「相殺後の残枠」（画面の見込み。実行のときはサーバーが計算し直す） */
+export function offsetSelectionTotals(i: Parameters<typeof planOffsetSelection>[0]): {
+  total: number;
+  remaining: number;
+} {
+  const total = planOffsetSelection(i).reduce((sum, p) => sum + p.amount, 0);
+  return { total, remaining: i.ownRoom - total };
+}
+
 // 文言（WinUI の写し。UiCopy.cs・SettlementUnitDetailPage）
 const otherSide = (side: Side): Side => (side === "receivable" ? "payable" : "receivable");
 
@@ -108,6 +117,10 @@ export const OFFSET_COPY = {
   memoNone: "—",
   noEntries: "登録はありません",
   cancelButton: "取り消す",
+  // Web 版のみ（清算重量未確定の相手は選べない。サーバーも衝突で止める）
+  weightUnconfirmed: "清算重量未確定のため選べません。",
+  afterSave: "保存してから相殺を変えられます",
+  weightUnconfirmedLinked: "清算重量未確定のため選べません。［更新］するとこの相殺は取り消されます。",
 } as const;
 
 export const offsetDialogCopy = (side: Side) => ({
@@ -146,6 +159,17 @@ export const cancelOffsetCopy = {
   busy: "削除しています…",
   failTitle: "削除できません",
 } as const;
+
+/** 選択・取消の失敗のトースト（入出金の cashErrorCopy と同じ形）。全部 0 だけは WinUI の「相殺できません」 */
+export function offsetErrorCopy(
+  kind: "select" | "cancel",
+  e: { message: string },
+): { title: string; description: string } {
+  if (kind === "select" && e.message === OFFSET_COPY.zeroMessage)
+    return { title: OFFSET_COPY.zeroTitle, description: e.message };
+  const title = kind === "select" ? OFFSET_COPY.failTitle : cancelOffsetCopy.failTitle;
+  return { title, description: `${e.message}\n内容を確認して、もう一度操作してください。` };
+}
 
 export const EXCESS_OFFSET_WARNING = {
   fact: "相殺に回している額が、いま相殺できる額を超えています。",

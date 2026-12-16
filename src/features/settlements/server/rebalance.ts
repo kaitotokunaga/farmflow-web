@@ -1,4 +1,4 @@
-// 責務: 相殺の再充当とその書き戻し（設計 §5.3）。持つもの: 取り消していない相殺・繰越の読み取り（readLiveOffsets・readLiveCarryovers）、
+// 責務: 相殺の再充当とその書き戻し（設計 §5.3）。持つもの: 取り消していない相殺・繰越の読み取り（readLiveOffsets・readLiveCarryovers）、相殺上限（offsetCapacities。相殺の選択と詳細の読み取りも使う）、
 //       成分の再充当と世代（rebalanceScope）、相殺合計・繰越の変わった請求／支払の税を計算し直さない締め直し（writeCounterpartClose。相手の書き戻しはここだけ）、
 //       締め直す 1 件が無い操作（削除・相殺の選択と取消・入出金の取消と修正）の書き戻し（rebalanceAndWrite）。請求／支払の行はトークンに入ったものだけ書く
 import "server-only";

@@ -29,12 +29,18 @@ export const sortableTime = (col: AnyPgColumn) =>
 
 /** 所属の仕入に清算重量が未確定（金額 null）の明細があるか。未確定の判定はこれ 1 つ */
 export async function hasUnconfirmedLine(db: Db, unitId: string): Promise<boolean> {
-  const [row] = await db
-    .select({ id: purchaseDocuments.id })
+  return (await unconfirmedUnitIds(db, [unitId])).has(unitId);
+}
+
+/** unitIds のうち、所属の仕入に清算重量が未確定の明細があるもの */
+export async function unconfirmedUnitIds(db: Db, unitIds: readonly string[]): Promise<Set<string>> {
+  if (unitIds.length === 0) return new Set();
+  const rows = await db
+    .selectDistinct({ unitId: purchaseDocuments.settlementUnitId })
     .from(purchaseDocuments)
     .where(
       and(
-        eq(purchaseDocuments.settlementUnitId, unitId),
+        inArray(purchaseDocuments.settlementUnitId, [...unitIds]),
         eq(purchaseDocuments.kind, "purchase"),
         exists(
           db
@@ -43,9 +49,8 @@ export async function hasUnconfirmedLine(db: Db, unitId: string): Promise<boolea
             .where(and(eq(purchaseLines.documentId, purchaseDocuments.id), isNull(purchaseLines.lineAmount))),
         ),
       ),
-    )
-    .limit(1);
-  return row !== undefined;
+    );
+  return new Set(rows.flatMap((r) => (r.unitId === null ? [] : [r.unitId])));
 }
 
 /** その請求／支払への取り消していない充当（入金日と作成時刻つき） */

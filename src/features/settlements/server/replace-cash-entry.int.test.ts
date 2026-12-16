@@ -514,6 +514,7 @@ describe("replaceCashEntry", () => {
         memo: null,
         seenOffsetIds: [],
       }),
+      "2098-03-01",
       db,
     );
     const [offset] = await db.select({ id: offsets.id }).from(offsets).where(eq(offsets.receivableUnitId, R));

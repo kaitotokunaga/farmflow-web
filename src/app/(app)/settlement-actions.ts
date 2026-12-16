@@ -1,4 +1,4 @@
-// 責務: 請求／支払と入金／出金（登録・充当・返金・取消・修正）の Server Action（セッション → 入力の検証 → settlements のユースケース → 画面の読み直し）
+// 責務: 請求／支払と入金／出金（登録・充当・返金・取消・修正）・相殺（選択・取消）の Server Action（セッション → 入力の検証 → settlements のユースケース → 画面の読み直し）
 "use server";
 
 import { z } from "zod";
@@ -14,6 +14,8 @@ import {
   autoCreateSettlementUnits,
   CancelCashEntryInput,
   cancelCashEntry,
+  CancelOffsetInput,
+  cancelOffset,
   countUnpricedLines,
   DeleteSettlementUnitInput,
   listSettlementCandidates,
@@ -25,6 +27,8 @@ import {
   replaceCashEntry,
   SaveSettlementUnitInput,
   saveSettlementUnit,
+  SelectOffsetsInput,
+  selectOffsets,
   SetDeliveryStatusInput,
   setDeliveryStatus,
   voidSettlementUnit,
@@ -97,4 +101,17 @@ export async function replaceCashEntryAction(
 ): Promise<ActionResult<{ id: string; overpay: Overpay | null }>> {
   const { userId } = await requireUser();
   return refreshOnOk(await handleAction(ReplaceCashEntryInput, input, (i) => replaceCashEntry(userId, i)));
+}
+
+/** 今日（新しい相殺の日付）はサーバーで決める */
+export async function selectOffsetsAction(input: unknown): Promise<ActionResult<{ version: number }>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(
+    await handleAction(SelectOffsetsInput, input, (i) => selectOffsets(userId, i, todayJst(new Date()))),
+  );
+}
+
+export async function cancelOffsetAction(input: unknown): Promise<ActionResult<{ version: number }>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(await handleAction(CancelOffsetInput, input, (i) => cancelOffset(userId, i)));
 }

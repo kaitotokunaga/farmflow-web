@@ -7,10 +7,12 @@ import { requireUser } from "@/platform/auth/require-user";
 
 import {
   applyPartnerBalanceAction,
+  cancelOffsetAction,
   deleteSettlementUnitAction,
   listSettlementCandidatesAction,
   postCashAction,
   saveSettlementUnitAction,
+  selectOffsetsAction,
   setDeliveryStatusAction,
 } from "@/app/(app)/settlement-actions";
 
@@ -28,6 +30,8 @@ export default async function NewInvoicePage() {
       listCandidates={listSettlementCandidatesAction}
       postCash={postCashAction}
       applyBalance={applyPartnerBalanceAction}
+      selectOffsets={selectOffsetsAction}
+      cancelOffset={cancelOffsetAction}
     />
   );
 }

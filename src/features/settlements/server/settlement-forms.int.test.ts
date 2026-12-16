@@ -6,6 +6,7 @@ import { deletePurchase, saveHarvest } from "@/features/purchases";
 import {
   cashAllocations,
   cashEntries,
+  offsets,
   partners,
   purchaseDocuments,
   roundingRules,
@@ -26,6 +27,8 @@ import {
   seedAdjustmentCategory,
   seedCash,
   seedInvoices,
+  seedOffset,
+  seedOffsetParties,
   seedPurchase,
   seenOf,
   settlementForm,
@@ -45,6 +48,7 @@ import {
   listSettlementCandidates,
   readStatusResetWarning,
 } from "./settlement-forms";
+import { voidSettlementUnit } from "./void-settlement-unit";
 
 describe("listSettlementCandidates", () => {
   test("支払: 未所属かこの支払の仕入だけ、取り消しと収穫と別の支払の仕入は出ない、日付の降順", async () => {
@@ -363,6 +367,110 @@ describe("getCashEntryDetail", () => {
       expect((await getCashEntryDetail(entryId, db))!.refunds).toHaveLength(1);
       await db.update(cashEntries).set(CANCEL_MARK).where(lt(cashEntries.amount, 0));
       expect((await getCashEntryDetail(entryId, db))!.refunds).toEqual([]);
+    });
+  });
+});
+
+describe("getSettlementForm の相殺（設計 §6.1・§6.2）", () => {
+  test("R–P 2,500（メモ「m」）: 行に相手の番号・名前・清算額。自分の残枠は相殺上限。相手の残りが 0 でも結んでいれば候補。別の取引先・削除済・同じ side・取り消した相殺は出ない", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const { partnerId } = s;
+      const R = await s.receivable("100");
+      // 充当 1,000 → R の相殺上限は 9,000（清算額 10,000 とは別の値）
+      await seedCash(db, { side: "receivable", partnerId, amount: 1000, entryDate: "2098-02-01", unitId: R });
+      const R2 = await s.receivable("100");
+      const P = await s.payable("25");
+      // P は R2 と 2,500 結んでいるので、R から見た P の残りは 0
+      await seedOffset(db, {
+        partnerId,
+        receivableUnitId: R2,
+        payableUnitId: P,
+        amount: 2500,
+        offsetDate: "2098-02-01",
+      });
+      await seedOffset(db, {
+        partnerId,
+        receivableUnitId: R,
+        payableUnitId: P,
+        amount: 2500,
+        offsetDate: "2098-02-05",
+        memo: "m",
+      });
+      const free = await s.payable("30");
+      // 残り 0 で結んでいない → 出ない
+      const full = await s.payable("10");
+      await seedOffset(db, {
+        partnerId,
+        receivableUnitId: R2,
+        payableUnitId: full,
+        amount: 1000,
+        offsetDate: "2098-02-01",
+      });
+      // 取り消した相殺 → 行に出ず、相手は結んでいない候補
+      const cancelled = await s.payable("20");
+      const cancelledId = await seedOffset(db, {
+        partnerId,
+        receivableUnitId: R,
+        payableUnitId: cancelled,
+        amount: 2000,
+        offsetDate: "2098-02-03",
+      });
+      await db.update(offsets).set(CANCEL_MARK).where(eq(offsets.id, cancelledId));
+      // 清算重量未確定の相手と結んでいる（額 0）→ 候補に出て amountUnconfirmed
+      const unconfirmed = await s.payable("");
+      await seedOffset(db, {
+        partnerId,
+        receivableUnitId: R,
+        payableUnitId: unconfirmed,
+        amount: 0,
+        offsetDate: "2098-02-06",
+      });
+      await s.payable("10", await seedPartner(db));
+      const voided = await s.payable("10");
+      await voidSettlementUnit(USER, { id: voided, version: 1 }, db);
+
+      const unit = (await getSettlementForm("receivable", R, db))!.unit!;
+      const [pRow] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, P));
+      expect(unit.offsets).toEqual([
+        {
+          id: expect.any(String),
+          counterpartId: P,
+          counterpartNumber: pRow.unitNumber,
+          counterpartName: pRow.name,
+          counterpartTargetBefore: 2500,
+          amount: 2500,
+          memo: "m",
+          date: "2098-02-05",
+        },
+        expect.objectContaining({ counterpartId: unconfirmed, amount: 0, memo: null, date: "2098-02-06" }),
+      ]);
+      expect(unit.carryoverAmount).toBe(0);
+      expect(unit.offsetDialog).toMatchObject({ clearingAmount: 10000, ownRoom: 9000 });
+
+      const numbers = new Map(
+        (await db.select({ id: settlementUnits.id, n: settlementUnits.unitNumber }).from(settlementUnits)).map((u) => [
+          u.id,
+          u.n,
+        ]),
+      );
+      const expected = [P, free, cancelled, unconfirmed].sort((a, b) => (numbers.get(a)! < numbers.get(b)! ? 1 : -1));
+      const candidates = unit.offsetDialog.candidates;
+      expect(candidates.map((c) => c.unitId)).toEqual(expected);
+      expect(candidates.find((c) => c.unitId === P)).toMatchObject({
+        unitNumber: pRow.unitNumber,
+        name: pRow.name,
+        room: 0,
+        linked: true,
+        amountUnconfirmed: false,
+        clearingAmount: 2500,
+        offsetAmount: pRow.offsetAmount,
+        targetAmount: pRow.targetAmount,
+        documents: [expect.stringMatching(/^2098\/01\/10 {2}· {2}合計 /)],
+      });
+      expect(candidates.find((c) => c.unitId === free)).toMatchObject({ room: 3000, linked: false });
+      expect(candidates.find((c) => c.unitId === cancelled)).toMatchObject({ room: 2000, linked: false });
+      expect(candidates.find((c) => c.unitId === unconfirmed)).toMatchObject({ linked: true, amountUnconfirmed: true });
     });
   });
 });

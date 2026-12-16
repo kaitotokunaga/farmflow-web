@@ -5,7 +5,7 @@ import "server-only";
 
 import { and, eq, inArray } from "drizzle-orm";
 
-import { todayJst } from "@/core/date-only";
+import type { DateOnly } from "@/core/primitives";
 import { getDb, type Db } from "@/platform/db/client";
 import { offsetGenerations, offsets, settlementUnits } from "@/platform/db/schema";
 import { BusinessError, conflict, notFound } from "@/platform/errors";
@@ -25,6 +25,7 @@ const counterpartOf = (o: { receivableUnitId: string; payableUnitId: string }, u
 export async function selectOffsets(
   userId: string,
   input: SelectOffsetsInput,
+  today: DateOnly,
   db: Db = getDb(),
 ): Promise<{ version: number }> {
   return runInTransaction(db, userId, async (tx) => {
@@ -89,7 +90,7 @@ export async function selectOffsets(
         .where(and(inArray(offsets.id, cancelIds), eq(offsets.cancelled, false)));
 
     // 日付は既存の最初の相殺（日付 → id の先頭。仮決定 6）、無ければ今日
-    const offsetDate = own[0]?.offsetDate ?? todayJst(new Date());
+    const offsetDate = own[0]?.offsetDate ?? today;
     const memo = input.memo;
     const kept = plan.flatMap((p) => {
       const o = existing.get(p.unitId);

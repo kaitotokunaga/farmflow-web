@@ -355,6 +355,7 @@ describe("cancelCashEntry", () => {
           memo: null,
           seenOffsetIds: [],
         }),
+        "2098-03-01",
         db,
       );
       const [o] = await db.select({ id: offsets.id }).from(offsets).where(eq(offsets.receivableUnitId, R));
@@ -407,6 +408,7 @@ describe("cancelCashEntry", () => {
           memo: null,
           seenOffsetIds: [],
         }),
+        "2098-03-01",
         db,
       );
       expect(await unitRow(db, R)).toMatchObject({
