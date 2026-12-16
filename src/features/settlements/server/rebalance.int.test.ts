@@ -14,17 +14,20 @@ import {
   settlementUnitVersions,
   settlementUnits,
 } from "@/platform/db/schema";
+import { CANCEL_MARK } from "@/platform/tx/cancel-mark";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { insertSale, lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
-import { seedCash, seedOffset, settlementForm } from "@/testing/settlement-fixtures";
+import { seedCarryover, seedCash, seedOffset, seedOffsetParties, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { offsetCapacity } from "../rules/offsets";
 import { settlementVersionSnapshot } from "../rules/version-snapshot";
 import { closeSettlementUnit } from "./close-settlement-unit";
 import { headerOf } from "./unit-snapshot";
+import { rebalanceAndWrite } from "./rebalance";
 import { saveSettlementUnit } from "./save-settlement-unit";
 import { setDeliveryStatus } from "./set-delivery-status";
+import { lockSettlementScope } from "./settlement-scope";
 import { voidSettlementUnit } from "./void-settlement-unit";
 
 const DATE = "2098-01-31";
@@ -423,6 +426,114 @@ describe("締め直しと再充当", () => {
       expect(await generations(db, O)).toHaveLength(2);
       expect(await unitRow(db, x.P)).toEqual(pBefore);
       expect(await unitRow(db, x.R)).toMatchObject({ offsetAmount: 0, targetAmount: 5000, allocatedTotal: 5000 });
+    });
+  });
+});
+
+/** 交付済にする（交付の切替の締め直しで列もそろう） */
+const deliver = async (db: Db, id: string) =>
+  setDeliveryStatus(USER, { id, version: (await unitRow(db, id)).version, to: "delivered" }, db);
+
+/** 列の揃った交付済の A（清算額 3,500）と B（5,000）に、繰越 A → B 3,500 を行だけ入れる */
+async function carriedPair(db: Db) {
+  const s = await seedOffsetParties(db);
+  const A = await s.receivable("35", { issueDate: "2098-01-10" });
+  const B = await s.receivable("50");
+  await deliver(db, A);
+  await deliver(db, B);
+  await seedCarryover(db, {
+    partnerId: s.partnerId,
+    side: "receivable",
+    fromUnitId: A,
+    toUnitId: B,
+    amount: 3500,
+    carryoverDate: "2098-02-01",
+  });
+  return { A, B, aVersions: (await versions(db, A)).length };
+}
+
+describe("交付の据え置き（keepDeliveryOf）", () => {
+  test("繰越額・対象額だけが変わった元は据え置く: A は交付済・差額 0・reclosed の版 1 つ、B は再交付必要", async () => {
+    await withRollback(async (db) => {
+      const x = await carriedPair(db);
+      await runInTransaction(db, USER, async (tx) =>
+        rebalanceAndWrite(tx, await lockSettlementScope(tx, [x.A, x.B]), {
+          operatedUnitId: x.B,
+          keepDeliveryOf: [x.A],
+        }),
+      );
+      expect(await unitRow(db, x.A)).toMatchObject({
+        carryoverAmount: -3500,
+        targetAmount: 0,
+        difference: 0,
+        deliveryStatus: "delivered",
+      });
+      expect((await versions(db, x.A)).slice(x.aVersions).map((v) => v.change)).toEqual(["reclosed"]);
+      expect(await unitRow(db, x.B)).toMatchObject({
+        carryoverAmount: 3500,
+        targetAmount: 8500,
+        deliveryStatus: "needs_redelivery",
+      });
+    });
+  });
+
+  test("keepDeliveryOf なしなら、同じ変化で A も再交付必要", async () => {
+    await withRollback(async (db) => {
+      const x = await carriedPair(db);
+      await runInTransaction(db, USER, async (tx) =>
+        rebalanceAndWrite(tx, await lockSettlementScope(tx, [x.A, x.B]), { operatedUnitId: x.B }),
+      );
+      expect(await unitRow(db, x.A)).toMatchObject({ difference: 0, deliveryStatus: "needs_redelivery" });
+      expect(await unitRow(db, x.B)).toMatchObject({ deliveryStatus: "needs_redelivery" });
+    });
+  });
+
+  test("同じ操作で相殺額が変わった元は据え置かない: 繰越 A → B 6,000 を取り消すと相殺 A–P が 8,000 に増え、A は再交付必要", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const A = await s.receivable("100", { issueDate: "2098-01-10" });
+      const P = await s.payable("80", s.partnerId, { issueDate: "2098-01-10" });
+      const B = await s.receivable("10");
+      const O = await seedOffset(db, {
+        partnerId: s.partnerId,
+        receivableUnitId: A,
+        payableUnitId: P,
+        amount: 4000,
+        offsetDate: "2098-02-10",
+      });
+      const C = await seedCarryover(db, {
+        partnerId: s.partnerId,
+        side: "receivable",
+        fromUnitId: A,
+        toUnitId: B,
+        amount: 6000,
+        carryoverDate: "2098-02-01",
+      });
+      for (const id of [A, P, B]) await deliver(db, id);
+      expect(await unitRow(db, A)).toMatchObject({
+        offsetAmount: 4000,
+        carryoverAmount: -6000,
+        targetAmount: 0,
+        deliveryStatus: "delivered",
+      });
+      expect(await unitRow(db, P)).toMatchObject({ offsetAmount: 4000, deliveryStatus: "delivered" });
+      expect(await unitRow(db, B)).toMatchObject({ carryoverAmount: 6000, deliveryStatus: "delivered" });
+
+      await runInTransaction(db, USER, async (tx) => {
+        const scope = await lockSettlementScope(tx, [A, B]);
+        await tx
+          .update(carryovers)
+          .set(CANCEL_MARK)
+          .where(and(eq(carryovers.id, C), eq(carryovers.cancelled, false)));
+        return rebalanceAndWrite(tx, scope, { operatedUnitId: null, keepDeliveryOf: [A] });
+      });
+      expect((await generations(db, O)).at(-1)).toMatchObject({ amount: 8000 });
+      expect(await unitRow(db, A)).toMatchObject({
+        offsetAmount: 8000,
+        carryoverAmount: 0,
+        targetAmount: 2000,
+        deliveryStatus: "needs_redelivery",
+      });
     });
   });
 });

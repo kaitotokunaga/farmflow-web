@@ -55,21 +55,23 @@ export async function readCarryoverNeighbors(db: Db, unitIds: readonly string[])
 }
 
 /**
- * ① ロックせずに成分（component: false なら種だけ）と種の繰越の隣を読む ② 成分を ID 昇順で FOR NO KEY UPDATE
- * ③ 読み直す: 成分か種の繰越の隣が①より増えていれば衝突（減っただけは通す）④ tx に印を付けてトークンを返す。
+ * ① ロックせずに種の繰越の隣と成分（component: false なら種だけ。carryoverNeighbors: true なら隣も種に足してから）を読む
+ * ② 成分を ID 昇順で FOR NO KEY UPDATE
+ * ③ 読み直す: 成分か元の種の繰越の隣が①より増えていれば衝突（減っただけは通す）④ tx に印を付けてトークンを返す。
  * 無い・削除した種では止めない（呼び手が notFound にする）
  */
 export async function lockSettlementScope(
   tx: Db,
   seedIds: readonly string[],
-  opts: { component?: boolean } = {},
+  opts: { component?: boolean; carryoverNeighbors?: boolean } = {},
 ): Promise<SettlementScope> {
   if (locked.has(tx)) throw new Error("lockSettlementScope は 1 トランザクションで 1 回");
   locked.add(tx);
   const seeds = [...new Set(seedIds)].sort();
-  const component = opts.component === false ? seeds : await readOffsetComponent(tx, seeds);
-  if (component.length === 0) return { unitIds: [] } as unknown as SettlementScope;
   const neighbors = await readCarryoverNeighbors(tx, seeds);
+  const roots = opts.carryoverNeighbors ? [...seeds, ...neighbors].sort() : seeds;
+  const component = opts.component === false ? roots : await readOffsetComponent(tx, roots);
+  if (component.length === 0) return { unitIds: [] } as unknown as SettlementScope;
 
   // NO KEY UPDATE: 子の行の外部キー（伝票の 2 回目の UPDATE の確かめ直し・充当・相殺など）が取る FOR KEY SHARE とぶつけない。
   // FOR UPDATE だと、伝票の段で R に KEY SHARE を持ったまま成分を待つ保存と、P → R と取る操作が待ちの輪になる。
@@ -83,7 +85,7 @@ export async function lockSettlementScope(
     .orderBy(asc(settlementUnits.id))
     .for("no key update");
 
-  if (opts.component !== false && (await readOffsetComponent(tx, seeds)).some((id) => !component.includes(id)))
+  if (opts.component !== false && (await readOffsetComponent(tx, roots)).some((id) => !component.includes(id)))
     throw conflict();
   if ((await readCarryoverNeighbors(tx, seeds)).some((id) => !neighbors.includes(id))) throw conflict();
   return { unitIds: component } as unknown as SettlementScope;

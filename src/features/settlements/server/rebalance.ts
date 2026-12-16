@@ -182,13 +182,14 @@ export async function rebalanceScope(
 /**
  * 相手の締め直し（税を計算し直さない）: version + 1 → 最新の相殺・繰越で 相殺額・繰越額・対象額（= 列の清算額 − 相殺 + 繰越）の列
  * → settleUnitCash → 交付済で 3 つの額のどれかが変わったら再交付必要 → 最新の版を写して額・相殺・header を差し替えた版（reclosed）。
- * 入金の行は呼び手が先に lockAllocatedEntries でロックしておく。offsetsChanged: 相殺の相手が足された・取り消された（額が同じでも印字の相殺の行が変わる）
+ * 入金の行は呼び手が先に lockAllocatedEntries でロックしておく。offsetsChanged: 相殺の相手が足された・取り消された（額が同じでも印字の相殺の行が変わる）。
+ * keepDelivery: 繰越の元になった・元でなくなった請求／支払。繰越額・対象額だけの変化では交付を据え置く（相殺額か相手が変われば再交付必要。WinUI SBS:1580）
  */
 export async function writeCounterpartClose(
   tx: Db,
   scope: SettlementScope,
   unitId: string,
-  opts: { clearSettledIfNoCash?: boolean; offsetsChanged?: boolean } = {},
+  opts: { clearSettledIfNoCash?: boolean; offsetsChanged?: boolean; keepDelivery?: boolean } = {},
 ): Promise<{ version: number; overpay: Overpay | null }> {
   assertInScope(scope, unitId);
   const [unit] = await tx
@@ -203,10 +204,10 @@ export async function writeCounterpartClose(
     offsets: own.map((o) => ({ latestAmount: o.amount })),
     carryovers: await readLiveCarryovers(tx, [unitId]),
   });
-  const amountsChanged =
+  const printChanged =
     offsetAmount !== unit.offsetAmount ||
-    carryoverAmount !== unit.carryoverAmount ||
-    targetAmount !== unit.targetAmount;
+    (opts.offsetsChanged ?? false) ||
+    (!opts.keepDelivery && (carryoverAmount !== unit.carryoverAmount || targetAmount !== unit.targetAmount));
   await tx
     .update(settlementUnits)
     .set({ offsetAmount, carryoverAmount, targetAmount })
@@ -222,7 +223,7 @@ export async function writeCounterpartClose(
 
   const deliveryStatus = deliveryAfterClose(unit.deliveryStatus, {
     reclosedByDocument: false,
-    printChanged: amountsChanged || (opts.offsetsChanged ?? false),
+    printChanged,
     resetsDelivery: state.resetsDelivery,
   });
   if (deliveryStatus !== unit.deliveryStatus) {
@@ -243,7 +244,8 @@ export async function writeCounterpartClose(
 /**
  * 締め直す 1 件の無い操作の書き戻し: 入金の先取り → 成分の再充当 → 相殺合計・繰越の変わった請求／支払は writeCounterpartClose、
  * ほかは状態だけ（writeSettlementState。version・版は触らない）。削除した請求／支払は飛ばす。
- * 返すのは操作した 1 件の今の version と、その 1 件の超過だけ（相手の超過外しは知らせない）
+ * 返すのは操作した 1 件の今の version と、その 1 件の超過だけ（相手の超過外しは知らせない）。
+ * keepDeliveryOf: この操作で繰越の元になった・元でなくなった請求／支払（writeCounterpartClose の keepDelivery）
  */
 export async function rebalanceAndWrite(
   tx: Db,
@@ -252,6 +254,7 @@ export async function rebalanceAndWrite(
     operatedUnitId: string | null;
     clearSettledIfNoCash?: readonly string[];
     offsetsChangedOf?: readonly string[];
+    keepDeliveryOf?: readonly string[];
   },
 ): Promise<{ version: number | null; overpay: Overpay | null }> {
   await lockAllocatedEntries(tx, scope);
@@ -271,7 +274,11 @@ export async function rebalanceAndWrite(
     // 相殺を足した・取り消した請求／支払は、合計が同じでも締め直す（版の offsets・再交付必要。WinUI SBS:1558-1598・487-496）
     const r =
       changed.has(id) || offsetsChanged
-        ? await writeCounterpartClose(tx, scope, id, { ...o, offsetsChanged })
+        ? await writeCounterpartClose(tx, scope, id, {
+            ...o,
+            offsetsChanged,
+            keepDelivery: opts.keepDeliveryOf?.includes(id) ?? false,
+          })
         : await writeSettlementState(tx, scope, id, o);
     if (id === opts.operatedUnitId) overpay = r.overpay;
   }

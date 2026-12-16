@@ -6,7 +6,7 @@ import { savePurchase } from "@/features/purchases";
 import { saveSales } from "@/features/sales";
 import { cashEntrySeen, getCashEntryDetail, saveSettlementUnit, SaveSettlementUnitInput } from "@/features/settlements";
 import type { Db } from "@/platform/db/client";
-import { cashAllocations, cashEntries, offsetGenerations, offsets, salesLines } from "@/platform/db/schema";
+import { carryovers, cashAllocations, cashEntries, offsetGenerations, offsets, salesLines } from "@/platform/db/schema";
 
 import { insertSale, lineForm, purchaseForm, seedCategory, seedPartner, USER } from "./purchase-fixtures";
 import { salesForm, salesLine, seedPurchaseLine } from "./sales-fixtures";
@@ -165,6 +165,22 @@ export async function seedOffset(
   return row.id;
 }
 
+/** 繰越 1 本を直接入れて id を返す。請求／支払の列は書かない */
+export async function seedCarryover(
+  db: Db,
+  c: {
+    partnerId: string;
+    side: "receivable" | "payable";
+    fromUnitId: string;
+    toUnitId: string;
+    amount: number;
+    carryoverDate: DateOnly;
+  },
+): Promise<string> {
+  const [row] = await db.insert(carryovers).values(c).returning({ id: carryovers.id });
+  return row.id;
+}
+
 /** 取消・修正の入力の seen*（画面が今その入金を開いたときに見るもの） */
 export async function seenOf(db: Db, entryId: string) {
   const detail = await getCashEntryDetail(entryId, db);
@@ -172,15 +188,15 @@ export async function seenOf(db: Db, entryId: string) {
 }
 
 /**
- * 同じ取引先（得意先かつ仕入先）の請求と支払を作る関数（内税。清算額 = 数量 × 100 円。発行日は year-01-31）。
+ * 同じ取引先（得意先かつ仕入先）の請求と支払を作る関数（内税。清算額 = 数量 × 100 円。発行日の既定は year-01-31）。
  * 支払の quantity が "" なら清算重量が未確定の仕入。partnerId を渡すと別の取引先の支払
  */
 export async function seedOffsetParties(db: Db, year = "2098") {
   const c = await seedCategory(db);
   const weight = await seedCategory(db, { pricingMode: "weight_settlement" });
   const partnerId = await seedPartner(db, { isCustomer: true });
-  const issueDate = `${year}-01-31`;
-  const receivable = async (quantity: string) => {
+  const defaultIssueDate = `${year}-01-31`;
+  const receivable = async (quantity: string, opts: { issueDate?: DateOnly } = {}) => {
     const [lineId] = await insertSale(
       db,
       {
@@ -194,10 +210,11 @@ export async function seedOffsetParties(db: Db, year = "2098") {
       .select({ documentId: salesLines.documentId })
       .from(salesLines)
       .where(eq(salesLines.id, lineId));
+    const issueDate = opts.issueDate ?? defaultIssueDate;
     const form = settlementForm({ side: "receivable", partnerId, documentIds: [sale.documentId], issueDate });
     return (await saveSettlementUnit(USER, form, db)).id;
   };
-  const payable = async (quantity: string, partner = partnerId) => {
+  const payable = async (quantity: string, partner = partnerId, opts: { issueDate?: DateOnly } = {}) => {
     const p = await savePurchase(
       USER,
       purchaseForm({
@@ -212,6 +229,7 @@ export async function seedOffsetParties(db: Db, year = "2098") {
       }),
       db,
     );
+    const issueDate = opts.issueDate ?? defaultIssueDate;
     const form = settlementForm({ side: "payable", partnerId: partner, documentIds: [p.id], issueDate });
     return (await saveSettlementUnit(USER, form, db)).id;
   };

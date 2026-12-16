@@ -6,7 +6,7 @@ import type { Db } from "@/platform/db/client";
 import { offsets } from "@/platform/db/schema";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { seedPartner, USER } from "@/testing/purchase-fixtures";
-import { seedOffset, settlementForm } from "@/testing/settlement-fixtures";
+import { seedCarryover, seedOffset, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { writeSettlementState } from "./cash-state";
@@ -31,7 +31,7 @@ async function setup(db: Db) {
   return { partnerId, r1, p1, r2, p2, offset };
 }
 
-const lock = (db: Db, seeds: string[], opts?: { component?: boolean }) =>
+const lock = (db: Db, seeds: string[], opts?: { component?: boolean; carryoverNeighbors?: boolean }) =>
   runInTransaction(db, USER, async (tx) => (await lockSettlementScope(tx, seeds, opts)).unitIds);
 
 describe("lockSettlementScope", () => {
@@ -50,6 +50,30 @@ describe("lockSettlementScope", () => {
       const s = await setup(db);
       expect(await lock(db, [s.r1], { component: false })).toEqual([s.r1]);
       expect(await lock(db, [])).toEqual([]);
+    });
+  });
+
+  test("carryoverNeighbors: 種の繰越の隣を種に足してから成分を読む。無ければ種の成分だけ", async () => {
+    await withRollback(async (db) => {
+      const s = await setup(db);
+      // 繰越 R1 → R2' と、R1 の相殺 R1–P1（setup）。R2' は相殺を持たない別の請求
+      const b = (
+        await saveSettlementUnit(
+          USER,
+          settlementForm({ side: "receivable", partnerId: s.partnerId, issueDate: "2098-01-31" }),
+          db,
+        )
+      ).id;
+      await seedCarryover(db, {
+        partnerId: s.partnerId,
+        side: "receivable",
+        fromUnitId: s.r1,
+        toUnitId: b,
+        amount: 100,
+        carryoverDate: "2098-02-01",
+      });
+      expect(await lock(db, [b], { carryoverNeighbors: true })).toEqual([b, s.r1, s.p1, s.r2].sort());
+      expect(await lock(db, [b])).toEqual([b]);
     });
   });
 
