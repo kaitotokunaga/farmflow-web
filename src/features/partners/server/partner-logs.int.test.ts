@@ -15,11 +15,27 @@ import {
   saveSettlementUnit,
 } from "@/features/settlements";
 import type { Db } from "@/platform/db/client";
-import { cashAllocations, cashEntries, partners, purchaseDocuments, settlementUnits } from "@/platform/db/schema";
+import {
+  cashAllocations,
+  cashEntries,
+  offsetGenerations,
+  offsets,
+  partners,
+  purchaseDocuments,
+  settlementUnits,
+} from "@/platform/db/schema";
 import { CANCEL_MARK } from "@/platform/tx/cancel-mark";
 import { insertSale, lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
 import { seedPurchaseLine } from "@/testing/sales-fixtures";
-import { seedCash, seedInvoices, seedPurchase, seenOf, settlementForm } from "@/testing/settlement-fixtures";
+import {
+  seedCash,
+  seedInvoices,
+  seedOffset,
+  seedOffsetParties,
+  seedPurchase,
+  seenOf,
+  settlementForm,
+} from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { PARTNER_LOG_KINDS, type PartnerLogFilter, type PartnerLogKind } from "../rules/partner-activity";
@@ -332,6 +348,51 @@ describe("Web 版のみ", () => {
       );
       expect(await ofKind(db, s.customerId, "sales")).toHaveLength(2);
       expect(await ofKind(db, s.supplierId, "issue")).toHaveLength(2);
+    });
+  });
+
+  test("相殺（設計 §5.7。仮決定 12）: 番号は請求側・額とメモと日付は最新の世代、取消は「相殺（取消済）」。同じ日は 入金 → 相殺 → 請求", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const R = await s.receivable("100");
+      const P = await s.payable("40");
+      const O = await seedOffset(db, {
+        partnerId: s.partnerId,
+        receivableUnitId: R,
+        payableUnitId: P,
+        amount: 2500,
+        offsetDate: "2098-01-20",
+      });
+      await db
+        .insert(offsetGenerations)
+        .values({ offsetId: O, generation: 2, amount: 2000, offsetDate: "2098-01-31", memo: "m" });
+      const cash = await seedCash(db, {
+        side: "receivable",
+        partnerId: s.partnerId,
+        amount: 100,
+        entryDate: "2098-01-31",
+        unitId: R,
+      });
+
+      const rows = await logs(db, s.partnerId, { kinds: ["receipt", "offset", "receivable"] });
+      expect(rows.map((r) => r.id)).toEqual([cash.entryId, O, R]);
+      expect(rows[1]).toMatchObject({
+        kind: "offset",
+        title: "相殺",
+        date: "2098-01-31",
+        number: await unitNumber(db, R),
+        href: `/invoices/${R}`,
+        amountText: "2,000 円",
+        memo: "m",
+        cancelled: false,
+        cashEntryId: null,
+        canEditCash: false,
+      });
+
+      await db.update(offsets).set(CANCEL_MARK).where(eq(offsets.id, O));
+      expect(await ofKind(db, s.partnerId, "offset")).toMatchObject([
+        { id: O, title: "相殺（取消済）", cancelled: true, amountText: "2,000 円" },
+      ]);
     });
   });
 

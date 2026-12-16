@@ -7,7 +7,7 @@ import { Decimal } from "@/core/decimal";
 import type { RoundingMethod } from "@/core/money-rounding";
 import { NON_TAXABLE_TAX_CATEGORY_ID } from "@/core/tax-categories";
 import type { RevisionPrice } from "@/core/unit-price";
-import { readStatusResetWarning } from "@/features/settlements";
+import { readOffsetGuard, readStatusResetWarning } from "@/features/settlements";
 import { getDb, type Db } from "@/platform/db/client";
 import {
   auxiliaryQuantityTypes,
@@ -100,6 +100,8 @@ export type SalesFormDocument = Pick<
   settlementUnitNumber: string | null;
   /** 保存・削除の前に要精算の確認を出すか（所属する請求の交付・決済・入出金。設計 §6.5） */
   statusResetWarning: boolean;
+  /** 相殺の超過の確認の材料（所属の請求／支払に取り消していない相殺があるときだけ。設計 §5.7） */
+  offsetGuard: { offsetTotal: number; clearingAmount: number } | null;
   lines: SalesFormLine[];
 };
 
@@ -199,6 +201,7 @@ async function readDocument(db: Db, id: string): Promise<SalesFormDocument | nul
     voided: d.voidedAt !== null,
     settlementUnitNumber: row.settlementUnitNumber,
     statusResetWarning: await readStatusResetWarning(db, d.settlementUnitId),
+    offsetGuard: await readOffsetGuard(db, d.settlementUnitId),
     lines: lines.map(({ line: l, categoryId }) => ({
       id: l.id,
       lineNo: l.lineNo,

@@ -8,6 +8,7 @@ import {
   logDeliveryDate,
   logDetailTitle,
   logHref,
+  logTitle,
   parsePartnerListFilter,
   parsePartnerLogFilter,
   PARTNER_DETAIL_COPY,
@@ -47,6 +48,8 @@ describe("PartnerActivityServiceTests", () => {
     expect(cashLogTitle("receivable", 1500, false)).toBe("入金");
     expect(cashLogTitle("receivable", -500, false)).toBe("返金");
     expect(cashLogTitle("payable", -500, true)).toBe("返還（取消済）");
+    expect(logTitle("offset", false)).toBe("相殺");
+    expect(logTitle("offset", true)).toBe("相殺（取消済）");
   });
 });
 
@@ -155,5 +158,7 @@ describe("ログの行の文と行き先（Web 版のみ）", () => {
     expect(logHref({ kind: "receipt", id, unitId: "u" })).toBe("/invoices/u");
     expect(logHref({ kind: "disbursement", id, unitId: "u" })).toBe("/payments/u");
     expect(logHref({ kind: "receipt", id, unitId: null })).toBeNull();
+    expect(logHref({ kind: "offset", id, unitId: "u" })).toBe("/invoices/u");
+    expect(logHref({ kind: "offset", id, unitId: null })).toBeNull();
   });
 });

@@ -21,6 +21,7 @@ import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { AMOUNT_TOO_LARGE_MESSAGE, documentTotals, formatLineAmount, totalLines } from "@/core/document-amounts";
 import { needsRenumber } from "@/core/document-number";
 import { resolveRoundingMethod, resolveTaxRatePercent } from "@/core/money-rounding";
+import { wouldExceedOffsets } from "@/core/offset-excess";
 import { resolveUnitPrice } from "@/core/unit-price";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
@@ -109,6 +110,7 @@ function SalesFormBody({
   focusLineId = null,
   listQuery = "",
   statusResetCopy = null,
+  excessOffsetCopy = null,
   notify,
 }: {
   data: SalesFormData;
@@ -131,6 +133,8 @@ function SalesFormBody({
   listQuery?: string;
   /** 要精算の確認の文言（請求が交付済・決済・入金のどれかに当たるときだけ。ページが settlements から渡す） */
   statusResetCopy?: { fact: string; caption: string; prompt: string } | null;
+  /** 相殺の超過の確認の文言（ページが settlements から渡す。削除の補足だけに使う。超えるかは data.document.offsetGuard で見る） */
+  excessOffsetCopy?: { fact: string; caption: string; prompt: string } | null;
 }) {
   const router = useRouter();
   const listHref = listQuery ? `/sales?${listQuery}` : "/sales";
@@ -250,6 +254,15 @@ function SalesFormBody({
     const a = amountOf(l);
     return a === "too_large" ? [] : [{ lineAmount: a, unitPriceTaxMode: l.unitPriceTaxMode }];
   });
+  // 削除で相殺が超えるか（WinUI と同じ近似: この販売の外税を外す）
+  const deleteExceedsOffsets =
+    excessOffsetCopy !== null &&
+    doc?.offsetGuard != null &&
+    wouldExceedOffsets({
+      ...doc.offsetGuard,
+      removedTaxExcluded: documentTotals(doc.lines).taxExcluded,
+      addedTaxExcluded: 0,
+    });
   const totalTexts = amounts.length < active.length ? [AMOUNT_TOO_LARGE_MESSAGE] : totalLines(documentTotals(amounts));
 
   const allocating = (l: LineState) => isWeight(l) && l.allocate;
@@ -721,7 +734,7 @@ function SalesFormBody({
         open={dialog === "delete"}
         title="削除の確認"
         fact="この販売取引を削除します。"
-        caption={`一覧に表示されなくなります。紐づけた仕入の残りに戻ります。${statusResetCopy?.caption ?? ""}`}
+        caption={`一覧に表示されなくなります。紐づけた仕入の残りに戻ります。${deleteExceedsOffsets ? excessOffsetCopy!.caption : (statusResetCopy?.caption ?? "")}`}
         prompt="この内容で削除しますか？"
         confirmLabel="削除する"
         cancelLabel="戻る"

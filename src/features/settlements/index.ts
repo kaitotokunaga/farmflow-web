@@ -1,4 +1,4 @@
-// 責務: settlements 機能の公開面（他の機能・app が使うものだけ: 入力の検証・版のスナップショットの形・締め直し・保存・削除・交付・詳細と一覧と入出金の内容の読み取り・締め待ちと自動作成・入金／出金の登録と未充当の充当・返金・取消・修正、相殺の選択と取消、画面）。画面の部品は rules/ を直接 import する
+// 責務: settlements 機能の公開面（他の機能・app が使うものだけ: 入力の検証・版のスナップショットの形・締め直し・保存・削除・交付・詳細と一覧と入出金の内容の読み取り・締め待ちと自動作成・入金／出金の登録と未充当の充当・返金・取消・修正、相殺の選択と取消・仕入と販売の相殺の超過の確認、画面）。画面の部品は rules/ を直接 import する
 export { settlementVersionSnapshot } from "./rules/version-snapshot";
 export {
   DeleteSettlementUnitInput,
@@ -11,6 +11,7 @@ export {
   getCashEntryDetail,
   getSettlementForm,
   listSettlementCandidates,
+  readOffsetGuard,
   readStatusResetWarning,
   type CashEntryDetail,
 } from "./server/settlement-forms";
@@ -38,7 +39,7 @@ export { postCash } from "./server/post-cash";
 export { applyPartnerBalance } from "./server/apply-partner-balance";
 export { refundPartnerBalance } from "./server/refund-partner-balance";
 export { cancelCashEntry } from "./server/cancel-cash-entry";
-export { CancelOffsetInput, SelectOffsetsInput } from "./rules/offsets";
+export { CancelOffsetInput, EXCESS_OFFSET_WARNING, SelectOffsetsInput } from "./rules/offsets";
 export { selectOffsets } from "./server/select-offsets";
 export { cancelOffset } from "./server/cancel-offset";
 export { replaceCashEntry } from "./server/replace-cash-entry";

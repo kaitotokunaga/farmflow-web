@@ -5,7 +5,7 @@ import { leavePresenceAction, touchPresenceAction } from "@/app/(app)/presence-a
 import { todayJst } from "@/core/date-only";
 import { Id } from "@/core/id";
 import { EditPresence } from "@/features/masters";
-import { statusResetWarningCopy } from "@/features/settlements";
+import { EXCESS_OFFSET_WARNING, statusResetWarningCopy } from "@/features/settlements";
 import { getPurchaseForm, parseListFilter, PurchaseForm, toListQuery } from "@/features/purchases";
 import { requireUser } from "@/platform/auth/require-user";
 
@@ -31,6 +31,7 @@ export default async function PurchaseDetailPage({ params, searchParams }: PageP
         confirmInvoice={confirmInvoiceAction}
         listQuery={listQuery}
         statusResetCopy={data.document.statusResetWarning ? statusResetWarningCopy("payable") : null}
+        excessOffsetCopy={EXCESS_OFFSET_WARNING}
       />
       <EditPresence
         target={{ targetType: "purchase", targetId: id }}

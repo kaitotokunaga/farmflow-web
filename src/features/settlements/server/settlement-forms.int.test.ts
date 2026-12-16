@@ -6,6 +6,7 @@ import { deletePurchase, saveHarvest } from "@/features/purchases";
 import {
   cashAllocations,
   cashEntries,
+  offsetGenerations,
   offsets,
   partners,
   purchaseDocuments,
@@ -46,6 +47,7 @@ import {
   getCashEntryDetail,
   getSettlementForm,
   listSettlementCandidates,
+  readOffsetGuard,
   readStatusResetWarning,
 } from "./settlement-forms";
 import { voidSettlementUnit } from "./void-settlement-unit";
@@ -178,6 +180,36 @@ describe("readStatusResetWarning", () => {
       await setDeliveryStatus(USER, { id: r.id, version: 1, to: "delivered" }, db);
       expect(await readStatusResetWarning(db, r.id)).toBe(true);
       expect(await readStatusResetWarning(db, null)).toBe(false);
+    });
+  });
+});
+
+describe("readOffsetGuard（仕入・販売の相殺の超過の確認。設計 §5.7）", () => {
+  test("取り消していない相殺の最新の額の合計と列の清算額。相殺が無い・null は null", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const R = await s.receivable("100");
+      const [P1, P2, P3] = [await s.payable("25"), await s.payable("30"), await s.payable("10")];
+      const o = (payableUnitId: string, amount: number) =>
+        seedOffset(db, {
+          partnerId: s.partnerId,
+          receivableUnitId: R,
+          payableUnitId,
+          amount,
+          offsetDate: "2098-02-01",
+        });
+      await o(P1, 2500);
+      const O2 = await o(P2, 3000);
+      await db
+        .insert(offsetGenerations)
+        .values({ offsetId: O2, generation: 2, amount: 1500, offsetDate: "2098-02-02" });
+      const O3 = await o(P3, 999);
+      await db.update(offsets).set(CANCEL_MARK).where(eq(offsets.id, O3));
+
+      expect(await readOffsetGuard(db, R)).toEqual({ offsetTotal: 4000, clearingAmount: 10000 });
+      expect(await readOffsetGuard(db, P1)).toEqual({ offsetTotal: 2500, clearingAmount: 2500 });
+      expect(await readOffsetGuard(db, P3)).toBeNull();
+      expect(await readOffsetGuard(db, null)).toBeNull();
     });
   });
 });

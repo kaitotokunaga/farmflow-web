@@ -58,11 +58,15 @@ export const comparePartnerLogs = (
   cmp(b.createdAt, a.createdAt) ||
   cmp(b.id, a.id);
 
+const withCancelled = (title: string, cancelled: boolean) => (cancelled ? `${title}（取消済）` : title);
+
 /** 入出金の行の種別。負は返金／返還、取消は後ろに「（取消済）」（PAS:237-280） */
-export const cashLogTitle = (side: "receivable" | "payable", amount: number, cancelled: boolean): string => {
-  const title = side === "receivable" ? (amount < 0 ? "返金" : "入金") : amount < 0 ? "返還" : "出金";
-  return cancelled ? `${title}（取消済）` : title;
-};
+export const cashLogTitle = (side: "receivable" | "payable", amount: number, cancelled: boolean): string =>
+  withCancelled(side === "receivable" ? (amount < 0 ? "返金" : "入金") : amount < 0 ? "返還" : "出金", cancelled);
+
+/** 入出金以外の行の種別。取消は後ろに「（取消済）」（相殺・繰越。PAS:236-276） */
+export const logTitle = (kind: PartnerLogKind, cancelled: boolean): string =>
+  withCancelled(LOG_KIND_LABEL[kind], cancelled);
 
 /** 外税・内税の合計の文（WinUI DocumentTotalsDisplay.Format）。内税だけなら内税、ほかは外税（両方 0 は「外税 0 円」） */
 export const documentTotalsText = (ex: number, inc: number): string =>
@@ -83,7 +87,7 @@ export const logDeliveryDate = (d: DateOnly | null): string => (d ? formatDateSl
 export const logDetailTitle = (parties: readonly string[], item: string): string =>
   `${parties.length === 0 ? "-" : [...new Set(parties)].join("、")} ${item}`;
 
-/** 番号の行き先。仕入は明細の品目の区分つき、入出金は充当先の請求／支払（無ければ null） */
+/** 番号の行き先。仕入は明細の品目の区分つき、入出金は充当先の請求／支払、相殺は請求側（無ければ null） */
 export function logHref(r: {
   kind: PartnerLogKind;
   id: string;
@@ -104,6 +108,8 @@ export function logHref(r: {
       return r.unitId ? `/invoices/${r.unitId}` : null;
     case "disbursement":
       return r.unitId ? `/payments/${r.unitId}` : null;
+    case "offset":
+      return r.unitId ? `/invoices/${r.unitId}` : null;
     default:
       return null;
   }

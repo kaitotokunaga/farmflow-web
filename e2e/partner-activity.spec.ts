@@ -86,7 +86,8 @@ test("取引先: 過入金 →［取引先を開く］→ 返金 → 関連の�
     await expect(page).toHaveURL(/entry=/);
     const edit = page.getByRole("dialog", { name: "入金の修正" });
     await expect(edit).toBeVisible();
-    expect((await edit.boundingBox())!.width).toBeGreaterThanOrEqual(389);
+    // 開くときの拡大（zoom-in-95）が終わるのを待って測る
+    await expect.poll(async () => (await edit.boundingBox())!.width).toBeGreaterThanOrEqual(389);
     await expect(edit.getByRole("button", { name: "修正", exact: true })).toBeInViewport();
     await expect(edit.getByRole("button", { name: "修正", exact: true })).toBeEnabled();
     await edit.getByRole("button", { name: "キャンセル" }).click();

@@ -1,4 +1,4 @@
-// 責務: 取引先詳細のログの読み取り（仕入・販売・出庫・請求・支払・入出金を 1 つの UNION ALL で絞り込み・並べ、50 件ずつ）。
+// 責務: 取引先詳細のログの読み取り（仕入・販売・出庫・請求・支払・入出金・相殺を 1 つの UNION ALL で絞り込み・並べ、50 件ずつ）。
 //       ページの行だけ明細・番号を読み、文は rules で作る。設計 §6.5、WinUI PartnerActivityService.ListLogs
 import "server-only";
 
@@ -15,6 +15,7 @@ import {
   cashAllocations,
   itemCategories,
   items,
+  offsets,
   partners,
   purchaseLineAuxiliaries,
   purchaseLines,
@@ -34,6 +35,7 @@ import {
   logDeliveryDate,
   logDetailTitle,
   logHref,
+  logTitle,
   PARTNER_DETAIL_COPY,
   purchaseLogAmountText,
   SAME_DAY_RANK,
@@ -101,6 +103,10 @@ function arms(partnerId: string, kinds: readonly PartnerLogKind[]): SQL[] {
     out.push(sql`SELECT CASE e.side WHEN 'receivable' THEN 'receipt' ELSE 'disbursement' END, e.id, e.entry_date, e.created_at,
       NULL::text, NULL::date, e.memo, e.amount, e.cancelled
       FROM cash_entries e WHERE e.partner_id = ${partnerId}`);
+  // 相殺: 日付・メモ・額は最新の世代（設計 §5.7。額は WinUI だと最初の世代。§10.2 の 3 で聞く）。番号は後で請求側から読む
+  if (has(kinds, "offset"))
+    out.push(sql`SELECT 'offset'::text, o.id, a.offset_date, o.created_at, NULL::text, NULL::date, a.memo, a.amount, o.cancelled
+      FROM offsets o JOIN offset_amounts a ON a.offset_id = o.id WHERE o.partner_id = ${partnerId}`);
   return out;
 }
 
@@ -234,6 +240,21 @@ async function readCashUnits(db: Db, ids: string[]) {
     );
 }
 
+/** 相殺の請求側。削除した請求なら番号なし */
+async function readOffsetUnits(db: Db, ids: string[]) {
+  if (ids.length === 0) return [];
+  return db
+    .select({
+      offsetId: offsets.id,
+      unitId: settlementUnits.id,
+      unitNumber: settlementUnits.unitNumber,
+      voidedAt: settlementUnits.voidedAt,
+    })
+    .from(offsets)
+    .innerJoin(settlementUnits, eq(settlementUnits.id, offsets.receivableUnitId))
+    .where(inArray(offsets.id, ids));
+}
+
 /** ログの 1 ページ。期間が逆（開始 > 終了）は入れ替えず 0 件（WinUI どおり） */
 export async function listPartnerLogs(
   partnerId: string,
@@ -255,10 +276,11 @@ export async function listPartnerLogs(
   const page = [...found].slice(0, LOG_PAGE_SIZE);
 
   const idsOf = (...k: PartnerLogKind[]) => [...new Set(page.filter((r) => k.includes(r.kind)).map((r) => r.id))];
-  const [purchase, sales, cashUnits] = await Promise.all([
+  const [purchase, sales, cashUnits, offsetUnits] = await Promise.all([
     readPurchaseLines(db, idsOf("purchase")),
     readSalesLines(db, idsOf("sales", "issue")),
     readCashUnits(db, idsOf("receipt", "disbursement")),
+    readOffsetUnits(db, idsOf("offset")),
   ]);
 
   const rows = page.map((r): PartnerLogRow => {
@@ -321,6 +343,17 @@ export async function listPartnerLogs(
     }
     if (r.kind === "receivable" || r.kind === "payable")
       return { ...base, amountText: formatYen(r.amount!), href: logHref({ kind: r.kind, id: r.id }) };
+    if (r.kind === "offset") {
+      const unit = offsetUnits.find((u) => u.offsetId === r.id);
+      const live = unit && unit.voidedAt === null ? unit : null;
+      return {
+        ...base,
+        number: live?.unitNumber ?? "",
+        title: logTitle(r.kind, r.cancelled),
+        amountText: formatYen(r.amount!),
+        href: logHref({ kind: r.kind, id: r.id, unitId: live?.unitId ?? null }),
+      };
+    }
     // 入金／出金（返金・返還、取り消したものも）
     const unit = cashUnits.find((u) => u.cashEntryId === r.id);
     const live = unit && unit.voidedAt === null ? unit : null;

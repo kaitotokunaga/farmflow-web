@@ -14,6 +14,8 @@ import {
   cashRefundAllocations,
   itemCategories,
   items,
+  offsetAmounts,
+  offsets,
   partners,
   priceRevisionLines,
   priceRevisions,
@@ -304,6 +306,22 @@ export async function readStatusResetWarning(db: Db, unitId: string | null): Pro
   if (!u) return false;
   const a = await readCashActivity(db, unitId);
   return needsStatusResetWarning({ ...u, hasCashOrOffset: a.liveCashEntries || a.offsets });
+}
+
+/** 仕入・販売の相殺の超過の確認の材料: 取り消していない相殺の最新の額の合計と列の清算額。相殺が無い・null（新規）は null */
+export async function readOffsetGuard(
+  db: Db,
+  unitId: string | null,
+): Promise<{ offsetTotal: number; clearingAmount: number } | null> {
+  if (unitId === null) return null;
+  const [row] = await db.execute<{ offsetTotal: number; clearingAmount: number }>(sql`
+    SELECT sum(${offsetAmounts.amount})::integer AS "offsetTotal", u.clearing_amount AS "clearingAmount"
+    FROM ${settlementUnits} u
+    JOIN ${offsets} ON (${offsets.receivableUnitId} = u.id OR ${offsets.payableUnitId} = u.id) AND NOT ${offsets.cancelled}
+    JOIN ${offsetAmounts} ON ${offsetAmounts.offsetId} = ${offsets.id}
+    WHERE u.id = ${unitId}
+    GROUP BY u.clearing_amount`);
+  return row ?? null;
 }
 
 /** 詳細の値。side が違う・取り消した請求／支払は null。id が null なら新規（unit null） */

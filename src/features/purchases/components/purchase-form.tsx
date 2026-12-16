@@ -19,6 +19,7 @@ import { Decimal } from "@/core/decimal";
 import { partnerDetailHref, type Overpay } from "@/core/overpay";
 import { tryParseDecimalInput } from "@/core/decimal-input-parsing";
 import { resolveRoundingMethod, resolveTaxRatePercent } from "@/core/money-rounding";
+import { wouldExceedOffsets } from "@/core/offset-excess";
 import { resolveUnitPrice } from "@/core/unit-price";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
@@ -102,6 +103,7 @@ function PurchaseFormBody({
   draft = null,
   notices = [],
   statusResetCopy = null,
+  excessOffsetCopy = null,
   notify,
 }: {
   data: PurchaseFormData;
@@ -118,6 +120,8 @@ function PurchaseFormBody({
   notices?: string[];
   /** 要精算の確認の文言（支払が交付・決済・出金のどれかに当たるときだけ。ページが settlements から渡す） */
   statusResetCopy?: { fact: string; caption: string; prompt: string } | null;
+  /** 相殺の超過の確認の文言（ページが settlements から渡す。超えるかは data.document.offsetGuard で見る） */
+  excessOffsetCopy?: { fact: string; caption: string; prompt: string } | null;
 }) {
   const router = useRouter();
   const doc = data.document;
@@ -216,6 +220,15 @@ function PurchaseFormBody({
     return a === "too_large" ? [] : [{ lineAmount: a, unitPriceTaxMode: l.unitPriceTaxMode }];
   });
   const totalTexts = amounts.length < active.length ? [AMOUNT_TOO_LARGE_MESSAGE] : totalLines(documentTotals(amounts));
+  // 相殺の超過の見込み（WinUI と同じ近似: 保存済みのこの仕入の外税を外し、入力中の外税を足す）
+  const exceedsOffsets = (addedTaxExcluded: number) =>
+    excessOffsetCopy !== null &&
+    doc?.offsetGuard != null &&
+    wouldExceedOffsets({
+      ...doc.offsetGuard,
+      removedTaxExcluded: documentTotals(doc.lines).taxExcluded,
+      addedTaxExcluded,
+    });
   const weight = weightStatus(active.map((l) => ({ pricingMode: categoryOf(l).pricingMode, quantity: quantityOf(l) })));
 
   const patchLine = (key: string, patch: Partial<LineState>) =>
@@ -507,7 +520,7 @@ function PurchaseFormBody({
         <ConfirmDialog
           open={dialog === "statusReset"}
           title="要精算の確認"
-          {...statusResetCopy}
+          {...(exceedsOffsets(documentTotals(amounts).taxExcluded) ? excessOffsetCopy! : statusResetCopy)}
           confirmLabel="続行して保存"
           cancelLabel="キャンセル"
           warning
@@ -544,7 +557,7 @@ function PurchaseFormBody({
         open={dialog === "delete"}
         title="削除の確認"
         fact="この仕入取引を削除します。"
-        caption={`一覧に表示されなくなります。${statusResetCopy?.caption ?? ""}`}
+        caption={`一覧に表示されなくなります。${exceedsOffsets(0) ? excessOffsetCopy!.caption : (statusResetCopy?.caption ?? "")}`}
         prompt="この内容で削除しますか？"
         confirmLabel="削除する"
         cancelLabel="戻る"
