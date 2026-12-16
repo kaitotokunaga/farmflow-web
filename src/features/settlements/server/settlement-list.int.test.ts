@@ -1,4 +1,4 @@
-// 責務: 請求／支払の一覧の読み出し（絞り込み・並び・未確定）とサマリを実 Postgres で確かめる。日付は他のテストと重ならない 2093-02・03
+// 責務: 請求／支払の一覧の読み出し（絞り込み・並び・未確定）とサマリを実 Postgres で確かめる。日付は他のテストと重ならない 2093-01・02・03
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
@@ -133,6 +133,10 @@ describe("入金繰越額（F-052）", () => {
       expect(byId.get(y.unitId)).toMatchObject({ targetAmount: 2000, cashCarryover: 0 });
       const summary = await getSettlementSummary("receivable", today, db);
       expect(summary.month.taxExcluded).toBe(5000 - 700);
+      expect(summary.open.taxExcluded).toBe(5000 - 700);
+      expect((await getSettlementSummary("receivable", "2093-02-10" as DateOnly, db)).prevMonth.taxExcluded).toBe(
+        5000 - 700,
+      );
     });
   });
 });
