@@ -5,6 +5,7 @@
 import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 
+import { savePurchase } from "@/features/purchases";
 import { createDb, type Db } from "@/platform/db/client";
 import { CONFLICT_MESSAGE } from "@/platform/errors";
 import {
@@ -31,8 +32,8 @@ import {
   specs,
   units,
 } from "@/platform/db/schema";
-import { USER } from "@/testing/purchase-fixtures";
-import { seedCash, seedInvoices, seedOffsetParties, seenOf } from "@/testing/settlement-fixtures";
+import { lineForm, purchaseForm, USER } from "@/testing/purchase-fixtures";
+import { seedCash, seedInvoices, seedOffsetParties, seenOf, settlementForm } from "@/testing/settlement-fixtures";
 import { testDatabaseUrl } from "@/testing/test-database";
 
 import {
@@ -50,6 +51,7 @@ import { readPartnerBalance } from "./cash-state";
 import { postCash } from "./post-cash";
 import { refundPartnerBalance } from "./refund-partner-balance";
 import { replaceCashEntry } from "./replace-cash-entry";
+import { saveSettlementUnit } from "./save-settlement-unit";
 import { selectOffsets } from "./select-offsets";
 
 const url = testDatabaseUrl();
@@ -621,58 +623,176 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
     expect(balances.every((e) => e.unallocatedAmount >= 0)).toBe(true);
   });
 
-  for (const editFirst of [true, false]) {
-    it(`相殺 R–P（P の出金 1,000 で P の上限 3,000）で、R の販売の 100 → 90 の保存と P の出金の取消を同時（${editFirst ? "保存" : "取消"}が先）: どちらも通り、相殺は P の上限 4,000`, async () => {
+  // 伝票の保存は、伝票の 2 回目の UPDATE で外部キーを確かめ直し、所属の請求／支払に FOR KEY SHARE を付けてから成分をロックする。
+  // 請求／支払の段が FOR UPDATE だと、ID の小さい方を先に取った取消と待ちの輪になる（NO KEY UPDATE にした。settlement-scope.ts）
+  for (const doc of ["sales", "purchase"] as const)
+    for (const editedIsSmaller of [true, false])
+      for (const editFirst of [true, false]) {
+        const edited = doc === "sales" ? "R" : "P";
+        it(`相殺 R–P（R に入金 2,000・P に出金 1,000、相殺 3,000）で、${doc === "sales" ? "R の販売 100 → 90" : "P の仕入 40 → 50"}の保存と${doc === "sales" ? "P の出金" : "R の入金"}の取消を同時（${edited} の ID が${editedIsSmaller ? "小さい" : "大きい"}・${editFirst ? "保存" : "取消"}が先）: どちらも通り、相殺は 4,000`, async () => {
+          const s = await seedCustomer();
+          await seed.update(partners).set({ isSupplier: true }).where(eq(partners.id, s.customerId));
+          const o = await seedOffsetParties(seed, "2099");
+          created.categories.push(...o.categories);
+          created.partners.push(o.partnerId);
+          const x = await s.invoice("100");
+          // 保存する側の請求／支払の ID が相手より小さい・大きいを決める
+          const wanted = (p: string) => (doc === "sales" ? x.unitId < p : p < x.unitId) === editedIsSmaller;
+          // 順を合わせるのは伝票の無い支払で（作り直しを軽くする）、合ったものに仕入 4,000 を入れる
+          const bare = async () =>
+            (
+              await saveSettlementUnit(
+                USER,
+                settlementForm({ side: "payable", partnerId: s.customerId, issueDate: "2099-01-31" }),
+                seed,
+              )
+            ).id;
+          let P = await bare();
+          while (!wanted(P)) P = await bare();
+          const [c] = o.categories;
+          const bought = await savePurchase(
+            USER,
+            purchaseForm({
+              categoryId: c.categoryId,
+              partnerId: s.customerId,
+              purchaseDate: "2099-01-10",
+              lines: [lineForm({ specId: c.specId, quantity: "40", unitPrice: "100", unitPriceTaxMode: "inclusive" })],
+            }),
+            seed,
+          );
+          await saveSettlementUnit(
+            USER,
+            settlementForm({
+              side: "payable",
+              partnerId: s.customerId,
+              id: P,
+              version: 1,
+              documentIds: [bought.id],
+              issueDate: "2099-01-31",
+            }),
+            seed,
+          );
+          await post(seed, x.unitId, 2000);
+          await postCash(
+            USER,
+            PostCashInput.parse({ unitId: P, side: "payable", amount: 1000, entryDate: "2099-02-01" }),
+            seed,
+          );
+          const entryOf = async (side: "receivable" | "payable") =>
+            (
+              await seed
+                .select({ id: cashEntries.id })
+                .from(cashEntries)
+                .where(and(eq(cashEntries.partnerId, s.customerId), eq(cashEntries.side, side)))
+            )[0].id;
+          await selectOffsets(
+            USER,
+            SelectOffsetsInput.parse({
+              unitId: x.unitId,
+              side: "receivable",
+              version: 1,
+              picked: [P],
+              memo: null,
+              seenOffsetIds: [],
+            }),
+            seed,
+          );
+          const [offset] = await seed.select({ id: offsets.id }).from(offsets).where(eq(offsets.payableUnitId, P));
+          const offsetAmount = async () =>
+            (await seed.select().from(offsetAmounts).where(eq(offsetAmounts.offsetId, offset.id)))[0].amount;
+          expect(await offsetAmount()).toBe(3000);
+
+          const [purchase] = await seed
+            .select({ id: purchaseDocuments.id, lineId: purchaseLines.id })
+            .from(purchaseDocuments)
+            .innerJoin(purchaseLines, eq(purchaseLines.documentId, purchaseDocuments.id))
+            .where(eq(purchaseDocuments.settlementUnitId, P));
+          const doEdit = (): Promise<unknown> =>
+            doc === "sales"
+              ? x.edit("90", b)
+              : savePurchase(
+                  USER,
+                  purchaseForm({
+                    categoryId: c.categoryId,
+                    partnerId: s.customerId,
+                    id: purchase.id,
+                    version: 1,
+                    purchaseDate: "2099-01-10",
+                    lines: [
+                      lineForm({
+                        id: purchase.lineId,
+                        specId: c.specId,
+                        quantity: "50",
+                        unitPrice: "100",
+                        unitPriceTaxMode: "inclusive",
+                      }),
+                    ],
+                  }),
+                  b,
+                );
+          const cancelled = await entryOf(doc === "sales" ? "payable" : "receivable");
+          const doCancel = (): Promise<unknown> => cancel(a, cancelled);
+          const [r1, r2] = await race(
+            lockUnit([x.unitId, P].sort()[0]),
+            editFirst ? doEdit : doCancel,
+            editFirst ? doCancel : doEdit,
+          );
+
+          expect([message(r1), message(r2)]).toEqual([null, null]);
+          expect(await offsetAmount()).toBe(4000);
+          if (doc === "sales") {
+            expect(await unitRow(x.unitId)).toMatchObject({
+              clearingAmount: 9000,
+              offsetAmount: 4000,
+              targetAmount: 5000,
+            });
+            expect(await unitRow(P)).toMatchObject({ offsetAmount: 4000, targetAmount: 0 });
+          } else {
+            expect(await unitRow(x.unitId)).toMatchObject({
+              offsetAmount: 4000,
+              targetAmount: 6000,
+              allocatedTotal: 0,
+            });
+            expect(await unitRow(P)).toMatchObject({ clearingAmount: 5000, offsetAmount: 4000, targetAmount: 1000 });
+          }
+          expect((await balancesOf(s.customerId)).every((e) => e.unallocatedAmount >= 0)).toBe(true);
+        });
+      }
+
+  for (const renumberFirst of [true, false]) {
+    it(`番号を付け直す請求の保存（unit_number を変える UPDATE）と、その請求の販売の保存を同時（${renumberFirst ? "請求" : "販売"}が先）: 待ちの輪にならず、後の方は通るか版の衝突`, async () => {
       const s = await seedCustomer();
-      await seed.update(partners).set({ isSupplier: true }).where(eq(partners.id, s.customerId));
-      const o = await seedOffsetParties(seed, "2099");
-      created.categories.push(...o.categories);
-      created.partners.push(o.partnerId);
-      const x = await s.invoice("100");
-      // R < P に固定する。販売の保存は伝票の行を 2 回 UPDATE するので外部キーの確かめが R を FOR KEY SHARE で先に取り、
-      // P < R だと「取消が先」で P → R と取る取消と待ちの輪になる（Task 7 の外。報告に載せた）
-      let P = await o.payable("40", s.customerId);
-      while (P < x.unitId) P = await o.payable("40", s.customerId);
-      await post(seed, x.unitId, 2000);
-      await postCash(
-        USER,
-        PostCashInput.parse({ unitId: P, side: "payable", amount: 1000, entryDate: "2099-02-01" }),
-        seed,
-      );
-      const [paid] = await seed
-        .select({ id: cashEntries.id })
-        .from(cashEntries)
-        .where(and(eq(cashEntries.partnerId, s.customerId), eq(cashEntries.side, "payable")));
-      await selectOffsets(
-        USER,
-        SelectOffsetsInput.parse({
-          unitId: x.unitId,
-          side: "receivable",
-          version: 1,
-          picked: [P],
-          memo: null,
-          seenOffsetIds: [],
-        }),
-        seed,
-      );
-      const [offset] = await seed.select({ id: offsets.id }).from(offsets).where(eq(offsets.payableUnitId, P));
-      const offsetAmount = async () =>
-        (await seed.select().from(offsetAmounts).where(eq(offsetAmounts.offsetId, offset.id)))[0].amount;
-      expect(await offsetAmount()).toBe(3000);
+      const x = await s.invoice("50");
+      const [sale] = await seed
+        .select({ id: salesDocuments.id })
+        .from(salesDocuments)
+        .where(eq(salesDocuments.settlementUnitId, x.unitId));
+      const { version, unitNumber } = await unitRow(x.unitId);
+      const doRenumber = (): Promise<unknown> =>
+        saveSettlementUnit(
+          USER,
+          settlementForm({
+            side: "receivable",
+            partnerId: s.customerId,
+            id: x.unitId,
+            version,
+            documentIds: [sale.id],
+            issueDate: "2099-02-28",
+            renumberConfirmed: true,
+          }),
+          a,
+        );
+      const doEdit = (): Promise<unknown> => x.edit("40", b);
+      const lockSale = (tx: Db) =>
+        tx.select({ id: salesDocuments.id }).from(salesDocuments).where(eq(salesDocuments.id, sale.id)).for("update");
+      const [r1, r2] = await race(lockSale, renumberFirst ? doRenumber : doEdit, renumberFirst ? doEdit : doRenumber);
 
-      const doEdit = (): Promise<unknown> => x.edit("90", b);
-      const doCancel = (): Promise<unknown> => cancel(a, paid.id);
-      const [r1, r2] = await race(
-        lockUnit([x.unitId, P].sort()[0]),
-        editFirst ? doEdit : doCancel,
-        editFirst ? doCancel : doEdit,
-      );
-
-      expect([message(r1), message(r2)]).toEqual([null, null]);
-      expect(await offsetAmount()).toBe(4000);
-      expect(await unitRow(x.unitId)).toMatchObject({ clearingAmount: 9000, offsetAmount: 4000, targetAmount: 5000 });
-      expect(await unitRow(P)).toMatchObject({ offsetAmount: 4000, targetAmount: 0 });
-      expect((await balancesOf(s.customerId)).every((e) => e.unallocatedAmount >= 0)).toBe(true);
+      expect(message(r1)).toBeNull();
+      // 販売が先なら請求の版が上がるので、請求の保存は版の衝突（待ちの輪 40P01 ではない）
+      expect(message(r2)).toBe(renumberFirst ? null : CONFLICT_MESSAGE);
+      const unit = await unitRow(x.unitId);
+      expect(unit.unitNumber === unitNumber).toBe(!renumberFirst);
+      expect(unit.clearingAmount).toBe(4000);
     });
   }
 });

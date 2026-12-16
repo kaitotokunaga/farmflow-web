@@ -3,17 +3,17 @@
 import "server-only";
 import { z } from "zod";
 import { BusinessError, conflict, INVALID_INPUT_MESSAGE, type ErrorCode } from "@/platform/errors";
-import { uniqueViolationConstraint } from "@/platform/tx/pg-errors";
+import { isDeadlock, uniqueViolationConstraint } from "@/platform/tx/pg-errors";
 import { CONFLICT_UNIQUE_CONSTRAINTS } from "@/platform/tx/version";
 
-// 版の (親, version) 一意違反と相殺・繰越の部分一意違反は同時操作の競合
+// 版の (親, version) 一意違反と相殺・繰越の部分一意違反、待ちの輪で止められたトランザクションは同時操作の競合（やり直してもらう）
 const CONFLICT_CONSTRAINTS: ReadonlySet<string> = new Set(CONFLICT_UNIQUE_CONSTRAINTS);
 
 export type ActionResult<T> =
   | { ok: true; data: T }
   | { ok: false; error: { code: ErrorCode; message: string; fieldErrors?: Record<string, string[]> } };
 
-/** 入力を検証し、通れば run を呼ぶ。BusinessError と 版の一意違反は ok:false に、ほかは投げ直す */
+/** 入力を検証し、通れば run を呼ぶ。BusinessError と 版の一意違反・待ちの輪は ok:false に、ほかは投げ直す */
 export async function handleAction<I, T>(
   schema: z.ZodType<I>,
   input: unknown,
@@ -38,7 +38,7 @@ export async function handleAction<I, T>(
     const e =
       err instanceof BusinessError
         ? err
-        : CONFLICT_CONSTRAINTS.has(uniqueViolationConstraint(err) ?? "")
+        : CONFLICT_CONSTRAINTS.has(uniqueViolationConstraint(err) ?? "") || isDeadlock(err)
           ? conflict()
           : null;
     if (!e) throw err;

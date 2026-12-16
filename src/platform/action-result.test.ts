@@ -56,6 +56,13 @@ describe("handleAction", () => {
     expect(r).toEqual({ ok: false, error: { code: "conflict", message: CONFLICT_MESSAGE } });
   });
 
+  it("maps deadlock_detected (40P01) to conflict", async () => {
+    const r = await handleAction(schema, { name: "a" }, async () => {
+      throw Object.assign(new Error("Failed query"), { cause: { code: "40P01" } });
+    });
+    expect(r).toEqual({ ok: false, error: { code: "conflict", message: CONFLICT_MESSAGE } });
+  });
+
   it("rethrows unknown errors", async () => {
     await expect(
       handleAction(schema, { name: "a" }, async () => {

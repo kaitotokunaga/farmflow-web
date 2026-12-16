@@ -71,12 +71,17 @@ export async function lockSettlementScope(
   if (component.length === 0) return { unitIds: [] } as unknown as SettlementScope;
   const neighbors = await readCarryoverNeighbors(tx, seeds);
 
+  // NO KEY UPDATE: 子の行の外部キー（伝票の 2 回目の UPDATE の確かめ直し・充当・相殺など）が取る FOR KEY SHARE とぶつけない。
+  // FOR UPDATE だと、伝票の段で R に KEY SHARE を持ったまま成分を待つ保存と、P → R と取る操作が待ちの輪になる。
+  // 書き手どうしの排他はこのロックどうしで足りる（請求／支払を書くのは全部ここを通る）。
+  // キーの列（id・unit_number・side）を変える UPDATE は KEY SHARE とぶつかる。今は番号の付け直し（saveSettlementUnit）だけで、
+  // R の伝票を先にロックし、R の子を入れる人は皆このロックを持つので輪にならない。settlement_units の一意・外部キーの先の列を書く UPDATE を足したら確かめ直す
   await tx
     .select({ id: settlementUnits.id })
     .from(settlementUnits)
     .where(inArray(settlementUnits.id, component))
     .orderBy(asc(settlementUnits.id))
-    .for("update");
+    .for("no key update");
 
   if (opts.component !== false && (await readOffsetComponent(tx, seeds)).some((id) => !component.includes(id)))
     throw conflict();
