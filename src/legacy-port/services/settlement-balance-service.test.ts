@@ -10,11 +10,7 @@ import {
   SettlementEntryKind,
   SettlementUnitKind,
 } from "../enums/domain-enums";
-import {
-  createSettlementAllocation,
-  createSettlementEntry,
-  createSettlementUnit,
-} from "../entities/inventory-and-settlements";
+import { createSettlementEntry, createSettlementUnit } from "../entities/inventory-and-settlements";
 import type { SettlementEntry, SettlementUnit } from "../entities/inventory-and-settlements";
 import type { InMemoryAppDataStore } from "../store/in-memory-app-data-store";
 import { purchase, sale, standardLine, TestCatalog } from "../testing/test-catalog";
@@ -485,44 +481,6 @@ describe("SettlementBalanceTests", () => {
 
     expect(store.findSettlement(offsetId)!.isCancelled).toBe(true);
     expect(SettlementBalanceService.findOffsetEntries(store, unitOf(store, receivable.id))).toHaveLength(0);
-  });
-
-  it("Cash_carryover_applied_counts_only_later_allocations", () => {
-    const store = C.create();
-    const sl = saleOf(store, "2026-08-01", "S-202608-001", 10, 100, 1000);
-    store.upsertSales(sl);
-    const unit = newUnit(store, SettlementUnitKind.Receivable, C.CustomerId, [sl.id]);
-    store.upsertSettlementUnit(unit);
-
-    const oldReceipt = entryOf(store, { kind: SettlementEntryKind.Receipt, entryDate: "2026-08-15", amount: 1000 });
-    store.upsertSettlement(oldReceipt);
-    store.upsertAllocation(
-      createSettlementAllocation({
-        id: store.newId(),
-        entryId: oldReceipt.id,
-        receivableUnitId: unit.id,
-        amount: 700,
-        allocationDate: "2026-08-20",
-        createdAt: store.now,
-      }),
-    );
-
-    const sameDayReceipt = entryOf(store, { kind: SettlementEntryKind.Receipt, entryDate: "2026-08-20", amount: 500 });
-    store.upsertSettlement(sameDayReceipt);
-    store.upsertAllocation(
-      createSettlementAllocation({
-        id: store.newId(),
-        entryId: sameDayReceipt.id,
-        receivableUnitId: unit.id,
-        amount: 300,
-        allocationDate: "2026-08-20",
-        createdAt: store.now,
-      }),
-    );
-
-    const applied = SettlementBalanceService.computeCashCarryoverApplied(store, unit);
-    expect(applied.receiptCarryoverAppliedAmount).toBe(700);
-    expect(applied.disbursementCarryoverAppliedAmount).toBe(0);
   });
 
   // ---- 後半（Task 7）: 入出金・預り・返金 ----

@@ -21,6 +21,9 @@ export type UnitAllocation = {
   createdAt: string;
   amount: number;
   allocationDate: DateOnly;
+  /** 入金の額と取消（入金繰越額の判定。F-052） */
+  entryAmount: number;
+  entryCancelled: boolean;
 };
 export type FifoSource = { id: string; entryDate: DateOnly; createdAt: string; unallocated: number };
 type Kept = { cashEntryId: string; amount: number; allocationDate: DateOnly };

@@ -4,6 +4,7 @@ import { Decimal } from "@/core/decimal";
 import { formatLineAmount } from "@/core/document-amounts";
 import { NON_TAXABLE_TAX_CATEGORY_ID, REDUCED_TAX_CATEGORY_ID } from "@/core/tax-categories";
 
+import { cashCarryoverLabel } from "./carryover";
 import { closeSettlement, type CloseResult, type TaxCategoryRates } from "./settlement-close";
 import type { AdjustmentLine } from "./settlement-input";
 import {
@@ -192,8 +193,9 @@ describe("金額の書式", () => {
   });
 
   it("一覧の金額は N0 か「未確定」", () => {
-    expect(listAmountText({ amountUnconfirmed: false, targetAmount: 12345 })).toBe("12,345");
-    expect(listAmountText({ amountUnconfirmed: true, targetAmount: 0 })).toBe("未確定");
+    expect(listAmountText({ amountUnconfirmed: false, targetAmount: 12345, cashCarryover: 0 })).toBe("12,345");
+    expect(listAmountText({ amountUnconfirmed: true, targetAmount: 0, cashCarryover: 0 })).toBe("未確定");
+    expect(listAmountText({ amountUnconfirmed: false, targetAmount: 5000, cashCarryover: 700 })).toBe("4,300");
   });
 
   it("税率の行のラベルは ↳{率:0.#}%対象", () => {
@@ -272,6 +274,7 @@ describe("summaryLines", () => {
       ],
       total: "3,580 円",
       offset: "0 円",
+      cashCarryover: null,
       cash: "0 円",
       target: "3,580 円",
       remaining: "3,580 円",
@@ -319,10 +322,40 @@ describe("summaryLines", () => {
       taxByRate: [],
       total: "未確定",
       offset: "0 円",
+      cashCarryover: null,
       cash: "0 円",
       target: "未確定",
       remaining: "未確定",
     });
+  });
+});
+
+describe("入金繰越額", () => {
+  it("入金繰越額は 入金額・閉じた見出しの請求額から引き、残額は変えない。0 なら行なし", () => {
+    const result = closeSettlement({
+      side: "receivable",
+      issueDate: "2026-08-20",
+      roundingRules: [{ target: "receivable", effectiveFrom: "2000-01-01", method: "floor" }],
+      taxCategories: categories,
+      documents: [doc([line({ taxCategoryId: NON, lineAmount: 5000 })])],
+      adjustments: [],
+      allocations: [{ amount: 3000 }],
+      offsets: [],
+      carryovers: [],
+      hasBeenFullySettled: false,
+    });
+    expect(summaryLines(result, 700)).toMatchObject({
+      cashCarryover: "- 700 円",
+      cash: "2,300 円",
+      target: "4,300 円",
+      remaining: "2,000 円",
+    });
+    expect(summaryLines(result)).toMatchObject({ cashCarryover: null, cash: "3,000 円", target: "5,000 円" });
+  });
+
+  it("ラベルは side で入金繰越額／支払繰越額", () => {
+    expect(cashCarryoverLabel("receivable")).toBe("入金繰越額");
+    expect(cashCarryoverLabel("payable")).toBe("支払繰越額");
   });
 });
 

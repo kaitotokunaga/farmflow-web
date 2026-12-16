@@ -36,6 +36,7 @@ import {
   SETTLE_LABEL,
   settleWithCash,
 } from "../rules/cash";
+import { cashCarryoverApplied } from "../rules/carryover";
 import { closeSettlement } from "../rules/settlement-close";
 import {
   CANNOT_UNINVOICE,
@@ -248,7 +249,7 @@ function SettlementFormBody({
     : null;
   const lines =
     close && preview
-      ? summaryLines({ ...close, state: preview })
+      ? summaryLines({ ...close, state: preview }, cashCarryoverApplied(unit?.allocations ?? []))
       : {
           subtotal: AMOUNT_TOO_LARGE_MESSAGE,
           subtotalByRate: [],
@@ -256,6 +257,7 @@ function SettlementFormBody({
           taxByRate: [],
           total: AMOUNT_TOO_LARGE_MESSAGE,
           offset: AMOUNT_TOO_LARGE_MESSAGE,
+          cashCarryover: null,
           cash: AMOUNT_TOO_LARGE_MESSAGE,
           target: AMOUNT_TOO_LARGE_MESSAGE,
           remaining: AMOUNT_TOO_LARGE_MESSAGE,

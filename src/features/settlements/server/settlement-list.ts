@@ -7,7 +7,14 @@ import { addDays, addMonths } from "@/core/date-only";
 import { escapeLike, type ListSummary } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
 import { getDb, type Db } from "@/platform/db/client";
-import { partners, purchaseDocuments, purchaseLines, settlementUnits } from "@/platform/db/schema";
+import {
+  cashAllocations,
+  cashEntries,
+  partners,
+  purchaseDocuments,
+  purchaseLines,
+  settlementUnits,
+} from "@/platform/db/schema";
 
 import type { DeliveryStatus } from "../rules/delivery-status";
 import type { CashProgress, Side } from "../rules/settlement-close";
@@ -24,6 +31,8 @@ export type SettlementListRow = {
   partnerName: string;
   memo: string | null;
   targetAmount: number;
+  /** 入金繰越額（充当日が入金日より後の充当の和。一覧の金額から引く。F-052） */
+  cashCarryover: number;
   difference: number;
   amountUnconfirmed: boolean;
   deliveryStatus: DeliveryStatus;
@@ -43,6 +52,23 @@ function unconfirmed(db: Db): SQL {
         .where(and(eq(purchaseDocuments.settlementUnitId, settlementUnits.id), isNull(purchaseLines.quantity))),
     ),
   )!;
+}
+
+/** 入金繰越額（rules/carryover の cashCarryoverApplied と同じ式）。一覧とサマリで同じ */
+function carryover(db: Db): SQL<number> {
+  return sql<number>`coalesce((${db
+    .select({ s: sql`sum(${cashAllocations.amount})` })
+    .from(cashAllocations)
+    .innerJoin(cashEntries, eq(cashEntries.id, cashAllocations.cashEntryId))
+    .where(
+      and(
+        eq(cashAllocations.settlementUnitId, settlementUnits.id),
+        sql`${cashAllocations.allocationDate} > ${cashEntries.entryDate}`,
+        eq(cashAllocations.cancelled, false),
+        eq(cashEntries.cancelled, false),
+        sql`${cashEntries.amount} > 0`,
+      ),
+    )}), 0)::integer`.mapWith(Number);
 }
 
 function statusClause(db: Db, status: SettlementListFilter["status"]): SQL[] {
@@ -77,6 +103,7 @@ export async function listSettlementUnits(
       partnerName: partners.name,
       memo: settlementUnits.memo,
       targetAmount: settlementUnits.targetAmount,
+      cashCarryover: carryover(db),
       difference: settlementUnits.difference,
       amountUnconfirmed: sql<boolean>`${unconfirmed(db)}`,
       deliveryStatus: settlementUnits.deliveryStatus,
@@ -125,12 +152,13 @@ export async function getSettlementSummary(
   const prevStart = addMonths(monthStart, -1);
   const monthEnd = addDays(addMonths(monthStart, 1), -1);
   const isUnconfirmed = unconfirmed(db);
+  const carry = carryover(db);
   const inRange = (from: string, to: string) => sql`${settlementUnits.issueDate} between ${from} and ${to}`;
   // count・sum は bigint / numeric なので文字列で届く
   const agg = (cond: SQL) => ({
     count: sql<string>`count(*) filter (where ${cond})`,
     unconfirmedCount: sql<string>`count(*) filter (where ${cond} and ${isUnconfirmed})`,
-    taxExcluded: sql<string>`coalesce(sum(${settlementUnits.targetAmount}) filter (where ${cond} and not ${isUnconfirmed}), 0)`,
+    taxExcluded: sql<string>`coalesce(sum(${settlementUnits.targetAmount} - ${carry}) filter (where ${cond} and not ${isUnconfirmed}), 0)`,
   });
   const [r] = await db
     .select({

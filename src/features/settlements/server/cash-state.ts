@@ -59,6 +59,8 @@ export function readUnitAllocations(db: Db, unitId: string): Promise<UnitAllocat
       createdAt: sortableTime(cashAllocations.createdAt),
       amount: cashAllocations.amount,
       allocationDate: cashAllocations.allocationDate,
+      entryAmount: cashEntries.amount,
+      entryCancelled: cashEntries.cancelled,
     })
     .from(cashAllocations)
     .innerJoin(cashEntries, eq(cashEntries.id, cashAllocations.cashEntryId))

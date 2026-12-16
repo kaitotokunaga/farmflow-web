@@ -60,6 +60,8 @@ const alloc = (over: Partial<UnitAllocation> & { id: string }): UnitAllocation =
   createdAt: "2098-08-20T00:00:00.000Z",
   amount: 0,
   allocationDate: "2098-08-20",
+  entryAmount: 0,
+  entryCancelled: false,
   ...over,
 });
 const base = { amountUnconfirmed: false, hasBeenFullySettled: false };

@@ -25,12 +25,14 @@ import {
   ReplaceCashEntryInput,
 } from "../rules/cash";
 import type { Side } from "../rules/settlement-close";
+import { defaultSettlementListFilter } from "../rules/settlement-list";
 import { applyPartnerBalance } from "./apply-partner-balance";
 import { readPartnerBalance } from "./cash-state";
 import { postCash } from "./post-cash";
 import { refundPartnerBalance } from "./refund-partner-balance";
 import { replaceCashEntry } from "./replace-cash-entry";
 import { saveSettlementUnit } from "./save-settlement-unit";
+import { listSettlementUnits } from "./settlement-list";
 
 const unitRow = async (db: Db, id: string) =>
   (await db.select().from(settlementUnits).where(eq(settlementUnits.id, id)))[0];
@@ -162,6 +164,28 @@ describe("replaceCashEntry", () => {
       const later = await replace(db, earlier.id, { amount: 3000, entryDate: "2098-08-25" });
       expect(await liveAllocationsOf(db, later.id)).toMatchObject([{ amount: 3000, allocationDate: "2098-08-25" }]);
       expect(await unitRow(db, x.unitId)).toMatchObject({ difference: 0, cashProgress: "paid" });
+    });
+  });
+
+  test("F-052: 08-20 の入金 300 を同じ日に請求へ → 入金日を 08-15 に直すと、一覧の cashCarryover は 300（付け直しの充当日は 08-20 のまま）", async () => {
+    await withRollback(async (db) => {
+      const s = await seedInvoices(db, "2098");
+      const x = await s.invoice("30");
+      const entryId = await post(db, x.unitId, 300);
+      const before = await listSettlementUnits(
+        "receivable",
+        { ...defaultSettlementListFilter("2098-08-25"), from: "2098-01-01", partnerId: s.customerId },
+        db,
+      );
+      expect(before.rows.find((r) => r.id === x.unitId)?.cashCarryover).toBe(0);
+      const r = await replace(db, entryId, { amount: 300, entryDate: "2098-08-15" });
+      expect(await liveAllocationsOf(db, r.id)).toMatchObject([{ amount: 300, allocationDate: "2098-08-20" }]);
+      const after = await listSettlementUnits(
+        "receivable",
+        { ...defaultSettlementListFilter("2098-08-25"), from: "2098-01-01", partnerId: s.customerId },
+        db,
+      );
+      expect(after.rows.find((row) => row.id === x.unitId)?.cashCarryover).toBe(300);
     });
   });
 

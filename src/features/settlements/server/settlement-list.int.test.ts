@@ -8,7 +8,7 @@ import type { Db } from "@/platform/db/client";
 import { roundingRules, settlementUnits } from "@/platform/db/schema";
 import { seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
 import { seedPurchaseLine } from "@/testing/sales-fixtures";
-import { seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
+import { seedCash, seedInvoices, seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
 import { defaultSettlementListFilter, type SettlementListFilter } from "../rules/settlement-list";
@@ -94,6 +94,45 @@ describe("getSettlementSummary", () => {
       expect(summaryText(s.month)).toBe("3 件 / 外税 3,300 円（うち未確定 1 件）");
       expect(s.prevMonth).toMatchObject({ count: 1, taxExcluded: 1100 });
       expect(summaryText(s.open)).toBe("3 件 / 外税 4,400 円（うち未確定 1 件）");
+    });
+  });
+});
+
+describe("入金繰越額（F-052）", () => {
+  test("2093-01-15 の未充当 700 を 01-20 に充当した請求は cashCarryover 700 で、一覧・サマリの額から引く。同じ日の入金の直接の充当は 0", async () => {
+    await withRollback(async (db) => {
+      const s = await seedInvoices(db, "2093");
+      const x = await s.invoice("30");
+      const y = await s.invoice("20");
+      await seedCash(db, {
+        side: "receivable",
+        partnerId: s.customerId,
+        amount: 1000,
+        entryDate: "2093-01-15",
+        unitId: x.unitId,
+        allocated: 700,
+        allocationDate: "2093-01-20",
+      });
+      await seedCash(db, {
+        side: "receivable",
+        partnerId: s.customerId,
+        amount: 500,
+        entryDate: "2093-01-20",
+        unitId: y.unitId,
+        allocated: 300,
+        allocationDate: "2093-01-20",
+      });
+      const today = "2093-01-25" as DateOnly;
+      const r = await listSettlementUnits(
+        "receivable",
+        { ...defaultSettlementListFilter(today), partnerId: s.customerId },
+        db,
+      );
+      const byId = new Map(r.rows.map((row) => [row.id, row]));
+      expect(byId.get(x.unitId)).toMatchObject({ targetAmount: 3000, cashCarryover: 700 });
+      expect(byId.get(y.unitId)).toMatchObject({ targetAmount: 2000, cashCarryover: 0 });
+      const summary = await getSettlementSummary("receivable", today, db);
+      expect(summary.month.taxExcluded).toBe(5000 - 700);
     });
   });
 });

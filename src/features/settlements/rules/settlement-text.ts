@@ -174,8 +174,8 @@ function byRate(buckets: CloseResult["taxBuckets"], pick: (b: CloseResult["taxBu
     .map((r) => ({ label: rateTargetLabel(r.rate), amount: yen(r.amount) }));
 }
 
-/** 詳細の浮かぶサマリ（WinUI RefreshCombinedSummary と閉じた見出し）。金額は符号つきの N0 円 */
-export function summaryLines(close: CloseResult) {
+/** 詳細の浮かぶサマリ（WinUI RefreshCombinedSummary と閉じた見出し）。金額は符号つきの N0 円。入金繰越額は 入金額と請求額から引く（残額は変えない。F-052） */
+export function summaryLines(close: CloseResult, cashCarryover = 0) {
   const { amounts, taxBuckets, state } = close;
   if (amounts.amountUnconfirmed) {
     const u = AMOUNT_UNCONFIRMED;
@@ -186,6 +186,7 @@ export function summaryLines(close: CloseResult) {
       taxByRate: [],
       total: u,
       offset: summaryYen(amounts.offsetAmount),
+      cashCarryover: null,
       cash: summaryYen(state.allocatedTotal),
       target: u,
       remaining: u,
@@ -199,8 +200,9 @@ export function summaryLines(close: CloseResult) {
     taxByRate: byRate(taxBuckets, (b) => b.taxAmount),
     total: yen(amounts.clearingAmount),
     offset: summaryYen(amounts.offsetAmount),
-    cash: summaryYen(state.allocatedTotal),
-    target: yen(amounts.targetAmount),
+    cashCarryover: cashCarryover > 0 ? `- ${yen(cashCarryover)}` : null,
+    cash: summaryYen(Math.max(0, state.allocatedTotal - cashCarryover)),
+    target: yen(amounts.targetAmount - cashCarryover),
     remaining: yen(state.difference),
   };
 }
@@ -213,6 +215,9 @@ export const cashDisplayLabel = (u: { amountUnconfirmed: boolean; difference: nu
 export const detailCashLabel = (cashProgress: CashProgress) =>
   cashProgress === "paid" ? CASH_DISPLAY_LABEL.paid : CASH_DISPLAY_LABEL.unpaid;
 
-/** 一覧の請求額・支払額（円なし） */
-export const listAmountText = (u: { amountUnconfirmed: boolean; targetAmount: number }): string =>
-  u.amountUnconfirmed ? AMOUNT_UNCONFIRMED : formatN0(Decimal.fromInt(u.targetAmount));
+/** 一覧の請求額・支払額（円なし）。入金繰越額を引く（F-052） */
+export const listAmountText = (u: {
+  amountUnconfirmed: boolean;
+  targetAmount: number;
+  cashCarryover: number;
+}): string => (u.amountUnconfirmed ? AMOUNT_UNCONFIRMED : formatN0(Decimal.fromInt(u.targetAmount - u.cashCarryover)));

@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 
+import { cashCarryoverLabel } from "../rules/carryover";
 import { DELIVERY_LABEL, type DeliveryStatus } from "../rules/delivery-status";
 import type { CashProgress, Side } from "../rules/settlement-close";
 import { cashLabel, sideLabel, unitNumberLabel } from "../rules/settlement-input";
@@ -66,6 +67,7 @@ export function SettlementSummary({
           <Row label="合計" value={lines.total} />
           <hr />
           <Row label="相殺額" value={lines.offset} />
+          {lines.cashCarryover && <Row label={cashCarryoverLabel(side)} value={lines.cashCarryover} />}
           <Row label={`${cashLabel(side)}額`} value={lines.cash} />
           <hr />
         </>
