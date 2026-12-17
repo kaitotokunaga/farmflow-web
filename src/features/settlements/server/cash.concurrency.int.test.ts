@@ -45,6 +45,7 @@ import {
   ReplaceCashEntryInput,
 } from "../rules/cash";
 import { SelectOffsetsInput } from "../rules/offsets";
+import { SettlePartnerInput } from "../rules/settle-partner";
 import { applyPartnerBalance } from "./apply-partner-balance";
 import { cancelCashEntry } from "./cancel-cash-entry";
 import { readPartnerBalance } from "./cash-state";
@@ -53,6 +54,7 @@ import { refundPartnerBalance } from "./refund-partner-balance";
 import { replaceCashEntry } from "./replace-cash-entry";
 import { saveSettlementUnit } from "./save-settlement-unit";
 import { selectOffsets } from "./select-offsets";
+import { settlePartner } from "./settle-partner";
 
 const url = testDatabaseUrl();
 const seed = createDb(url);
@@ -757,4 +759,113 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
         expect((await balancesOf(s.customerId)).every((e) => e.unallocatedAmount >= 0)).toBe(true);
       });
     }
+
+  // ---- 4c: 精算 ----
+
+  const settleUnits = async (db: Db, partnerId: string, receivables: string[], payables: string[], amount: number) => {
+    const picked = (ids: string[]) =>
+      Promise.all(ids.map(async (id) => ({ id, version: (await unitRow(id)).version })));
+    return settlePartner(
+      USER,
+      SettlePartnerInput.parse({
+        partnerId,
+        receivables: await picked(receivables),
+        payables: await picked(payables),
+        amount,
+        cashSide: "receivable",
+        entryDate: "2099-02-10",
+        memo: null,
+      }),
+      db,
+    );
+  };
+
+  it("請求 U（10,000）に E大（3,000 全部充当）、同じ取引先に E小（5,000・充当なし）。返金 1,000 が E小 を待つ間に U の精算（入金 1,000）: どちらも通る（精算は E小・E大 を 1 つの文で ID 昇順に取るので、返金と待ちの輪にならない）", async () => {
+    const s = await seedCustomer();
+    const { unitId } = await s.invoice("100");
+    // 精算が E大（U に充当を持つ）を先に取ってから E小 を待つと、E小 を取った返金が E大 を待って輪になる
+    const [small, big] = [crypto.randomUUID(), crypto.randomUUID()].sort();
+    for (const [id, amount, allocated] of [
+      [small, 5000, 0],
+      [big, 3000, 3000],
+    ] as const) {
+      await seed
+        .insert(cashEntries)
+        .values({ id, side: "receivable", partnerId: s.customerId, entryDate: "2099-02-01", amount });
+      if (allocated > 0)
+        await seed.insert(cashAllocations).values({
+          side: "receivable",
+          cashEntryId: id,
+          settlementUnitId: unitId,
+          amount: allocated,
+          allocationDate: "2099-02-01",
+        });
+    }
+
+    const [r1, r2] = await race(
+      lockEntry(small),
+      () => refund(a, s.customerId, 1000),
+      () => settleUnits(b, s.customerId, [unitId], [], 1000),
+    );
+
+    expect([message(r1), message(r2)]).toEqual([null, null]);
+    expect(await liveSum(eq(cashAllocations.settlementUnitId, unitId))).toBe(4000);
+    const balances = await balancesOf(s.customerId);
+    expect(balances.find((e) => e.cashEntryId === small)?.unallocatedAmount).toBe(4000);
+    expect(balances.every((e) => e.unallocatedAmount >= 0)).toBe(true);
+  });
+
+  it("相殺の相手の支払 P に充当を持つ出金 D を別のトランザクションが押さえている間は、請求 U と P の精算（入金 1,000）は待ち、放した後に 1 人で流したときと同じ結果で通る", async () => {
+    const o = await seedOffsetParties(seed, "2099");
+    created.categories.push(...o.categories);
+    created.partners.push(o.partnerId);
+    const U = await o.receivable("100");
+    const P = await o.payable("40");
+    await postCash(
+      USER,
+      PostCashInput.parse({ unitId: P, side: "payable", amount: 1000, entryDate: "2099-02-01" }),
+      seed,
+    );
+    const [D] = await seed
+      .select({ id: cashEntries.id })
+      .from(cashEntries)
+      .where(and(eq(cashEntries.partnerId, o.partnerId), eq(cashEntries.side, "payable")));
+
+    let release!: () => void;
+    const released = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const hold = holder.transaction(async (tx) => {
+      await lockEntry(D.id)(tx);
+      locked();
+      await released;
+    });
+    await isLocked;
+    let done = false;
+    const run = (async () => {
+      const r = await settle(settleUnits(a, o.partnerId, [U], [P], 1000));
+      done = true;
+      return r;
+    })();
+    try {
+      await waitForWaiters(1);
+      expect(done).toBe(false);
+    } finally {
+      release();
+      await hold;
+    }
+    const r = await run;
+
+    expect(message(r)).toBeNull();
+    expect(r.ok && r.value).toEqual({
+      offsetCount: 1,
+      offsetTotal: 3000,
+      cash: { side: "receivable", amount: 1000, appliedTotal: 1000 },
+      overpay: null,
+    });
+    const [offset] = await seed.select({ id: offsets.id }).from(offsets).where(eq(offsets.payableUnitId, P));
+    expect((await seed.select().from(offsetAmounts).where(eq(offsetAmounts.offsetId, offset.id)))[0].amount).toBe(3000);
+    expect(await unitRow(U)).toMatchObject({ offsetAmount: 3000, allocatedTotal: 1000, difference: 6000 });
+    expect(await unitRow(P)).toMatchObject({ offsetAmount: 3000, difference: 0, cashProgress: "paid" });
+  });
 });
