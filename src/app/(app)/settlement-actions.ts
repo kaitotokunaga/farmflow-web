@@ -1,4 +1,4 @@
-// 責務: 請求／支払と入金／出金（登録・充当・返金・取消・修正）・相殺（選択・取消）・繰越の取込の Server Action（セッション → 入力の検証 → settlements のユースケース → 画面の読み直し）
+// 責務: 請求／支払と入金／出金（登録・充当・返金・取消・修正）・相殺（選択・取消）・繰越の取込・精算の Server Action（セッション → 入力の検証 → settlements のユースケース → 画面の読み直し）
 "use server";
 
 import { z } from "zod";
@@ -31,6 +31,9 @@ import {
   saveSettlementUnit,
   SelectOffsetsInput,
   selectOffsets,
+  SettlePartnerInput,
+  settlePartner,
+  type SettleResult,
   SetDeliveryStatusInput,
   setDeliveryStatus,
   voidSettlementUnit,
@@ -126,4 +129,10 @@ export async function importCarryoversAction(input: unknown): Promise<ActionResu
   return refreshOnOk(
     await handleAction(ImportCarryoversInput, input, (i) => importCarryovers(userId, i, todayJst(new Date()))),
   );
+}
+
+/** お金 › 精算（相殺 → 入金／出金 → 未充当の充当を 1 トランザクションで） */
+export async function settlePartnerAction(input: unknown): Promise<ActionResult<SettleResult>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(await handleAction(SettlePartnerInput, input, (i) => settlePartner(userId, i)));
 }

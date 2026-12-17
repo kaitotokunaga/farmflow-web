@@ -159,6 +159,7 @@ export const SETTLE_COPY = {
   dateLabel: "日付",
   memoLabel: "メモ",
   confirmTitle: "精算の確認",
+  cancelLabel: "キャンセル",
   busy: "精算しています…",
   doneTitle: "精算完了",
   failTitle: "精算できません",

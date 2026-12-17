@@ -53,5 +53,6 @@ export {
   type SettlementBoardPartner,
   type SettlementBoardRow,
 } from "./server/settlement-board";
-export { SettlePartnerInput, type SettleResult } from "./rules/settle-partner";
+export { parseSettleQuery, SettlePartnerInput, type SettleResult } from "./rules/settle-partner";
 export { settlePartner } from "./server/settle-partner";
+export { SettleBoard } from "./components/settle-board";
