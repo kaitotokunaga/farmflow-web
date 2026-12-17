@@ -145,7 +145,7 @@
 
 **Files:**
 - Create: `src/features/settlements/server/settle-partner.ts`・`settle-partner.int.test.ts`
-- Modify: `src/features/settlements/server/cash.concurrency.int.test.ts`（1 本足す）、`src/features/settlements/index.ts`（`SettlePartnerInput`・`settlePartner`・型 `SettleResult`）
+- Modify: `src/features/settlements/server/cash.concurrency.int.test.ts`（2 本足す）、`src/features/settlements/index.ts`（`SettlePartnerInput`・`settlePartner`・型 `SettleResult`）
 
 **Interfaces:**
 - Consumes: Task 1 の `planSettlementOffsets`・`planSettlementCash`・`NEW_CASH_ENTRY`・`SETTLE_COPY.nothing`・`noRemainingMessage`・`SettlePartnerInput`・`SettleResult`、Task 2 の `insertPostedCash`・`insertBalanceAllocations`・`lockPartnerEntries`・`readLockedSources`、4a・4b の `lockSettlementScope`・`rebalanceScope`・`offsetCapacities`・`readLiveOffsets`・`readLiveCarryovers`・`rebalanceAndWrite`・`offsetRoom`・`unconfirmedUnitIds`・`writeSettlementState`・`overpayOf`・`payableWeightBlocked`
@@ -170,7 +170,7 @@
   - Review Focus 5: R1（3,000）に、version を読んだ後で `postCash` 3,000 → `amount 3000`・`cashSide "receivable"` で「入金する残額がありません。」、入金の行は増えない。R1（3,000）・P1（1,000）で `postCash` が 2,000 のとき: 相殺 1,000 を足すと残額が無いので同じ文言で止まり、相殺も残らない（全部戻る）。`postCash` が 1,000 のときは通り、R1×P1 1,000・R1 に充当 1,000・`overpay` は額 2,000。側が入れ替わる形: R1（3,000）・P1（2,000）（画面は入金 1,000）に `postCash` 2,500 → `amount 1000`・`cashSide "receivable"` は「入金する残額がありません。」で、相殺（500 になるはず）も入金も出金も書かれない（残額 1,500 は P1 の側。サーバーは出金に付け替えない）
   - 何もしない: R1 だけ・`amount 0` →「精算する内容がありません。」。相殺上限 0（全部入金済み）の請求と支払・`amount 0` も同じ
   - 止め: version の違い → `CONFLICT_MESSAGE`。別の取引先の請求を混ぜる・削除した請求・`payables` に請求の id → not_found。清算重量未確定の支払 →「所属の仕入に清算重量未確定の明細があるため、精算できません。」
-- [ ] **Step 2: 同時の結合を 1 本書く**（`cash.concurrency.int.test.ts`。:591「返金 1,000 が E小 を待つ間に E大 を取消」と同じ仕掛け `race(lockEntry(small), …)`・2099 年）— 請求 U（10,000）に E大（3,000 全部充当）、同じ取引先に E小（5,000・充当なし。id は E小 < E大）。E小 を止めている間に、返金 1,000 と U の精算（`amount 1000`）を同時に → どちらも通る（40P01 にならない）、U の充当の合計 4,000、E小 の未充当 4,000、どの入金も未充当 ≥ 0。精算が E大（U に充当を持つ）を先に取ってから E小 を待つ作りだと、E小 を取った返金と輪になる形
+- [ ] **Step 2: 同時の結合を 1 本書く**（`cash.concurrency.int.test.ts`。:591「返金 1,000 が E小 を待つ間に E大 を取消」と同じ仕掛け `race(lockEntry(small), …)`・2099 年）— 請求 U（10,000）に E大（3,000 全部充当）、同じ取引先に E小（5,000・充当なし。id は E小 < E大）。E小 を止めている間に、返金 1,000 と U の精算（`amount 1000`）を同時に → どちらも通る（40P01 にならない）、U の充当の合計 4,000、E小 の未充当 4,000、どの入金も未充当 ≥ 0。精算が E大（U に充当を持つ）を先に取ってから E小 を待つ作りだと、E小 を取った返金と輪になる形。**もう 1 本（Task 2 のレビューで足した）**: 相殺の相手の支払 P に充当を持つコミット済みの出金 D を、相手のトランザクションが `lockEntry(D)` で止めている間に、請求 U と P の精算（`amount` > 0）を流す → 精算は D が放されるまで終わらない（`lockPartnerEntries` の `alsoAllocatedTo` が反対側の入金／出金を実際にロックする証明）。放した後に通り、結果は 1 人で流したときと同じ
 - [ ] **Step 3: 走らせて落ちるのを見る** — `pnpm test:integration src/features/settlements/server/settle-partner.int.test.ts`（FAIL）
 - [ ] **Step 4: 実装する**（`import "server-only"`・責務コメント・`runInTransaction` の 1 つ）
 - [ ] **Step 5: 通るのを見る** — 同じコマンドと `pnpm test:integration src/features/settlements/server/cash.concurrency.int.test.ts` が PASS
@@ -259,7 +259,7 @@
 11. 結果は `SettleResult`（新しい相殺の件数と合計・入金／出金の額と充てた合計・過入金）。過入金は今回の入金の行に残った未充当（> 0 のとき。清算 3 の `OverpayNotice`）。トーストは常に実際の額
 12. 画面の主ボタンは既存の `SETTLE_LABEL`（「精算する」）を使う。詳細の要精算の帯の同じ文言との区別は設計 §6.5
 13. 足さないもの: 取引先のログの枝・E2E の後片付け・台帳の更新・ほかの画面からの入口（ホームは未作成。メニューだけ）。legacy-port に精算の期待値は無い（`settlement-balance-service.test.ts`・`settlement-query.test.ts` は 4b で消した。台帳 43・50 行の清算 4 の残りは 0。WinUI に精算の画面が無いので元のテストも無い）
-14. 同時のテストは 1 本（Review Focus 1。`cash.concurrency.int.test.ts` の :591 と同じ仕掛け）
+14. 同時のテストは 2 本（2 本目は反対側の入金／出金のロックの証明。Task 2 のレビューで足した）（Review Focus 1。`cash.concurrency.int.test.ts` の :591 と同じ仕掛け）
 15. 入力の誤りの文言は Web だけ: 「精算する請求／支払を選んでください。」「金額は0以上で入力してください。」「日付を入力してください。」
 
 ## 依頼者に聞くこと（案。設計 §10.2 の 15〜21 のほか）
