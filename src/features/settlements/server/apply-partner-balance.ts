@@ -3,13 +3,13 @@
 import "server-only";
 
 import { getDb, type Db } from "@/platform/db/client";
-import { cashAllocations } from "@/platform/db/schema";
 import { BusinessError } from "@/platform/errors";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 
 import { balanceApplyAmount, CASH_MESSAGES, noRoomCopy, planFifo, type ApplyPartnerBalanceInput } from "../rules/cash";
 import { payableWeightBlocked } from "../rules/settlement-input";
 
+import { insertBalanceAllocations } from "./cash-posting";
 import { hasUnconfirmedLine, lockCashUnit, lockPartnerSources, writeSettlementState } from "./cash-state";
 
 export async function applyPartnerBalance(
@@ -31,14 +31,7 @@ export async function applyPartnerBalance(
     const plan = planFifo(sources, amount, input.allocationDate);
     if (plan.remaining > 0) throw new BusinessError("rule_violation", CASH_MESSAGES.allocationBeforeEntry);
 
-    await tx.insert(cashAllocations).values(
-      plan.allocations.map((a) => ({
-        ...a,
-        side: unit.side,
-        settlementUnitId: unit.id,
-        allocationDate: input.allocationDate,
-      })),
-    );
+    await insertBalanceAllocations(tx, unit, plan.allocations, input.allocationDate);
     await writeSettlementState(tx, unit.scope, unit.id);
   });
 }

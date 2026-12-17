@@ -2,7 +2,7 @@
 //       version・版・交付ステータスは書かない（F-013、§9.1 の 4）。締め直しと入出金の書き込みが同じトランザクションの中で呼ぶ
 import "server-only";
 
-import { and, asc, eq, exists, gt, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, exists, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
 import type { Overpay } from "@/core/overpay";
@@ -21,7 +21,7 @@ import { CANCEL_MARK } from "@/platform/tx/cancel-mark";
 import { settleWithCash, type FifoSource, type UnitAllocation } from "../rules/cash";
 import type { SettlementState, Side } from "../rules/settlement-close";
 
-import { assertInScope, lockSettlementScope, type SettlementScope } from "./settlement-scope";
+import { allocatedEntryIds, assertInScope, lockSettlementScope, type SettlementScope } from "./settlement-scope";
 
 /** rules/cash の並びは文字列の比較なので、作成時刻は必ずこの形（UTC・マイクロ秒までの固定幅）で読んで渡す */
 export const sortableTime = (col: AnyPgColumn) =>
@@ -97,21 +97,46 @@ export async function lockPartnerSources(
   partnerId: string,
   side: Side,
 ): Promise<{ sources: FifoSource[]; balance: number }> {
-  const locked = (
-    await tx
-      .select({ id: cashEntries.id })
-      .from(cashEntries)
-      .where(
-        and(
-          eq(cashEntries.partnerId, partnerId),
-          eq(cashEntries.side, side),
-          eq(cashEntries.cancelled, false),
-          gt(cashEntries.amount, 0),
-        ),
-      )
-      .orderBy(asc(cashEntries.id))
-      .for("update")
-  ).map((e) => e.id);
+  return readLockedSources(tx, partnerId, side, await lockPartnerEntries(tx, partnerId, side));
+}
+
+/**
+ * その取引先・side の取り消していない正の入金と、alsoAllocatedTo の請求／支払に取り消していない充当を持つ入金を、
+ * 1 つの文で ID 昇順に FOR UPDATE（2 つの文に分けると ID 昇順が崩れて輪になりうる）。返すのは前者の id だけ（ID 昇順）
+ */
+export async function lockPartnerEntries(
+  tx: Db,
+  partnerId: string,
+  side: Side,
+  alsoAllocatedTo?: SettlementScope,
+): Promise<string[]> {
+  const own = and(
+    eq(cashEntries.partnerId, partnerId),
+    eq(cashEntries.side, side),
+    eq(cashEntries.cancelled, false),
+    gt(cashEntries.amount, 0),
+  );
+  const rows = await tx
+    .select({ id: cashEntries.id, own: sql<boolean>`${own}` })
+    .from(cashEntries)
+    .where(
+      alsoAllocatedTo && alsoAllocatedTo.unitIds.length > 0
+        ? or(own, inArray(cashEntries.id, allocatedEntryIds(tx, alsoAllocatedTo)))
+        : own,
+    )
+    .orderBy(asc(cashEntries.id))
+    .for("update");
+  return rows.filter((r) => r.own).map((r) => r.id);
+}
+
+/** lockPartnerEntries でロックした入金の未充当（原資）と、未充当 = min(取引先の未充当, 原資の未充当の和)。ロックの後の別の文で読む */
+export async function readLockedSources(
+  tx: Db,
+  partnerId: string,
+  side: Side,
+  entryIds: readonly string[],
+): Promise<{ sources: FifoSource[]; balance: number }> {
+  const locked = [...entryIds];
   const sources =
     locked.length === 0
       ? []

@@ -14,10 +14,16 @@ import {
 } from "@/platform/db/schema";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { insertSale, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
-import { seedCash, settlementForm } from "@/testing/settlement-fixtures";
+import { seedCash, seedOffsetParties, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
 
-import { readPartnerBalance, readUnitAllocations, writeSettlementState } from "./cash-state";
+import {
+  lockPartnerEntries,
+  readLockedSources,
+  readPartnerBalance,
+  readUnitAllocations,
+  writeSettlementState,
+} from "./cash-state";
 import { saveSettlementUnit } from "./save-settlement-unit";
 import { lockSettlementScope } from "./settlement-scope";
 import { setDeliveryStatus } from "./set-delivery-status";
@@ -169,6 +175,57 @@ describe("readUnitAllocations", () => {
       expect(rows[0].createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/);
       expect(rows[0].entryCreatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}$/);
       expect(await readUnitAllocations(db, other)).toEqual([]);
+    });
+  });
+});
+
+describe("lockPartnerEntries と readLockedSources", () => {
+  test("ロックは取り消していない正の入金（充当済みも）。原資はロックした id のうち未充当のあるものだけ", async () => {
+    await withRollback(async (db) => {
+      const s = await setup(db);
+      const id = await s.invoice(5000);
+      const cash = (amount: number, unitId?: string) =>
+        seedCash(db, { side: "receivable", partnerId: s.customerId, amount, entryDate: "2098-02-01", unitId });
+      const e1 = (await cash(1000)).entryId;
+      const e2 = (await cash(2000, id)).entryId;
+      const e3 = (await cash(700)).entryId;
+      await db.update(cashEntries).set({ cancelled: true }).where(eq(cashEntries.id, e3));
+
+      const ids = await lockPartnerEntries(db, s.customerId, "receivable");
+      expect(ids).toEqual([e1, e2].sort());
+      expect(await readLockedSources(db, s.customerId, "receivable", ids)).toEqual({
+        sources: [expect.objectContaining({ id: e1, entryDate: "2098-02-01", unallocated: 1000 })],
+        balance: 1000,
+      });
+
+      // ロックの後に足した入金は、ids に入れなければ原資に出ない
+      const e4 = (await cash(500)).entryId;
+      expect((await readLockedSources(db, s.customerId, "receivable", ids)).balance).toBe(1000);
+      const withE4 = await readLockedSources(db, s.customerId, "receivable", [...ids, e4]);
+      expect(withE4.sources.map((e) => e.id).sort()).toEqual([e1, e4].sort());
+      expect(withE4.balance).toBe(1500);
+    });
+  });
+
+  test("alsoAllocatedTo の支払に充当を持つ出金もロックするが、返すのは請求の側の入金の id だけ", async () => {
+    await withRollback(async (db) => {
+      const x = await seedOffsetParties(db);
+      const payableId = await x.payable("30");
+      const r = await seedCash(db, {
+        side: "receivable",
+        partnerId: x.partnerId,
+        amount: 800,
+        entryDate: "2098-02-01",
+      });
+      await seedCash(db, {
+        side: "payable",
+        partnerId: x.partnerId,
+        amount: 1000,
+        entryDate: "2098-02-01",
+        unitId: payableId,
+      });
+      const scope = await lockSettlementScope(db, [payableId], { component: false });
+      expect(await lockPartnerEntries(db, x.partnerId, "receivable", scope)).toEqual([r.entryId]);
     });
   });
 });
