@@ -67,7 +67,6 @@ export function SettleBoard({
 }
 
 function PartnerTable({ rows, selectedId }: { rows: SettlementBoardRow[]; selectedId: string | null }) {
-  const router = useRouter();
   const c = SETTLE_COPY.columns;
   if (rows.length === 0) return <p className="text-muted-foreground">{SETTLE_COPY.empty}</p>;
   const oldest = (r: SettlementBoardRow) => (r.oldestIssueDate ? formatDateSlash(r.oldestIssueDate) : "");
@@ -106,12 +105,12 @@ function PartnerTable({ rows, selectedId }: { rows: SettlementBoardRow[]; select
             {rows.map((r) => (
               <TableRow
                 key={r.partnerId}
-                className="cursor-pointer"
+                className="relative"
                 data-state={r.partnerId === selectedId ? "selected" : undefined}
-                onClick={() => router.push(settleHref(r.partnerId))}
               >
                 <TableCell className="whitespace-normal">
-                  <Link href={settleHref(r.partnerId)} className="hover:underline">
+                  {/* 行全体を押せる（リンクを行いっぱいに広げる。取引先詳細のログと同じ形） */}
+                  <Link href={settleHref(r.partnerId)} className="after:absolute after:inset-0 after:content-['']">
                     {r.partnerName}
                   </Link>
                 </TableCell>
@@ -167,6 +166,8 @@ function PartnerPanel({
   const offsetTotal = sum(preview.offsets.map((o) => o.amount));
   const previewText = settlePreviewText({ offsetTotal, remaining: preview.defaultAmount, cashSide: side });
   const pickedCount = picked.receivable.length + picked.payable.length;
+  // 押せない理由（実行中は理由でないので出さない）
+  const nothing = !pending && (pickedCount === 0 || (amount === 0 && preview.offsets.length === 0));
   const input: z.input<typeof SettlePartnerInput> = {
     partnerId: partner.partnerId,
     receivables: picked.receivable.map(({ id, version }) => ({ id, version })),
@@ -257,11 +258,17 @@ function PartnerPanel({
           </div>
           <Button
             type="button"
-            disabled={pending || pickedCount === 0 || (amount === 0 && preview.offsets.length === 0)}
+            disabled={pending || nothing}
+            aria-describedby={nothing ? "settle-nothing" : undefined}
             onClick={start}
           >
             {SETTLE_LABEL}
           </Button>
+          {nothing && (
+            <p id="settle-nothing" className="self-center text-sm text-muted-foreground">
+              {SETTLE_COPY.nothing}
+            </p>
+          )}
         </div>
       </div>
       <BusyOverlay show={pending} label={SETTLE_COPY.busy} />
