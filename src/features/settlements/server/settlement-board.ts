@@ -1,7 +1,7 @@
 // 責務: 精算の表の読み取り。取引先ごとの請求／支払の差額の合計（SQL の集計）と、1 取引先の請求／支払・相殺の組・入金／出金の未充当（見込み用。ロックしない）
 import "server-only";
 
-import { and, asc, eq, gt, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, not, or, sql } from "drizzle-orm";
 
 import type { DateOnly } from "@/core/primitives";
 import { getDb, type Db } from "@/platform/db/client";
@@ -44,7 +44,7 @@ export type SettlementBoardPartner = {
 /** 表に出す行: 削除していない請求／支払のうち、差額 > 0 か清算重量が未確定のもの。合計に入れるのは差額 > 0 で未確定でないものだけ */
 const boardUnits = (db: Db) => {
   const unconfirmed = isUnconfirmedUnit(db, settlementUnits.id);
-  const counted = and(gt(settlementUnits.difference, 0), sql`not ${unconfirmed}`)!;
+  const counted = and(gt(settlementUnits.difference, 0), not(unconfirmed))!;
   return {
     unconfirmed,
     counted,
@@ -55,7 +55,7 @@ const boardUnits = (db: Db) => {
 export async function listSettlementBoard(db: Db = getDb()): Promise<SettlementBoardRow[]> {
   const { counted, shown } = boardUnits(db);
   const total = (side: Side) =>
-    sql<number>`coalesce(sum(${settlementUnits.difference}) filter (where ${settlementUnits.side} = ${side} and ${counted}), 0)::integer`.mapWith(
+    sql<number>`coalesce(sum(${settlementUnits.difference}) filter (where ${settlementUnits.side} = ${side} and ${counted}), 0)`.mapWith(
       Number,
     );
   const receivable = total("receivable");
