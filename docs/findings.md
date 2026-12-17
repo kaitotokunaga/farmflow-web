@@ -386,6 +386,27 @@
     12. （同。画面への影響なし）仕様の文書の古い記述: settlements.md:269 の「繰越・未入金」、manual の「繰越済／一部繰越済」。WinUI・Web とも glossary のとおり（「からの繰越額／への繰越額」、決済済み／未決済）
     13. （最終の全体レビューから。2026-12-17）切替の事前検査に `carryover_partner_mismatch` を足した（blocking）: 旧の取り消していない繰越で、繰越の取引先が元か先の請求／支払の最新の取引先と違う行を数える。Web の読み取りは繰越の取引先で絞るので、食い違う行があると、既に繰り越した元が候補に出続け、取り込むたびに衝突で戻る。旧データに実在するかは未確認（WinUI で繰越のある請求／支払の取引先を変えた跡があれば出る）。0 でなければ切替が止まる、でよいか。取消済みの行は数えない（ログの出る取引先だけの違い）
   - 設計の §10.2 の 4・10・14 は書き方を直した（4 に仮決定 42、10 に「元を削除したときの先」、14 は手で取り込んだときの「先」）
+- 4b の実装の結果（2026-12-17。Task 1〜7 と最終レビュー。コミット c4d6d83〜2e89cb4）
+  - 検証: `node scripts/verify.mjs` は最終の直しの後で通過（1576 件）。E2E は束に分けて全 55 本が通過（実装者の側と、最終の直しの後の controller の側の 2 回）。画面は `pnpm dev` が 500（Tailwind のローダーの時間切れ）で開発中は見られず、Task 7 の E2E が最初の確認になった（F-062 と同じ根）
+  - 実装の中で決めたこと（上の「聞くこと（4b）」5〜13 に載せたもの以外。どれも仮決定）
+    1. 「対象額 − 充当合計」の引き算（`liveDifference`）は server の `carryovers.ts` に置いたまま（計画が式を指定。同じ引き算は `rules/settlement-close.ts` にもある）
+    2. 繰越の INSERT の `created_at` は `clock_timestamp()`（同じ取込・同じ自動作成で作る複数の繰越に順をつける。画面には出ない。前例は `partners.ts`）
+    3. 設計の書き誤りを 2 つ直した: §7.5「入金 1,500 のある元は、先を削除した後 未決済」→ 一部入金・要精算／§4.5「元の相殺は動かない」→ 元と先が同じ相手と相殺でつながるときは減ることがある。どちらも WinUI と Web の結果は一致していて、文だけが誤り
+    4. カードの「元: —」（相手が読めないとき）の処理は作らなかった（外部キーと not null で必ず読める）
+    5. Task 6 の細かい指摘は Task 7 の実装者にまとめて直してもらい、Task 7 のタスクのレビューは最終レビューにまとめた
+    6. 最終の全体レビューの指摘「繰越だけで決済済みになった元を直すとき、要精算の確認が出ない」は読み違い（`needsStatusResetWarning` は決済済みでも出す。WinUI の `NeedsStatusResetWarning` と同じ条件）。直していない
+  - 規約の候補（決めていない。`/harness:findings` か区切りの見直しで）
+    - 値を決める引き算を server に書いてよいか（F7 の線引き。上の 1）
+    - 「見つからない」「衝突」「条件に合わない」の使い分け（F15。相殺の選択は別の取引先を not found・削除済みを衝突、繰越の取込はどちらも「繰越の条件を満たしていません。」）
+    - 同じトランザクションで複数 INSERT して順を見るときの `clock_timestamp()`（2 回目の出現）
+    - テストの補助の重複（`editSale`・`editPurchase`・`unitRow`・`deliver`・`generationAmounts` が結合テストの 2〜3 ファイルに）。`seedCarryover` は請求／支払の列を書かないので、旗や版を見るテストでは使えない旨の注
+    - side の zod（`z.enum`）が 6 ファイルに散らばる。サマリの行を手で写した仮のリテラル（`settlement-form.tsx`）
+    - チェックとラベルのつなぎ方が 3 通り（`<label>` で包む／`id` + 素の `label`／`id` + shadcn の `Label`）。選択のダイアログの箱の指定（`md:max-h-[85svh]` の足し忘れが 1 回出た）
+    - 候補の述語（同じ side・削除なし・発行日・外へ繰越なし）が `readCarryoverCandidates` と自動作成の 2 か所
+    - E2E で JST の今日を各 spec が個別に書く（4 か所）。トーストの題を sonner の内部属性で取る書き方（1 回目）
+    - テストだけが使う export（`carryoverAccepted`。理由のコメントつきで残した）
+    - 計画・手順書に書いた `npx vitest run --project integration <file>` はこの環境で動かない（`pnpm test:integration <file>` は動く）。設定を直すか、書き方を直すか
+  - 4c（精算）への申し送り: 清算 4 の legacy の期待値は移し終えた（残り 0）。`.superpowers/sdd/4b-prep/winui-reread.md` のやり方（設計を書く前に WinUI を読み直す）を 4c でも行う
 - 申し送り
   - 切替: 部分一意 2 つが旧のデータで破れると取り込みの INSERT が落ちる（`precheck` で数える）。旧のデータで再充当すると額が変わる成分の数はリハーサルで数える
   - 印刷の段階: 入金繰越額・繰越金額・相殺金額の行、前回請求の欄、備考の相殺の文。legacy の `Carryover_applied_amount_uses_allocation_date_not_issue_date`・`Remarks_include_offset_counterpart_unit_numbers` もその段階
