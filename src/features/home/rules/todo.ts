@@ -57,7 +57,6 @@ export function buildTodoItems(input: TodoInput, today: DateOnly): TodoItem[] {
   for (const side of SIDES) {
     const rows = input.pending[side];
     const sum = (f: (r: Pending) => number) => rows.reduce((a, r) => a + f(r), 0);
-    const unconfirmed = sum((r) => r.unconfirmedCount);
     add({
       key: `pending-${side}`,
       title: `${SIDE_LABEL[side]}の締め待ち`,
@@ -67,7 +66,8 @@ export function buildTodoItems(input: TodoInput, today: DateOnly): TodoItem[] {
         taxIncluded: sum((r) => r.taxIncluded),
         unconfirmed: false,
       }),
-      note: unconfirmed > 0 ? `（うち未確定 ${unconfirmed} 件）` : null,
+      // 区分の混ざった 1 伝票は区分ごとの行に重ねて数えられるので、件数でなく有無だけ出す
+      note: rows.some((r) => r.unconfirmedCount > 0) ? "（清算重量未確定あり）" : null,
       href: url("/closing", { side, from: ALL_PERIOD.from, to: today }),
     });
   }
@@ -116,7 +116,7 @@ export function buildTodoItems(input: TodoInput, today: DateOnly): TodoItem[] {
         ...(b.receivable > 0 ? [`受け取る ${formatYen(b.receivable)}`] : []),
         ...(b.payable > 0 ? [`払う ${formatYen(b.payable)}`] : []),
       ],
-      note: formatDateSlash(b.oldestIssueDate),
+      note: `最古 ${formatDateSlash(b.oldestIssueDate)}`,
       href: url("/settle", { partner: b.partnerId }),
     });
   }
@@ -180,7 +180,7 @@ export function buildTodoItems(input: TodoInput, today: DateOnly): TodoItem[] {
     for (const side of SIDES)
       unit(key, status, label, side, input.unitStatus[side][key === "undelivered" ? "undelivered" : "needsRedelivery"]);
 
-  // 12 未充当
+  // 12 未充当（件数は残高が正の取引先、合計は押した先のカードと同じ全取引先の和）
   add({
     key: "unapplied-deposit",
     title: "未充当の入金",

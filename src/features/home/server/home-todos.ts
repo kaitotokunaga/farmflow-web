@@ -1,28 +1,26 @@
 // 責務: ホーム（やること）の読み取り。数字は押した先の画面と同じ読み取り（各機能の入口）から作り、buildTodoItems で行にする。ホーム専用の条件の SQL は書かない（設計 §2）
 import "server-only";
 
-import { ALL_PERIOD } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
 import { listInventoryCards } from "@/features/inventory";
-import { listPartnerSummaries } from "@/features/partners";
+import { listPartnerSummaries, sumPartnerSummaries } from "@/features/partners";
 import { listPurchaseCategories, listPurchaseDocuments } from "@/features/purchases";
 import { listSalesDocuments } from "@/features/sales";
 import { countSettlementUnitsByStatus, listPendingClose, listSettlementBoard } from "@/features/settlements";
 import { getDb, type Db } from "@/platform/db/client";
 
 import { buildTodoItems, type TodoItem } from "../rules/todo";
-
-const LIST = { ...ALL_PERIOD, view: "documents", settled: null, unpriced: false, q: "", page: 1 } as const;
+import { HOME_FILTERS } from "./todo-filters";
 
 async function readPurchases(db: Db) {
   const categories = await listPurchaseCategories(db);
-  const count = (categoryId: string, f: { weight: "unconfirmed" | null; unpriced: boolean }) =>
-    listPurchaseDocuments(categoryId, { ...LIST, partnerId: null, ...f }, db).then((p) => p.summary.count);
+  const count = (categoryId: string, f: (typeof HOME_FILTERS)["purchaseWeight" | "purchaseUnpriced"]) =>
+    listPurchaseDocuments(categoryId, f, db).then((p) => p.summary.count);
   return Promise.all(
     categories.map(async (c) => {
       const [unconfirmedWeight, unpriced] = await Promise.all([
-        count(c.id, { weight: "unconfirmed", unpriced: false }),
-        count(c.id, { weight: null, unpriced: true }),
+        count(c.id, HOME_FILTERS.purchaseWeight),
+        count(c.id, HOME_FILTERS.purchaseUnpriced),
       ]);
       return { categoryId: c.id, categoryName: c.name, unconfirmedWeight, unpriced };
     }),
@@ -31,26 +29,25 @@ async function readPurchases(db: Db) {
 
 export async function readHomeTodos(today: DateOnly, db: Db = getDb()): Promise<TodoItem[]> {
   const pending = (side: "receivable" | "payable") =>
-    listPendingClose({ side, from: ALL_PERIOD.from, to: today }, db).then((d) => d.rows);
-  const [pendingR, pendingP, board, unitR, unitP, purchases, sales, cards, partners] = await Promise.all([
+    listPendingClose(HOME_FILTERS.closing(side, today), db).then((d) => d.rows);
+  const [pendingR, pendingP, board, unitR, unitP, purchases, sales, cards, partners, totals] = await Promise.all([
     pending("receivable"),
     pending("payable"),
     listSettlementBoard(db),
     countSettlementUnitsByStatus("receivable", db),
     countSettlementUnitsByStatus("payable", db),
     readPurchases(db),
-    listSalesDocuments({ ...LIST, customerId: null, shipping: "pending" }, db),
-    listInventoryCards(
-      { mode: "item", supplierId: null, categoryId: null, itemId: null, specId: null, status: null, q: "" },
-      db,
-    ),
+    listSalesDocuments(HOME_FILTERS.salesUnshipped, db),
+    listInventoryCards(HOME_FILTERS.stock(null), db),
     listPartnerSummaries({ partnerId: null, purchase: "all", sales: "all", q: "" }, db),
+    sumPartnerSummaries(db),
   ]);
   const stock = (s: "negative" | "low" | "over") => cards.filter((c) => c.status === s).length;
-  const unapplied = (key: "depositBalance" | "prepaidBalance") => {
-    const rows = partners.filter((p) => p[key] > 0);
-    return { count: rows.length, total: rows.reduce((a, p) => a + p[key], 0) };
-  };
+  // 合計は押した先 /partners のカードと同じ値（負の残高の取引先も足す）。件数は残高が正の取引先
+  const unapplied = (key: "depositBalance" | "prepaidBalance") => ({
+    count: partners.filter((p) => p[key] > 0).length,
+    total: totals[key],
+  });
   return buildTodoItems(
     {
       pending: { receivable: pendingR, payable: pendingP },

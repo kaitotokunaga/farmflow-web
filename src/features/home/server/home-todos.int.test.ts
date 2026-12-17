@@ -7,7 +7,7 @@ import { totalLines } from "@/core/document-amounts";
 import { ALL_PERIOD } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
 import { listInventoryCards } from "@/features/inventory";
-import { listPartnerSummaries } from "@/features/partners";
+import { listPartnerSummaries, sumPartnerSummaries } from "@/features/partners";
 import { listPurchaseDocuments, saveHarvest, savePurchase } from "@/features/purchases";
 import { listSalesDocuments } from "@/features/sales";
 import {
@@ -36,6 +36,7 @@ import { withRollback } from "@/testing/with-rollback";
 
 import type { TodoItem } from "../rules/todo";
 import { readHomeTodos } from "./home-todos";
+import { HOME_FILTERS } from "./todo-filters";
 
 const TODAY = "2089-06-30" as DateOnly;
 const DATE = "2089-06-01";
@@ -118,14 +119,14 @@ describe("readHomeTodos", () => {
 
       const { items, get } = await read(db);
 
-      const pendingR = (await listPendingClose({ side: "receivable", from: ALL_PERIOD.from, to: TODAY }, db)).rows;
+      const pendingR = (await listPendingClose(HOME_FILTERS.closing("receivable", TODAY), db)).rows;
       expect(get("pending-receivable")).toMatchObject({
         count: 1,
         amountLines: totalLines({ taxExcluded: 1000, taxIncluded: 1200, unconfirmed: false }),
         note: null,
       });
       expect(new Set(pendingR.map((r) => r.partnerId))).toEqual(new Set([c]));
-      const pendingP = (await listPendingClose({ side: "payable", from: ALL_PERIOD.from, to: TODAY }, db)).rows;
+      const pendingP = (await listPendingClose(HOME_FILTERS.closing("payable", TODAY), db)).rows;
       expect(get("pending-payable")).toMatchObject({
         count: 1,
         amountLines: totalLines({
@@ -133,7 +134,7 @@ describe("readHomeTodos", () => {
           taxIncluded: pendingP.reduce((a, r) => a + r.taxIncluded, 0),
           unconfirmed: false,
         }),
-        note: "（うち未確定 1 件）",
+        note: "（清算重量未確定あり）",
       });
       expect(pendingP.reduce((a, r) => a + r.taxExcluded, 0)).toBe(1000);
 
@@ -142,7 +143,7 @@ describe("readHomeTodos", () => {
       expect(get("board-payable")).toMatchObject({ count: 1, amountLines: [formatYen(6000)] });
       expect(board.filter((b) => b.receivable > 0).reduce((a, b) => a + b.receivable, 0)).toBe(3500);
       expect(board.filter((b) => b.payable > 0).reduce((a, b) => a + b.payable, 0)).toBe(6000);
-      expect(get(`overdue-${x.partnerId}`)).toMatchObject({ count: 1, note: "2089/01/31" });
+      expect(get(`overdue-${x.partnerId}`)).toMatchObject({ count: 1, note: "最古 2089/01/31" });
 
       for (const side of ["receivable", "payable"] as const)
         for (const [key, status] of [
@@ -150,26 +151,18 @@ describe("readHomeTodos", () => {
           ["undelivered", "undelivered"],
           ["needs-redelivery", "needs_redelivery"],
         ] as const) {
-          const { rows } = await listSettlementUnits(
-            side,
-            { ...ALL_PERIOD, partnerId: null, status, q: "", page: 1 },
-            db,
-          );
+          const { rows } = await listSettlementUnits(side, HOME_FILTERS.unit(status), db);
           expect(get(`unit-${key}-${side}`)?.count ?? 0).toBe(rows.length);
         }
       expect(get("unit-undelivered-receivable")?.count).toBe(1);
       expect(get("unit-undelivered-payable")?.count).toBe(1);
 
-      const docs = (categoryId: string, f: { weight: "unconfirmed" | null; unpriced: boolean }) =>
-        listPurchaseDocuments(
-          categoryId,
-          { view: "documents", ...ALL_PERIOD, partnerId: null, settled: null, q: "", page: 1, ...f },
-          db,
-        ).then((p) => p.summary.count);
+      const docs = (categoryId: string, f: (typeof HOME_FILTERS)["purchaseWeight" | "purchaseUnpriced"]) =>
+        listPurchaseDocuments(categoryId, f, db).then((p) => p.summary.count);
       expect(get(`purchase-weight-${w.categoryId}`)?.count).toBe(1);
-      expect(await docs(w.categoryId, { weight: "unconfirmed", unpriced: false })).toBe(1);
+      expect(await docs(w.categoryId, HOME_FILTERS.purchaseWeight)).toBe(1);
       expect(get(`purchase-unpriced-${k2.categoryId}`)?.count).toBe(1);
-      expect(await docs(k2.categoryId, { weight: null, unpriced: true })).toBe(1);
+      expect(await docs(k2.categoryId, HOME_FILTERS.purchaseUnpriced)).toBe(1);
       expect(
         items
           .filter((i) => i.key.startsWith("purchase-"))
@@ -177,30 +170,13 @@ describe("readHomeTodos", () => {
           .sort(),
       ).toEqual([`purchase-weight-${w.categoryId}`, `purchase-unpriced-${k2.categoryId}`].sort());
 
-      const unshipped = await listSalesDocuments(
-        {
-          view: "documents",
-          ...ALL_PERIOD,
-          customerId: null,
-          shipping: "pending",
-          settled: null,
-          unpriced: false,
-          q: "",
-          page: 1,
-        },
-        db,
-      );
+      const unshipped = await listSalesDocuments(HOME_FILTERS.salesUnshipped, db);
       expect(get("sales-unshipped")?.count).toBe(unshipped.summary.count);
       expect(unshipped.summary.count).toBe(3); // C の 2 件と X の請求の 1 件
 
-      const cards = await listInventoryCards(
-        { mode: "item", supplierId: null, categoryId: null, itemId: null, specId: null, status: null, q: "" },
-        db,
-      );
-      for (const st of ["negative", "low", "over"] as const)
-        expect(get(`stock-${st}`)?.count ?? 0).toBe(cards.filter((cd) => cd.status === st).length);
-
       const summaries = await listPartnerSummaries({ partnerId: null, purchase: "all", sales: "all", q: "" }, db);
+      const totals = await sumPartnerSummaries(db);
+      expect(totals).toMatchObject({ depositBalance: 500, prepaidBalance: 300 });
       expect(get("unapplied-deposit")).toMatchObject({ count: 1, amountLines: [formatYen(500)] });
       expect(get("unapplied-prepaid")).toMatchObject({ count: 1, amountLines: [formatYen(300)] });
       expect(summaries.filter((p) => p.depositBalance > 0).map((p) => p.depositBalance)).toEqual([500]);
@@ -429,16 +405,41 @@ describe("Web 版のみ（NotificationCenterService）", () => {
           createdAt: "2089-06-01T00:00:00Z",
         });
       };
+      // 不足 1・少ない 2・多すぎる 3（取り違えると落ちるよう数をずらす）
       await stock("-0.4");
-      await stock("10.5", { stockLow: "1234.5", stockMax: "9999" });
-      await stock("12000", { stockLow: "1234.5", stockMax: "9999" });
+      for (const n of ["10.5", "1"]) await stock(n, { stockLow: "1234.5", stockMax: "9999" });
+      for (const n of ["12000", "10000", "99999"]) await stock(n, { stockLow: "1234.5", stockMax: "9999" });
 
       const { items } = await read(db);
       expect(items.filter((i) => i.key.startsWith("stock-")).map((i) => [i.key, i.count])).toEqual([
         ["stock-negative", 1],
-        ["stock-low", 1],
-        ["stock-over", 1],
+        ["stock-low", 2],
+        ["stock-over", 3],
       ]);
+      // 押した先（在庫を状態で絞った一覧）と同じ数
+      for (const st of ["negative", "low", "over"] as const)
+        expect((await listInventoryCards(HOME_FILTERS.stock(st), db)).length).toBe(
+          items.find((i) => i.key === `stock-${st}`)!.count,
+        );
+    });
+  });
+
+  test("未充当の合計は /partners のカードと同じ（負の残高の取引先を含む和）、件数は残高が正の取引先の数", async () => {
+    await withRollback(async (db) => {
+      const plus = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      const minus = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      await seedCash(db, { side: "receivable", partnerId: plus, amount: 500, entryDate: DATE });
+      // 未リンクの返金（負の入金）だけの取引先は未充当入金が −300
+      await seedCash(db, { side: "receivable", partnerId: minus, amount: -300, entryDate: DATE });
+      const summaries = await listPartnerSummaries({ partnerId: null, purchase: "all", sales: "all", q: "" }, db);
+      expect(summaries.find((p) => p.partnerId === minus)?.depositBalance).toBe(-300);
+      const totals = await sumPartnerSummaries(db);
+      expect(totals.depositBalance).toBe(200);
+
+      expect((await read(db)).get("unapplied-deposit")).toMatchObject({
+        count: 1,
+        amountLines: [formatYen(totals.depositBalance)],
+      });
     });
   });
 

@@ -6,12 +6,23 @@ import { todayJst } from "@/core/date-only";
 import { HOME_COPY, readHomeTodos, TodoList } from "@/features/home";
 import { requireUser } from "@/platform/auth/require-user";
 
+const HEADING_ID = "home-todo-heading";
+
 export default async function HomePage() {
   await requireUser();
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold">{HOME_COPY.heading}</h2>
-      <Suspense fallback={<Skeleton className="h-48 w-full rounded-lg" />}>
+      <h2 id={HEADING_ID} className="text-base font-semibold">
+        {HOME_COPY.heading}
+      </h2>
+      <Suspense
+        fallback={
+          <div aria-busy="true">
+            <span className="sr-only">読み込み中</span>
+            <Skeleton className="h-48 w-full rounded-lg" />
+          </div>
+        }
+      >
         <Todos />
       </Suspense>
     </section>
@@ -19,5 +30,5 @@ export default async function HomePage() {
 }
 
 async function Todos() {
-  return <TodoList items={await readHomeTodos(todayJst(new Date()))} />;
+  return <TodoList items={await readHomeTodos(todayJst(new Date()))} labelledBy={HEADING_ID} />;
 }

@@ -93,7 +93,22 @@ describe("buildTodoItems", () => {
     const r = item(input, "pending-receivable")!;
     expect(r.count).toBe(2);
     expect(r.amountLines).toEqual(["外税 1,600 円", "内税 300 円"]);
-    expect(r.note).toBe("（うち未確定 3 件）");
+    expect(r.note).toBe("（清算重量未確定あり）");
+    // 区分の混ざった 1 伝票は区分ごとの 2 行に 1 ずつ出る。件数を足さず「あり」だけ
+    const mixed = item(
+      {
+        ...zero,
+        pending: {
+          receivable: [],
+          payable: [
+            { partnerId: "p", taxExcluded: 100, taxIncluded: 0, unconfirmedCount: 1 },
+            { partnerId: "p", taxExcluded: 0, taxIncluded: 200, unconfirmedCount: 1 },
+          ],
+        },
+      },
+      "pending-payable",
+    )!;
+    expect(mixed).toMatchObject({ count: 1, note: "（清算重量未確定あり）" });
     expect(
       item(
         {
@@ -119,7 +134,7 @@ describe("buildTodoItems", () => {
 
   it("60 日の境目", () => {
     const at = (oldest: string | null) => item({ ...zero, board: [board("a", "A", oldest, 10)] }, "overdue-a");
-    expect(at("2026-10-18")).toMatchObject({ count: 1, note: "2026/10/18", amountLines: ["受け取る 10 円"] });
+    expect(at("2026-10-18")).toMatchObject({ count: 1, note: "最古 2026/10/18", amountLines: ["受け取る 10 円"] });
     expect(at("2026-10-19")).toBeUndefined();
     expect(at(null)).toBeUndefined();
   });
@@ -163,5 +178,12 @@ describe("buildTodoItems", () => {
   it("未充当は件数と合計", () => {
     expect(item(full, "unapplied-deposit")).toMatchObject({ count: 1, amountLines: ["100 円"] });
     expect(item(full, "unapplied-prepaid")).toMatchObject({ count: 2, amountLines: ["200 円"] });
+  });
+
+  it("未充当の合計は遷移先のカードの値のまま（負の残高の取引先を含む和）。件数 0 なら出さない", () => {
+    const at = (count: number, total: number) =>
+      item({ ...zero, unapplied: { ...zero.unapplied, deposit: { count, total } } }, "unapplied-deposit");
+    expect(at(1, 200)).toMatchObject({ count: 1, amountLines: ["200 円"] });
+    expect(at(0, -300)).toBeUndefined();
   });
 });

@@ -1,7 +1,7 @@
-// 責務: buildTodoItems の押した先（href）が、遷移先の parse 関数で意図した絞り込みになることの確認。rules は他の機能を import できないので server に置く
+// 責務: buildTodoItems の押した先（href）を遷移先の parse 関数に通した結果が、readHomeTodos が読み取りに渡す絞り込み（HOME_FILTERS）と同じことの確認。rules は他の機能を import できないので server に置く
 import { describe, expect, it } from "vitest";
 
-import { ALL_PERIOD, type Query } from "@/core/list-query";
+import { type Query } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
 import { parseInventoryQuery } from "@/features/inventory";
 import { parseListFilter } from "@/features/purchases";
@@ -9,6 +9,7 @@ import { parseSalesListFilter } from "@/features/sales";
 import { parseClosingQuery, parseSettleQuery, parseSettlementListFilter } from "@/features/settlements";
 
 import { buildTodoItems, type TodoInput } from "../rules/todo";
+import { HOME_FILTERS } from "./todo-filters";
 
 const today = "2026-12-17" as DateOnly;
 const P3 = "00000000-0000-0000-0000-000000000003";
@@ -21,7 +22,7 @@ const board = (partnerId: string, partnerName: string, oldest: string | null, re
   oldestIssueDate: oldest as DateOnly | null,
 });
 const query = (href: string): Query => Object.fromEntries(new URL(href, "http://x").searchParams);
-const item = (input: TodoInput, key: string) => buildTodoItems(input, today).find((i) => i.key === key);
+const href = (key: string) => buildTodoItems(full, today).find((i) => i.key === key)!.href;
 const full: TodoInput = {
   pending: {
     receivable: [{ partnerId: "p1", taxExcluded: 1000, taxIncluded: 0, unconfirmedCount: 0 }],
@@ -39,55 +40,48 @@ const full: TodoInput = {
 };
 
 describe("buildTodoItems の href", () => {
-  it("href は遷移先の parse 関数で意図した絞り込みになる", () => {
-    const closing = parseClosingQuery(query(item(full, "pending-payable")!.href), today);
-    expect(closing).toEqual({ side: "payable", from: ALL_PERIOD.from, to: today });
-    expect(item(full, "pending-receivable")!.href).toBe(`/closing?side=receivable&from=2000-01-01&to=${today}`);
-
-    expect(item(full, "board-receivable")!.href).toBe("/settle");
-    const overdue = item(full, `overdue-${P3}`)!.href;
-    expect(overdue).toBe(`/settle?partner=${P3}`);
-    expect(parseSettleQuery(query(overdue))).toEqual({ partnerId: P3 });
-
-    const ns = parseSettlementListFilter(query(item(full, "unit-needs-settlement-receivable")!.href), today);
-    expect(ns).toMatchObject({ from: "2000-01-01", to: "2099-12-31", status: "needs_settlement" });
-    expect(item(full, "unit-needs-settlement-receivable")!.href.startsWith("/invoices?")).toBe(true);
-    expect(item(full, "unit-needs-settlement-payable")!.href.startsWith("/payments?")).toBe(true);
-    expect(parseSettlementListFilter(query(item(full, "unit-undelivered-payable")!.href), today).status).toBe(
-      "undelivered",
-    );
-    expect(parseSettlementListFilter(query(item(full, "unit-needs-redelivery-receivable")!.href), today).status).toBe(
-      "needs_redelivery",
-    );
-
-    const weight = item(full, `purchase-weight-${C1}`)!.href;
-    expect(weight.startsWith(`/purchases/${C1}?`)).toBe(true);
-    expect(parseListFilter(query(weight), today)).toMatchObject({
-      view: "documents",
-      weight: "unconfirmed",
-      unpriced: false,
-      from: "2000-01-01",
-      to: "2099-12-31",
-    });
-    const unpriced = item(full, `purchase-unpriced-${C1}`)!.href;
-    expect(parseListFilter(query(unpriced), today)).toMatchObject({ view: "documents", unpriced: true, weight: null });
-
-    expect(parseSalesListFilter(query(item(full, "sales-unshipped")!.href), today)).toMatchObject({
-      view: "documents",
-      shipping: "pending",
-      from: "2000-01-01",
-      to: "2099-12-31",
-    });
-
-    for (const [k, s] of [
-      ["negative", "negative"],
-      ["low", "low"],
-      ["over", "over"],
-    ] as const) {
-      const href = item(full, `stock-${k}`)!.href;
-      expect(href).toBe(`/inventory?status=${s}`);
-      expect(parseInventoryQuery(query(href)).filter.status).toBe(s);
+  it("締め待ち: 遷移先の parse の結果が読み取りの絞り込みと同じ", () => {
+    for (const side of ["receivable", "payable"] as const) {
+      expect(href(`pending-${side}`).startsWith("/closing?")).toBe(true);
+      expect(parseClosingQuery(query(href(`pending-${side}`)), today)).toEqual(HOME_FILTERS.closing(side, today));
     }
-    expect(item(full, "unapplied-deposit")!.href).toBe("/partners");
+  });
+
+  it("精算の表・長く未決済・未充当", () => {
+    expect(href("board-receivable")).toBe("/settle");
+    expect(href(`overdue-${P3}`)).toBe(`/settle?partner=${P3}`);
+    expect(parseSettleQuery(query(href(`overdue-${P3}`)))).toEqual({ partnerId: P3 });
+    expect(href("unapplied-deposit")).toBe("/partners");
+  });
+
+  it("請求／支払の状態: 遷移先の parse の結果が読み取りの絞り込みと同じ", () => {
+    for (const [side, path] of [
+      ["receivable", "/invoices?"],
+      ["payable", "/payments?"],
+    ] as const)
+      for (const [key, status] of [
+        ["needs-settlement", "needs_settlement"],
+        ["undelivered", "undelivered"],
+        ["needs-redelivery", "needs_redelivery"],
+      ] as const) {
+        const h = href(`unit-${key}-${side}`);
+        expect(h.startsWith(path)).toBe(true);
+        expect(parseSettlementListFilter(query(h), today)).toEqual(HOME_FILTERS.unit(status));
+      }
+  });
+
+  it("仕入 2 種・販売: 遷移先の parse の結果が読み取りの絞り込みと同じ", () => {
+    expect(href(`purchase-weight-${C1}`).startsWith(`/purchases/${C1}?`)).toBe(true);
+    expect(parseListFilter(query(href(`purchase-weight-${C1}`)), today)).toEqual(HOME_FILTERS.purchaseWeight);
+    expect(parseListFilter(query(href(`purchase-unpriced-${C1}`)), today)).toEqual(HOME_FILTERS.purchaseUnpriced);
+    expect(href("sales-unshipped").startsWith("/sales?")).toBe(true);
+    expect(parseSalesListFilter(query(href("sales-unshipped")), today)).toEqual(HOME_FILTERS.salesUnshipped);
+  });
+
+  it("在庫: 遷移先の parse の結果が読み取りの絞り込みと同じ", () => {
+    for (const s of ["negative", "low", "over"] as const) {
+      expect(href(`stock-${s}`).startsWith("/inventory?")).toBe(true);
+      expect(parseInventoryQuery(query(href(`stock-${s}`))).filter).toEqual(HOME_FILTERS.stock(s));
+    }
   });
 });
