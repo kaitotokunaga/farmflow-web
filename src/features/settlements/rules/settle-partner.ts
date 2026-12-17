@@ -43,6 +43,9 @@ export function planSettlementOffsets(i: {
 /** 今回の入金の行を指す仮の id（サーバーが作った行の id に置き換える） */
 export const NEW_CASH_ENTRY = "new";
 
+/** 今回の入金の作成時刻の代わり。どの ISO の時刻より大きい文字なので、planFifo の並びで同じ入金日の最後になる */
+const LAST_CREATED_AT = "\uffff";
+
 /**
  * 現金の割り振り。差額 > 0 の最も古い 1 件へ今回の入金を直接充て（仮決定 48）、余りを今回の入金の原資として足して、
  * 次の件から入金日以前の原資を planFifo の順で取る（仮決定 43・47）。上限 = 取引先の未充当 + 余り（計画で決めたこと 5）
@@ -58,12 +61,14 @@ export function planSettlementCash(i: {
   applied: { unitId: string; allocations: { cashEntryId: string; amount: number }[] }[];
   rest: number;
 } {
-  const [first, ...next] = [...i.units].filter((u) => u.difference > 0).sort(compareCarryoverSources);
+  const [first, ...next] = i.units.filter((u) => u.difference > 0).sort(compareCarryoverSources);
   if (!first) return { direct: null, applied: [], rest: i.amount };
   const direct = { unitId: first.id, amount: Math.min(i.amount, first.difference) };
   const extra = i.amount - direct.amount;
-  // createdAt は同じ入金日の中で最後に並ぶ値（今回の入金はロック済みの原資より後に作る）
-  const pool = [...i.sources, { id: NEW_CASH_ENTRY, entryDate: i.entryDate, createdAt: "￿", unallocated: extra }];
+  const pool = [
+    ...i.sources,
+    { id: NEW_CASH_ENTRY, entryDate: i.entryDate, createdAt: LAST_CREATED_AT, unallocated: extra },
+  ];
   let cap = i.balance + extra;
   const applied: { unitId: string; allocations: { cashEntryId: string; amount: number }[] }[] = [];
   for (const u of next) {
@@ -171,6 +176,7 @@ export const settleOffsetRowText = (r: { receivableNumber: string; payableNumber
 export const settleCashRowText = (side: Side, r: { unitNumber: string; amount: number; fromBalance: number }): string =>
   `${r.unitNumber} に${cashLabel(side)} ${yen(r.amount)}${r.fromBalance > 0 ? `（うち前からの未充当 ${yen(r.fromBalance)}）` : ""}`;
 
+/** 相殺 0 件・現金なし（「。」だけ）にはならない: その入力はサーバーが rule_violation で止める（仮決定 49） */
 export const settleDoneText = (r: SettleResult): string =>
   [
     r.offsetCount > 0 ? `相殺 ${r.offsetCount} 件（${yen(r.offsetTotal)}）` : null,

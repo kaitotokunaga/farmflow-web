@@ -73,6 +73,19 @@ describe("planSettlementOffsets・previewSettlement（設計 §7.5 の 4c）", (
     ]);
   });
 
+  it("支払も古い順（新しい順で渡しても古いほうから相殺）", () => {
+    expect(
+      planSettlementOffsets({
+        receivables: [u("R", "2026-07-01", "R-0001", 1500)],
+        payables: [u("P2", "2026-08-01", "P-0002", 1000), u("P1", "2026-07-15", "P-0001", 1000)],
+        linked: [],
+      }),
+    ).toEqual([
+      { receivableId: "R", payableId: "P1", amount: 1000 },
+      { receivableId: "R", payableId: "P2", amount: 500 },
+    ]);
+  });
+
   it("4c-6（Review Focus 4）: 余地 2,000 × 3,000 → 2,000、残り payable 1,000", () => {
     const r = u("R1", "2026-07-31", "R-0001", 2000);
     const p = u("P1", "2026-08-10", "P-0001", 3000);
@@ -125,6 +138,30 @@ describe("planSettlementCash（設計 §7.5 の 4c）", () => {
   });
   const C1 = cu("R1", "2026-07-31", "R-0008", 3500);
   const C2 = cu("R2", "2026-08-31", "R-0012", 11500);
+
+  it("4c-1: 相殺の後 R1 の差額 0・R2 の差額 9,000 → R2 に直接 9,000", () => {
+    expect(
+      planSettlementCash({
+        units: [cu("R1", "2026-07-31", "R-0008", 0), cu("R2", "2026-08-31", "R-0012", 9000)],
+        amount: 9000,
+        entryDate: d("2026-12-16"),
+        sources: [],
+        balance: 0,
+      }),
+    ).toEqual({ direct: { unitId: "R2", amount: 9000 }, applied: [], rest: 0 });
+  });
+
+  it("4c-3: 相殺の後 P の差額 2,000 に出金 2,000 → P に直接 2,000", () => {
+    expect(
+      planSettlementCash({
+        units: [cu("P", "2026-07-01", "P-0001", 2000)],
+        amount: 2000,
+        entryDate: d("2026-12-16"),
+        sources: [],
+        balance: 0,
+      }),
+    ).toEqual({ direct: { unitId: "P", amount: 2000 }, applied: [], rest: 0 });
+  });
 
   it("4c-2: R1 へ 3,500、R2 へ 前からの 1,000 → 今回の余り 8,500", () => {
     expect(
@@ -265,11 +302,13 @@ describe("SettlePartnerInput", () => {
 
   it("誤りは 1 つだけ", () => {
     expect(message({ receivables: [], payables: [] })).toEqual(["精算する請求／支払を選んでください。"]);
-    expect(SettlePartnerInput.safeParse({ ...base, payables: [{ id: B, version: 1 }] }).success).toBe(false);
+    expect(message({ payables: [{ id: B, version: 1 }] })).toEqual(["同じ請求／支払が 2 回選ばれています。"]);
     expect(message({ amount: -1 })).toEqual(["金額は0以上で入力してください。"]);
     expect(message({ amount: 1.5 })).toEqual(["金額は0以上で入力してください。"]);
+    expect(message({ amount: NaN })).toEqual(["金額は0以上で入力してください。"]);
     expect(message({ amount: 2147483648, cashSide: "receivable" })).toEqual(["金額が大きすぎます。"]);
-    expect(SettlePartnerInput.safeParse({ ...base, amount: 100 }).success).toBe(false);
+    expect(SettlePartnerInput.safeParse({ ...base, amount: 2147483647, cashSide: "receivable" }).success).toBe(true);
+    expect(message({ amount: 100 })).toEqual(["入金か出金かが決まっていません。"]);
     expect(SettlePartnerInput.safeParse({ ...base, amount: 100, cashSide: "receivable" }).success).toBe(true);
     expect(message({ entryDate: "" })).toEqual(["日付を入力してください。"]);
   });
@@ -311,6 +350,8 @@ describe("文言", () => {
     const A = "11111111-1111-4111-8111-111111111111";
     expect(parseSettleQuery({ partner: "x" })).toEqual({ partnerId: null });
     expect(parseSettleQuery({})).toEqual({ partnerId: null });
+    // 配列（?partner=a&partner=b）は Id でないので null
+    expect(parseSettleQuery({ partner: [A, A] })).toEqual({ partnerId: null });
     expect(parseSettleQuery({ partner: A })).toEqual({ partnerId: A });
   });
 });
