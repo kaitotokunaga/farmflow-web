@@ -18,6 +18,9 @@ export function periodPreset(today: DateOnly, monthsBack: 0 | 1 | 2): { from: Da
   return { from: m, to: monthEnd(m) };
 }
 
+/** 「全期間」（ホームの件数など、期間で絞らない読み取り用） */
+export const ALL_PERIOD: { from: DateOnly; to: DateOnly } = { from: "2000-01-01", to: "2099-12-31" };
+
 export const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
 // 項目ごとに不正なら undefined（= 既定）
 export const pick = <T>(schema: z.ZodType<T>, v: string | string[] | undefined): T | undefined => {

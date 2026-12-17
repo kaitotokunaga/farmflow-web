@@ -20,7 +20,12 @@ export { saveSettlementUnit } from "./server/save-settlement-unit";
 export { voidSettlementUnit } from "./server/void-settlement-unit";
 export { setDeliveryStatus } from "./server/set-delivery-status";
 export { parseSettlementListFilter, toSettlementListQuery } from "./rules/settlement-list";
-export { getSettlementSummary, listSettlementPartners, listSettlementUnits } from "./server/settlement-list";
+export {
+  countSettlementUnitsByStatus,
+  getSettlementSummary,
+  listSettlementPartners,
+  listSettlementUnits,
+} from "./server/settlement-list";
 export { SettlementList } from "./components/settlement-list";
 export { SettlementForm } from "./components/settlement-form";
 export { AutoCreateInput, parseClosingQuery } from "./rules/auto-create";

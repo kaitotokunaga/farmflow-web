@@ -2,7 +2,7 @@
 import { eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
-import { summaryText } from "@/core/list-query";
+import { ALL_PERIOD, summaryText } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
 import type { Db } from "@/platform/db/client";
 import { roundingRules, settlementUnits } from "@/platform/db/schema";
@@ -13,7 +13,12 @@ import { withRollback } from "@/testing/with-rollback";
 
 import { defaultSettlementListFilter, type SettlementListFilter } from "../rules/settlement-list";
 import { saveSettlementUnit } from "./save-settlement-unit";
-import { getSettlementSummary, listSettlementPartners, listSettlementUnits } from "./settlement-list";
+import {
+  countSettlementUnitsByStatus,
+  getSettlementSummary,
+  listSettlementPartners,
+  listSettlementUnits,
+} from "./settlement-list";
 import { voidSettlementUnit } from "./void-settlement-unit";
 
 const TODAY = "2093-03-20" as DateOnly;
@@ -82,6 +87,53 @@ describe("listSettlementUnits", () => {
       expect(await by({ q: "ないぶ" })).toEqual([s.confirmed.id]);
       expect(await by({ q: s.prev.unitNumber, from: "2093-01-01" })).toEqual([s.prev.id]);
       expect(await by({ partnerId: await seedPartner(db) })).toEqual([]);
+    });
+  });
+});
+
+describe("countSettlementUnitsByStatus", () => {
+  test("要精算・未交付・再交付必要を数える。取消済みと反対側は数えず、一覧（全期間）の件数と同じ", async () => {
+    await withRollback(async (db) => {
+      await db.insert(roundingRules).values([
+        { target: "receivable", method: "floor", effectiveFrom: "2093-01-01" },
+        { target: "payable", method: "floor", effectiveFrom: "2093-01-01" },
+      ]);
+      const partnerId = await seedPartner(db, { isCustomer: true });
+      const make = async (
+        side: "receivable" | "payable",
+        day: string,
+        set: Partial<typeof settlementUnits.$inferInsert> = {},
+      ) => {
+        const u = await saveSettlementUnit(
+          USER,
+          settlementForm({ side, partnerId, issueDate: `2093-03-${day}`, documentIds: [] }),
+          db,
+        );
+        await db
+          .update(settlementUnits)
+          .set({ deliveryStatus: "delivered", needsSettlement: false, ...set })
+          .where(eq(settlementUnits.id, u.id));
+        return u;
+      };
+      await make("receivable", "01", { needsSettlement: true });
+      await make("receivable", "02", { deliveryStatus: "undelivered" });
+      await make("receivable", "03", { deliveryStatus: "undelivered" });
+      await make("receivable", "04", { deliveryStatus: "needs_redelivery" });
+      const voided = await make("receivable", "05", { deliveryStatus: "undelivered" });
+      await voidSettlementUnit(USER, { id: voided.id, version: 1 }, db);
+      await make("payable", "06", { deliveryStatus: "undelivered" });
+
+      const expected = { needsSettlement: 1, undelivered: 2, needsRedelivery: 1 };
+      expect(await countSettlementUnitsByStatus("receivable", db)).toEqual(expected);
+      const listed = (status: SettlementListFilter["status"]) =>
+        listSettlementUnits("receivable", { ...ALL_PERIOD, partnerId: null, status, q: "", page: 1 }, db).then(
+          (r) => r.rows.length,
+        );
+      expect({
+        needsSettlement: await listed("needs_settlement"),
+        undelivered: await listed("undelivered"),
+        needsRedelivery: await listed("needs_redelivery"),
+      }).toEqual(expected);
     });
   });
 });

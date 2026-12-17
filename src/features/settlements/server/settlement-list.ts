@@ -4,7 +4,7 @@ import "server-only";
 import { and, asc, desc, eq, exists, gte, ilike, isNull, lte, ne, not, or, sql, type SQL } from "drizzle-orm";
 
 import { addDays, addMonths } from "@/core/date-only";
-import { escapeLike, type ListSummary } from "@/core/list-query";
+import { ALL_PERIOD, escapeLike, type ListSummary } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
 import { getDb, type Db } from "@/platform/db/client";
 import {
@@ -87,12 +87,35 @@ function statusClause(db: Db, status: SettlementListFilter["status"]): SQL[] {
   }
 }
 
+/** 一覧と件数で共通の where（側・取消・期間・取引先・状態・キーワード） */
+function listWhere(db: Db, side: Side, f: SettlementListFilter): SQL {
+  const pattern = `%${escapeLike(f.q)}%`;
+  return and(
+    eq(settlementUnits.side, side),
+    isNull(settlementUnits.voidedAt),
+    gte(settlementUnits.issueDate, f.from),
+    lte(settlementUnits.issueDate, f.to),
+    ...(f.partnerId ? [eq(settlementUnits.partnerId, f.partnerId)] : []),
+    ...statusClause(db, f.status),
+    ...(f.q
+      ? [
+          or(
+            ilike(settlementUnits.unitNumber, pattern),
+            ilike(settlementUnits.name, pattern),
+            ilike(partners.name, pattern),
+            ilike(settlementUnits.memo, pattern),
+            ilike(settlementUnits.internalMemo, pattern),
+          )!,
+        ]
+      : []),
+  )!;
+}
+
 export async function listSettlementUnits(
   side: Side,
   f: SettlementListFilter,
   db: Db = getDb(),
 ): Promise<{ rows: SettlementListRow[]; hasNext: boolean }> {
-  const pattern = `%${escapeLike(f.q)}%`;
   const rows = await db
     .select({
       id: settlementUnits.id,
@@ -112,31 +135,35 @@ export async function listSettlementUnits(
     })
     .from(settlementUnits)
     .innerJoin(partners, eq(partners.id, settlementUnits.partnerId))
-    .where(
-      and(
-        eq(settlementUnits.side, side),
-        isNull(settlementUnits.voidedAt),
-        gte(settlementUnits.issueDate, f.from),
-        lte(settlementUnits.issueDate, f.to),
-        ...(f.partnerId ? [eq(settlementUnits.partnerId, f.partnerId)] : []),
-        ...statusClause(db, f.status),
-        ...(f.q
-          ? [
-              or(
-                ilike(settlementUnits.unitNumber, pattern),
-                ilike(settlementUnits.name, pattern),
-                ilike(partners.name, pattern),
-                ilike(settlementUnits.memo, pattern),
-                ilike(settlementUnits.internalMemo, pattern),
-              )!,
-            ]
-          : []),
-      ),
-    )
+    .where(listWhere(db, side, f))
     .orderBy(desc(settlementUnits.issueDate), desc(settlementUnits.unitNumber))
     .limit(PAGE_SIZE + 1)
     .offset((f.page - 1) * PAGE_SIZE);
   return { rows: rows.slice(0, PAGE_SIZE), hasNext: rows.length > PAGE_SIZE };
+}
+
+/** ホーム用: 全期間の要精算・未交付・再交付必要の件数。一覧の同じ状態の絞り込みと同じ条件（listWhere / statusClause） */
+export async function countSettlementUnitsByStatus(
+  side: Side,
+  db: Db = getDb(),
+): Promise<{ needsSettlement: number; undelivered: number; needsRedelivery: number }> {
+  const base: SettlementListFilter = { ...ALL_PERIOD, partnerId: null, status: null, q: "", page: 1 };
+  const count = (status: NonNullable<SettlementListFilter["status"]>) =>
+    sql<string>`count(*) filter (where ${and(...statusClause(db, status))})`;
+  const [r] = await db
+    .select({
+      needsSettlement: count("needs_settlement"),
+      undelivered: count("undelivered"),
+      needsRedelivery: count("needs_redelivery"),
+    })
+    .from(settlementUnits)
+    .innerJoin(partners, eq(partners.id, settlementUnits.partnerId))
+    .where(listWhere(db, side, base));
+  return {
+    needsSettlement: Number(r.needsSettlement),
+    undelivered: Number(r.undelivered),
+    needsRedelivery: Number(r.needsRedelivery),
+  };
 }
 
 /**
