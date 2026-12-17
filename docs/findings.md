@@ -406,7 +406,7 @@
     - E2E で JST の今日を各 spec が個別に書く（4 か所）。トーストの題を sonner の内部属性で取る書き方（1 回目）
     - テストだけが使う export（`carryoverAccepted`。理由のコメントつきで残した）
     - 計画・手順書に書いた `npx vitest run --project integration <file>` はこの環境で動かない（`pnpm test:integration <file>` は動く）。設定を直すか、書き方を直すか
-  - 4c（精算）への申し送り: 清算 4 の legacy の期待値は移し終えた（残り 0）。`.superpowers/sdd/4b-prep/winui-reread.md` のやり方（設計を書く前に WinUI を読み直す）を 4c でも行う
+  - 4c（精算）への申し送り: 清算 4 の legacy の期待値は移し終えた（残り 0）。4b でやった「設計を書く前に、設計の該当の節を WinUI と読み比べ直す」（作業用のメモは消した）を 4c でも行う
 - 申し送り
   - 切替: 部分一意 2 つが旧のデータで破れると取り込みの INSERT が落ちる（`precheck` で数える）。旧のデータで再充当すると額が変わる成分の数はリハーサルで数える
   - 印刷の段階: 入金繰越額・繰越金額・相殺金額の行、前回請求の欄、備考の相殺の文。legacy の `Carryover_applied_amount_uses_allocation_date_not_issue_date`・`Remarks_include_offset_counterpart_unit_numbers` もその段階
