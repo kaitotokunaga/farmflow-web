@@ -12,6 +12,8 @@
 
 ## Global Constraints
 
+> 実行後の注（2026-12-17）: 実行は済んだ（fe5c7fb〜4c の締めのコミット）。計画の文のうち、実行中に置き換わったものは次のとおり（タスクの本文は直していない）。同時のテストは 3 本（:173 の見出しは「1 本」、:148・決めたこと 14 は「2 本」のまま。反対側の入金／出金のロックの証明になるのは 3 本目 = 出金 D（D < E）が P と P2 に充当を持ち、別の成分の相殺の選択と同時に走る形。2 本目は「待つ」ことだけを見ていて、ロックの指定が無くても通る）。入力の誤りの文言（決めたこと 15）に「同じ請求／支払が 2 回選ばれています。」「入金か出金かが決まっていません。」が足りない。`SETTLE_COPY` に `cancelLabel`「キャンセル」を足した。Task 1 の Consumes の `formatN0`・`SETTLE_LABEL`・`payableWeightBlocked` は規則でなく画面・サーバーが使う。Task 3 は `unconfirmedUnitIds` でなく `cash-state.ts` の `isUnconfirmedUnit`・`ownEntries` を共用し、`index.ts` に型は出していない。Task 6 は `e2e/offsets.spec.ts` も変えた（`createPurchase` を helpers に移した）。確認の行の計算は全体のレビューの後に画面から規則へ移した。verify は、マシンのメモリが足りず結合テストが 5 秒／10 秒の時間切れで落ちることがあり、落ちたファイルを単独で流し直して確かめた回がある（`docs/findings.md` の F-063）。
+
 - 4c に入れないもの: 繰越・返金・入出金の修正（取引先詳細・請求／支払の詳細のまま。設計 §2.2）、印刷、P2 §5.4 の絵の「未決済のみ」のチェック（計画で決めたこと 10）
 - 書く前に `docs/conventions/`（features.md・core.md・app.md・platform.md）を読み、画面のタスクは `node_modules/next/dist/docs/` の該当ガイドも読む。サーバー側のデータキャッシュを使わない
 - **テスト**: 単体 `pnpm test:unit <file>`、結合 `pnpm test:integration <file>`（`npx vitest run --project …` はこの環境で動かない）。1 ファイルずつ流す（ディレクトリごとに流さない。全体は `node scripts/verify.mjs` だけ）。結合は `withRollback`・日付は 2098 年、同時の結合は 2099 年。時間切れは単独でもう一度流し、単独で通れば F-062 として報告に書く

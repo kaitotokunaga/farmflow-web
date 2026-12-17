@@ -281,7 +281,7 @@ WinUI は詳細の画面を離れるとメモリの作業の集合を捨てる�
 |---|---|
 | `src/features/settlements/rules/offsets.ts`（新） | `offsetCapacity`・`offsetRoom`・`rebalanceOffsets`・`planOffsetSelection`・`OFFSET_MESSAGES` |
 | `src/features/settlements/rules/carryover.ts`（新） | `isCarryoverCandidate`・`carryoverAccepted`・`carryoverSummaryLines`・`cashCarryoverApplied`・`CARRYOVER_MESSAGES` |
-| `src/features/settlements/rules/settle-partner.ts`（新。4c） | `planSettlement`（精算の相殺の組と現金の割り振り） |
+| `src/features/settlements/rules/settle-partner.ts`（新。4c） | `planSettlementOffsets`・`planSettlementCash`・`previewSettlement`（精算の相殺の組・現金の割り振り・画面の見込み。設計の他の所の `planSettlement` はこの 3 つを指す） |
 | `src/features/settlements/rules/settlement-text.ts` | `summaryLines` に繰越の行・入金繰越額を足す。`listAmountText` は 対象額 − 入金繰越額 |
 | `src/features/settlements/rules/delivery-status.ts` | `deliveryAfterClose` の入力を「伝票から締め直した」と「印字に出る額が変わった」に分ける（§5.3） |
 | `src/features/settlements/rules/version-content.ts` | `offsets: []` の固定（:167）をやめ、相殺の `{offsetId, amount}` を入れる |
@@ -289,7 +289,7 @@ WinUI は詳細の画面を離れるとメモリの作業の集合を捨てる�
 | `src/features/settlements/server/settlement-scope.ts`（新） | `lockSettlementScope`（§5.5）と `readOffsetComponent` |
 | `src/features/settlements/server/rebalance.ts`（新） | `rebalanceAndWrite`・`writeCounterpartClose`（§5.3） |
 | `src/features/settlements/server/select-offsets.ts`・`cancel-offset.ts`（新。4a）、`import-carryovers.ts`（新。4b） | ユースケース（§5.4） |
-| `src/features/settlements/server/cash-posting.ts`（新。4c の最初のタスク） | `postCash`・`applyPartnerBalance` から抜き出す部品（充当日を引数に取り、ロックと `runInTransaction` を持たない）。今のコードに「同じ部品」は無い |
+| `src/features/settlements/server/cash-posting.ts`（新。4c の最初のタスク） | `postCash`・`applyPartnerBalance` から抜き出す部品 `insertPostedCash`・`insertBalanceAllocations`（ロックと `runInTransaction` を持たない。入金の行の充当日は入金日、未充当の充当は充当日を引数に取る）。入金の行のロックと原資の読み取り（`lockPartnerEntries`・`readLockedSources`）は `cash-state.ts`。今のコードに「同じ部品」は無い |
 | `src/features/settlements/server/settle-partner.ts`・`settlement-board.ts`（新。4c） | 精算のユースケースと読み取り |
 | `src/features/settlements/server/close-settlement-unit.ts` | `guardCashActivity` を消す。§5.3 の順に組み替える。`opts.version` が無いときだけ自分でロックする |
 | `src/features/settlements/server/void-settlement-unit.ts`・`auto-create-settlement-units.ts`・`cash-entry-scope.ts`・`cash-state.ts`・`save-settlement-unit.ts`・`set-delivery-status.ts`・`settlement-forms.ts`・`settlement-list.ts` | §5.4・§5.5・§5.7 |
@@ -481,7 +481,7 @@ WinUI は詳細の画面を離れるとメモリの作業の集合を捨てる�
 - 何もしない入力は `rule_violation` で止め、何も書かない（仮決定 49）: 額 0 で 4 の新しい組が無い →「精算する内容がありません。」／額 > 0 で 6 の残額のある件が無い →「入金する残額がありません。」／「出金する残額がありません。」
 - 入れた額が最古の 1 件の残額に足りなくても、2 件目からは前からの未充当（入金日以前）を充てる。1 件目に前からの未充当は充てない（仮決定 48）
 - 古い未充当が先に使われると、その充当は 充当日 > 古い入金日 になり、入金繰越額が出る。P2 §5.4 の「同じ現金 TX から」とは限らない（仮決定 15）
-- 裁定（仮決定 52）の順は「`rebalanceAndWrite` の後に `lockPartnerSources`」だった。`rebalanceAndWrite` は成分に充当を持つ入金を先にロックする（仮決定 27）ので、その後で取引先の入金をもう一度 ID 昇順に取ると、大きい ID を持ったまま小さい ID を待つことがあり、返金や別の請求への未充当の充当（入金だけを ID 昇順に取る）と待ちの輪になる。だからロックだけを 3 に前に出し、読むのは 7 に残した（4c の計画で決めたこと 2。§8）
+- 裁定（仮決定 52）の順は「`rebalanceAndWrite` の後に `lockPartnerSources`」だった。`rebalanceAndWrite` は成分に充当を持つ入金を先にロックする（仮決定 27）ので、その後で取引先の入金をもう一度 ID 昇順に取ると、大きい ID を持ったまま小さい ID を待つことがあり、返金や別の請求への未充当の充当（入金だけを ID 昇順に取る）と待ちの輪になる。だからロックだけを 3 に前に出し、読むのは 6 に残した（4c の計画で決めたこと 2。§8）
 - WinUI の未充当の充当の充当日は既定が今日。ゴールデンが WinUI の既定の操作と一致するのは入金日が今日のとき（仮決定 16）
 - 表と確認のダイアログの見込みは列の値で出す（Web が書いた分は正しい。移した古い列は、F-063 の聞くこと（4b）5 と同じく切替の締め直しで解く）。実行の結果が見込みと違うことがあるので、結果の知らせには実際の額を出す（仮決定 52）
 - 入金と出金の両方を持つ（ADR 024 の決定「お金の配下の入金・出金のメニューは精算の画面で満たす」、P2 §5.1・§5.4）
@@ -656,7 +656,7 @@ PC:
 - 削除（4b）: 相殺・繰越の取消、相手・元・先の状態の書き戻し（先を削除 → 元は要精算・交付据え置き、元を削除 → 先の対象額が下がり再交付必要・超過外し）
 - ロック: 相殺でつながる 2 件に、別々のトランザクションから同時に保存と入金の取消をしても待ちの輪にならない（F-062 の時間切れに注意。同時のテストは、守りを外すと輪が起きる形だけに絞る）
 - 読み取り: 繰越の行、ログの相殺・繰越の行
-- 精算（4c）: 部品の抜き出しで `postCash`・`applyPartnerBalance`・`refundPartnerBalance` の既存のテストが通る。ゴールデン（§7.5 の 4c の基準）。列の古い成分（相殺が揃い切っていない）をチェックしても計算し直した額で通る。何もしない入力は何も書かない。同時: 精算と返金が入金の行で待ちの輪にならない（2026-12-17 足した）
+- 精算（4c）: 部品の抜き出しで `postCash`・`applyPartnerBalance`・`refundPartnerBalance` の既存のテストが通る。ゴールデン（§7.5 の 4c の基準）。列の古い成分（相殺が揃い切っていない）をチェックしても計算し直した額で通る。何もしない入力は何も書かない。同時（3 本。`cash.concurrency.int.test.ts`）: 精算と返金が入金の行で待ちの輪にならない／相手の支払に充当を持つ出金が押さえられている間は精算が待つ／別の成分の相殺の選択と同時でも輪にならない（3 本目が、入金の行のロックに反対側の入金／出金を入れることの証明。外すと 40P01 で落ちる）。相殺だけ（額 0）の精算が通る
 - 切替: `precheck` の 2 つの数え上げ、`copy-settlements` のメモと日付
 
 ### 7.4 E2E
