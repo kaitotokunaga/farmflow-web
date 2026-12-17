@@ -32,25 +32,30 @@ export async function hasUnconfirmedLine(db: Db, unitId: string): Promise<boolea
   return (await unconfirmedUnitIds(db, [unitId])).has(unitId);
 }
 
+/** 清算重量が未確定: unitId（請求／支払の id の列）の所属の仕入に金額が null の明細がある。未確定の判定の SQL はこれ 1 つ */
+export const isUnconfirmedUnit = (db: Db, unitId: AnyPgColumn) =>
+  exists(
+    db
+      .select({ one: sql`1` })
+      .from(purchaseDocuments)
+      .innerJoin(purchaseLines, eq(purchaseLines.documentId, purchaseDocuments.id))
+      .where(
+        and(
+          eq(purchaseDocuments.settlementUnitId, unitId),
+          eq(purchaseDocuments.kind, "purchase"),
+          isNull(purchaseLines.lineAmount),
+        ),
+      ),
+  );
+
 /** unitIds のうち、所属の仕入に清算重量が未確定の明細があるもの */
 export async function unconfirmedUnitIds(db: Db, unitIds: readonly string[]): Promise<Set<string>> {
   if (unitIds.length === 0) return new Set();
   const rows = await db
-    .selectDistinct({ unitId: purchaseDocuments.settlementUnitId })
-    .from(purchaseDocuments)
-    .where(
-      and(
-        inArray(purchaseDocuments.settlementUnitId, [...unitIds]),
-        eq(purchaseDocuments.kind, "purchase"),
-        exists(
-          db
-            .select({ one: sql`1` })
-            .from(purchaseLines)
-            .where(and(eq(purchaseLines.documentId, purchaseDocuments.id), isNull(purchaseLines.lineAmount))),
-        ),
-      ),
-    );
-  return new Set(rows.flatMap((r) => (r.unitId === null ? [] : [r.unitId])));
+    .select({ id: settlementUnits.id })
+    .from(settlementUnits)
+    .where(and(inArray(settlementUnits.id, [...unitIds]), isUnconfirmedUnit(db, settlementUnits.id)));
+  return new Set(rows.map((r) => r.id));
 }
 
 /** その請求／支払への取り消していない充当（入金日と作成時刻つき） */
@@ -100,6 +105,15 @@ export async function lockPartnerSources(
   return readLockedSources(tx, partnerId, side, await lockPartnerEntries(tx, partnerId, side));
 }
 
+/** その取引先・side の取り消していない正の入金（未充当の原資の候補。lockPartnerEntries の「自分の側」） */
+export const ownEntries = (partnerId: string, side: Side) =>
+  and(
+    eq(cashEntries.partnerId, partnerId),
+    eq(cashEntries.side, side),
+    eq(cashEntries.cancelled, false),
+    gt(cashEntries.amount, 0),
+  )!;
+
 /**
  * その取引先・side の取り消していない正の入金と、alsoAllocatedTo の請求／支払に取り消していない充当を持つ入金を、
  * 1 つの文で ID 昇順に FOR UPDATE（2 つの文に分けると ID 昇順が崩れて輪になりうる）。返すのは前者の id だけ（ID 昇順）
@@ -110,12 +124,7 @@ export async function lockPartnerEntries(
   side: Side,
   alsoAllocatedTo?: SettlementScope,
 ): Promise<string[]> {
-  const own = and(
-    eq(cashEntries.partnerId, partnerId),
-    eq(cashEntries.side, side),
-    eq(cashEntries.cancelled, false),
-    gt(cashEntries.amount, 0),
-  );
+  const own = ownEntries(partnerId, side);
   const rows = await tx
     .select({ id: cashEntries.id, own: sql<boolean>`${own}` })
     .from(cashEntries)
