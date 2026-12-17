@@ -4,6 +4,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { logIn, requireE2eUser } from "./log-in";
 import {
   createInvoice,
+  createPurchase,
   createSales,
   createUnit,
   line,
@@ -16,7 +17,6 @@ import {
   summary,
   UUID,
   yen,
-  type Seed,
 } from "./settlement-helpers";
 
 test.beforeAll(requireE2eUser);
@@ -27,34 +27,6 @@ const offsetDialog = (page: Page) => page.getByRole("dialog", { name: "相殺の
 const summaryRow = (sum: Locator, label: string) => sum.getByText(label, { exact: true }).locator("..");
 const shot = async (target: Page | Locator, name: string) =>
   target.screenshot({ path: test.info().outputPath(`${name}.png`) });
-
-/** 取引先（仕入先）から標準税率・外税・数量 1 の仕入を作り、番号を返す。インボイス未登録ならその場で登録する */
-async function createPurchase(page: Page, s: Seed, supplier: string, unitPrice: string) {
-  await page.goto("/");
-  await page.getByRole("link", { name: s.category, exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/purchases/${UUID}$`));
-  await page.getByRole("link", { name: "新規" }).click();
-  await expect(page).toHaveURL(/\/new$/);
-  await page.getByLabel("仕入先").selectOption({ label: supplier });
-  const card = line(page, 1);
-  await card.getByLabel("品目").selectOption({ label: s.spec });
-  const unregistered = page.getByText("この仕入先はインボイス未登録です。");
-  if (await unregistered.isVisible()) {
-    await page.getByRole("button", { name: "インボイス登録を確認" }).click();
-    const invoice = page.getByRole("dialog", { name: "インボイス登録を確認" });
-    await invoice.getByLabel("登録番号").fill("1234567890123");
-    await invoice.getByLabel("適用開始日").fill("2023-10-01");
-    await invoice.getByRole("button", { name: "保存" }).click();
-    await expect(unregistered).toHaveCount(0);
-  }
-  await card.getByLabel("税率").selectOption({ label: "標準税率（10%）" });
-  await card.getByLabel(/^数量/).fill("1");
-  await card.getByLabel("単価(円)").fill(unitPrice);
-  await page.getByRole("button", { name: "保存", exact: true }).click();
-  await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
-  await expect(page).toHaveURL(new RegExp(`/purchases/${UUID}/${UUID}$`), { timeout: 30_000 });
-  return { number: await page.getByLabel("仕入番号").inputValue(), url: page.url() };
-}
 
 /** 選択のダイアログで相手の行にチェックを付け、その行の「いま相殺に回せる額」を返す */
 async function pick(dialog: Locator, number: string) {

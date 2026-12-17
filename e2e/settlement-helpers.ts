@@ -1,4 +1,4 @@
-// 責務: 清算の E2E の共通の手順（取引先・区分と品目・販売・請求の作成、入金の登録、サマリの読み取り）。settlements と partner-activity のスペックが使う
+// 責務: 清算の E2E の共通の手順（取引先・区分と品目・販売・仕入・請求の作成、入金の登録、サマリの読み取り）。settlements・partner-activity・offsets・settle のスペックが使う
 import { expect, type Page } from "@playwright/test";
 
 export const unique = (p: string) => `${p}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -158,4 +158,32 @@ export async function registerCash(page: Page, amount?: number) {
   if (amount !== undefined) await dialog.getByLabel("入金額（円）").fill(String(amount));
   await dialog.getByRole("button", { name: "登録", exact: true }).click();
   await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+}
+
+/** 取引先（仕入先）から標準税率・外税・数量 1 の仕入を作り、番号を返す。インボイス未登録ならその場で登録する */
+export async function createPurchase(page: Page, s: Seed, supplier: string, unitPrice: string) {
+  await page.goto("/");
+  await page.getByRole("link", { name: s.category, exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/purchases/${UUID}$`));
+  await page.getByRole("link", { name: "新規" }).click();
+  await expect(page).toHaveURL(/\/new$/);
+  await page.getByLabel("仕入先").selectOption({ label: supplier });
+  const card = line(page, 1);
+  await card.getByLabel("品目").selectOption({ label: s.spec });
+  const unregistered = page.getByText("この仕入先はインボイス未登録です。");
+  if (await unregistered.isVisible()) {
+    await page.getByRole("button", { name: "インボイス登録を確認" }).click();
+    const invoice = page.getByRole("dialog", { name: "インボイス登録を確認" });
+    await invoice.getByLabel("登録番号").fill("1234567890123");
+    await invoice.getByLabel("適用開始日").fill("2023-10-01");
+    await invoice.getByRole("button", { name: "保存" }).click();
+    await expect(unregistered).toHaveCount(0);
+  }
+  await card.getByLabel("税率").selectOption({ label: "標準税率（10%）" });
+  await card.getByLabel(/^数量/).fill("1");
+  await card.getByLabel("単価(円)").fill(unitPrice);
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
+  await expect(page).toHaveURL(new RegExp(`/purchases/${UUID}/${UUID}$`), { timeout: 30_000 });
+  return { number: await page.getByLabel("仕入番号").inputValue(), url: page.url() };
 }
