@@ -12,6 +12,8 @@
 
 ## Global Constraints
 
+> 実行後の注（2026-12-17）: 実行は済んだ（c4d6d83〜2e89cb4）。次は実行中に置き換えた。テストのコマンドは `npx vitest run --project …` でなく `pnpm test:integration <file>`・`pnpm test:unit <file>`（前者はこの環境で動かない）。画面の確かめは `pnpm dev`（毎回 500）でなく Task 7 の E2E。新規の請求／支払の繰越情報のカードは見出しだけ（「登録はありません」は保存済みで 0 件のときだけ。WinUI に合わせた）。取引先の欄の止めは「取り消していない繰越がある」。切替の数えに `carryover_partner_mismatch` を足した。カードの「元: —」は作っていない。`.superpowers/sdd/4b-prep/winui-reread.md`（WinUI の読み直しのメモ）は作業用で、4b の締めで消した。中身で残すべきものは設計と `docs/findings.md` の F-063 に移してある。
+
 - 4b に入れないもの: 精算の画面（4c）、印刷（設計 §5.10。繰越の元の前回の値も）、繰越の個別の取消（WinUI に無い）
 - 書く前に `docs/conventions/`（features.md・core.md・app.md・platform.md）を読み、画面のタスクは `node_modules/next/dist/docs/` の該当ガイドも読む。サーバー側のデータキャッシュを使わない
 - `carryovers`・`offsets`・`offset_generations` は追記と取消マークだけ（`guard_append_only`）。取消は `.set(CANCEL_MARK)`（WHERE に `cancelled = false`）
