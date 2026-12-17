@@ -19,9 +19,11 @@ import { seedCarryover, seedCash, seedOffset, seedOffsetParties } from "@/testin
 import { withRollback } from "@/testing/with-rollback";
 
 import { ImportCarryoversInput } from "../rules/carryover";
+import { PostCashInput } from "../rules/cash";
 import { readPartnerBalance } from "./cash-state";
 import { closeSettlementUnit } from "./close-settlement-unit";
 import { importCarryovers } from "./import-carryovers";
+import { postCash } from "./post-cash";
 import { setDeliveryStatus } from "./set-delivery-status";
 import { voidSettlementUnit } from "./void-settlement-unit";
 
@@ -273,6 +275,76 @@ describe("voidSettlementUnit（繰越）", () => {
           .from(carryovers)
           .where(and(eq(carryovers.partnerId, s.partnerId), eq(carryovers.cancelled, false))),
       ).toEqual([]);
+    });
+  });
+
+  test("繰越 A → B の後に B を削除 → 要精算に戻った A を別の先 C へもう一度取り込める（生きた 1 本・取消 1 本、A は差額 0・決済済み）", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const A = await s.receivable("35", { issueDate: "2098-07-31" });
+      const B = await s.receivable("10", { issueDate: "2098-08-31" });
+      const C = await s.receivable("20", { issueDate: "2098-08-31" });
+      await carry(db, B, A);
+      await remove(db, B);
+      expect(await unitRow(db, A)).toMatchObject({ difference: 3500, needsSettlement: true });
+
+      await carry(db, C, A);
+
+      const rows = await carryoverRows(db, s.partnerId);
+      expect(rows.map(({ fromUnitId, toUnitId, cancelled }) => ({ fromUnitId, toUnitId, cancelled }))).toEqual([
+        { fromUnitId: A, toUnitId: B, cancelled: true },
+        { fromUnitId: A, toUnitId: C, cancelled: false },
+      ]);
+      expect(await unitRow(db, A)).toMatchObject({ difference: 0, cashProgress: "paid", needsSettlement: false });
+      expect(await unitRow(db, C)).toMatchObject({ carryoverAmount: 3500, targetAmount: 5500 });
+    });
+  });
+
+  test("繰越 A → B の後に B を削除 → A に残額ちょうど 3,500 を入金できる（差額 0・paid・要精算でない）", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const A = await s.receivable("35", { issueDate: "2098-07-31" });
+      const B = await s.receivable("10", { issueDate: "2098-08-31" });
+      await carry(db, B, A);
+      await remove(db, B);
+
+      await postCash(USER, PostCashInput.parse({ unitId: A, side: "receivable", amount: 3500, entryDate: TODAY }), db);
+
+      expect(await unitRow(db, A)).toMatchObject({
+        allocatedTotal: 3500,
+        difference: 0,
+        cashProgress: "paid",
+        needsSettlement: false,
+      });
+    });
+  });
+
+  test("鎖 A → B → C で元 A を削除 → A → B だけ取消、B → C は生きたまま。B は受入が消えて対象額 1,000 − 4,500 = −3,500・再交付必要、C は変わらない", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const A = await s.receivable("35", { issueDate: "2098-06-30" });
+      const B = await s.receivable("10", { issueDate: "2098-07-31" });
+      const C = await s.receivable("20", { issueDate: "2098-08-31" });
+      await carry(db, B, A);
+      await carry(db, C, B);
+      await deliver(db, B);
+      const cBefore = await unitRow(db, C);
+      expect(cBefore).toMatchObject({ carryoverAmount: 4500, targetAmount: 6500 });
+
+      await remove(db, A);
+
+      const rows = await carryoverRows(db, s.partnerId);
+      expect(rows.map(({ fromUnitId, cancelled }) => ({ fromUnitId, cancelled }))).toEqual([
+        { fromUnitId: A, cancelled: true },
+        { fromUnitId: B, cancelled: false },
+      ]);
+      expect(await unitRow(db, B)).toMatchObject({
+        carryoverAmount: -4500,
+        targetAmount: -3500,
+        difference: -3500,
+        deliveryStatus: "needs_redelivery",
+      });
+      expect(await unitRow(db, C)).toEqual(cBefore);
     });
   });
 });

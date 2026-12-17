@@ -652,14 +652,13 @@ describe("繰越の取り込み（Scn S9。設計 §4.6・§5.5、仮決定 32�
         }),
         db,
       );
-      expect((await db.select().from(settlementUnits).where(eq(settlementUnits.id, A)))[0].difference).toBeGreaterThan(
-        0,
-      );
+      const [a] = await db.select().from(settlementUnits).where(eq(settlementUnits.id, A));
+      expect(a.difference).toBeGreaterThan(0);
       await seedPurchase(db, c, { partnerId: p.partnerId, date: "2098-08-10" });
 
-      expect(
-        await runS9(db, [{ partnerId: p.partnerId, categoryIds: [c.categoryId, w.categoryId] }], { side: "payable" }),
-      ).toEqual({ createdCount: 1, importedCount: 0 });
+      const selection = { partnerId: p.partnerId, categoryIds: [c.categoryId, w.categoryId] };
+      const result = await runS9(db, [selection], { side: "payable" });
+      expect(result).toEqual({ createdCount: 1, importedCount: 0 });
       expect(await carryoversOf(db, p.partnerId)).toEqual([]);
     });
   });
@@ -670,11 +669,8 @@ describe("繰越の取り込み（Scn S9。設計 §4.6・§5.5、仮決定 32�
       expect(await runS9(db, [s.selection])).toEqual({ createdCount: 1, importedCount: 1 });
       await sale(db, s.partnerId, "2098-08-20", [{ specId: s.parties.categories[0].specId }]);
 
-      // 今日のまま（1 回目に作った請求は発行日 = 今日で元にならない）。A は差額 0 で候補でない
-      expect(await runS9(db, [s.selection])).toEqual({
-        createdCount: 1,
-        importedCount: 0,
-      });
+      // 2 回目も同じ今日（S9_TODAY）で流す。1 回目に作った請求は発行日 = 今日なので元にならず、A は差額 0 で候補でない
+      expect(await runS9(db, [s.selection])).toEqual({ createdCount: 1, importedCount: 0 });
       expect(await carryoversOf(db, s.partnerId)).toHaveLength(1);
     });
   });

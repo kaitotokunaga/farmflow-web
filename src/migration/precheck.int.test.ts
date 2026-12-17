@@ -177,3 +177,17 @@ test("削除した請求（最新のリビジョンが is_void）に生きた繰
     expect(nonZero((await precheck(db)).blocking)).toEqual({});
   });
 });
+
+test("繰越の primary_partner_id が元か先の請求の取引先と違う → blocking が 1。繰越が取消なら 0", async () => {
+  await withRollback(async (db) => {
+    await prepare(db);
+    expect(nonZero((await precheck(db)).blocking)).toEqual({});
+    await q(
+      db,
+      `UPDATE legacy.settlement_entries SET primary_partner_id = '${I.partnerSupplier}' WHERE id = '${I.carryover}'`,
+    );
+    expect(nonZero((await precheck(db)).blocking)).toEqual({ carryover_partner_mismatch: 1 });
+    await q(db, `UPDATE legacy.settlement_entries SET is_cancelled = true WHERE id = '${I.carryover}'`);
+    expect(nonZero((await precheck(db)).blocking)).toEqual({});
+  });
+});

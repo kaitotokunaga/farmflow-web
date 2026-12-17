@@ -182,6 +182,14 @@ const BLOCKING: [string, string][] = [
        LEFT JOIN legacy.settlement_units t ON t.id = e.carryover_to_unit_id
      WHERE e.kind = 3 AND (f.id IS NULL OR t.id IS NULL OR f.id = t.id OR f.kind <> t.kind OR e.amount <= 0)`,
   ],
+  // 新の繰越の読み取りは carryovers.partner_id で絞る。元か先の取引先と食い違う繰越は、外へ繰越済みの元を候補に出してしまう
+  [
+    "carryover_partner_mismatch",
+    `SELECT count(*) FROM legacy.settlement_entries e WHERE e.kind = 3 AND NOT e.is_cancelled AND EXISTS (
+       SELECT 1 FROM legacy.settlement_unit_revisions r WHERE r.is_latest
+         AND r.unit_id IN (e.carryover_from_unit_id, e.carryover_to_unit_id)
+         AND r.partner_id IS DISTINCT FROM e.primary_partner_id)`,
+  ],
   // 削除した請求／支払に取り消していない相殺・繰越が残っていない（新の読み取りは、削除が必ず相殺・繰越を取り消す前提。計画で決めたこと 12）
   [
     "void_unit_live_offset_carryover",

@@ -7,6 +7,7 @@ import type { Db } from "@/platform/db/client";
 import {
   cashAllocations,
   cashEntries,
+  carryovers,
   cashRefundAllocations,
   offsetAmounts,
   offsets,
@@ -26,10 +27,12 @@ import {
   PostCashInput,
   RefundPartnerBalanceInput,
 } from "../rules/cash";
+import { CARRYOVER_COPY, ImportCarryoversInput } from "../rules/carryover";
 import { CancelOffsetInput, SelectOffsetsInput } from "../rules/offsets";
 import { applyPartnerBalance } from "./apply-partner-balance";
 import { cancelCashEntry } from "./cancel-cash-entry";
 import { readPartnerBalance, writeSettlementState } from "./cash-state";
+import { importCarryovers } from "./import-carryovers";
 import { postCash } from "./post-cash";
 import { refundPartnerBalance } from "./refund-partner-balance";
 import { saveSettlementUnit } from "./save-settlement-unit";
@@ -443,6 +446,47 @@ describe("cancelCashEntry", () => {
         needsSettlement: false,
         hasBeenFullySettled: false,
       });
+    });
+  });
+
+  test("A（10,000）に入金 3,000、残り 7,000 を B へ繰越 → 入金を取り消す → A は差額 3,000・未入金・旗を下ろし要精算なし、繰越は生きたまま、A はもう繰越の候補でない（WinUI SettlementBalanceService.cs:1216-1223）", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const A = await s.receivable("100", { issueDate: "2098-07-31" });
+      const B = await s.receivable("10", { issueDate: "2098-08-31" });
+      const D = await s.receivable("10", { issueDate: "2098-08-31" });
+      const carry = async (to: string) =>
+        importCarryovers(
+          USER,
+          ImportCarryoversInput.parse({
+            unitId: to,
+            side: "receivable",
+            version: (await unitRow(db, to)).version,
+            fromUnitIds: [A],
+          }),
+          "2098-09-10",
+          db,
+        );
+      const entryId = await post(db, A, 3000);
+      await carry(B);
+      expect(await unitRow(db, A)).toMatchObject({ difference: 0, cashProgress: "paid", hasBeenFullySettled: true });
+
+      await cancel(db, entryId);
+
+      expect(await unitRow(db, A)).toMatchObject({
+        carryoverAmount: -7000,
+        targetAmount: 3000,
+        difference: 3000,
+        cashProgress: "unpaid",
+        hasBeenFullySettled: false,
+        needsSettlement: false,
+      });
+      const live = await db
+        .select({ toUnitId: carryovers.toUnitId })
+        .from(carryovers)
+        .where(and(eq(carryovers.fromUnitId, A), eq(carryovers.cancelled, false)));
+      expect(live).toEqual([{ toUnitId: B }]);
+      await expect(carry(D)).rejects.toMatchObject({ message: CARRYOVER_COPY.notCandidate });
     });
   });
 });

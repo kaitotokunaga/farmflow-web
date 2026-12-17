@@ -46,7 +46,7 @@ export default async function globalTeardown() {
         or partner_id in (select id from partners where name like 'E2E%')`;
       // E2E の取引先の請求／支払（調整行は連鎖で消える。削除したものも行は残るので状態で絞らない）。伝票が指すので伝票の後に消す
       const units = tx`select id from settlement_units where partner_id in (select id from partners where name like 'E2E%')`;
-      // 入出金と充当（返金充当も）。充当の FK が restrict なので請求／支払より先。どれも追記だけの表なので版と同じくトリガーを外す。
+      // 相殺（世代も）・入出金と充当（返金充当も）・繰越。FK が restrict なので請求／支払より先。どれも追記だけの表なので版と同じくトリガーを外す。
       // 外すのはこのトランザクションの中だけで、途中で落ちればロールバックでトリガーも戻る（中止したトランザクションでは finally の enable は流せない）
       const offsetIds = tx`select id from offsets where partner_id in (select id from partners where name like 'E2E%')`;
       const entries = tx`select id from cash_entries where partner_id in (select id from partners where name like 'E2E%')`;

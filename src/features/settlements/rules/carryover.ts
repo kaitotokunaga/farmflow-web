@@ -73,7 +73,7 @@ export const compareCarryoverSources = (
   b: { issueDate: DateOnly; unitNumber: string },
 ): number => cmp(a.issueDate, b.issueDate) || cmp(a.unitNumber, b.unitNumber);
 
-/** 繰越 = 受入 − 払出（負にもなる） */
+/** 繰越 = 受入 − 払出（負にもなる）。WinUI の Compute_carryover_* の期待値を持つ入口。本番の受入 − 払出は rebalance.ts の closeAmounts */
 export const carryoverAccepted = (unitId: string, links: readonly CarryoverLink[]): number =>
   links.reduce((sum, l) => sum + (l.toUnitId === unitId ? l.amount : 0) - (l.fromUnitId === unitId ? l.amount : 0), 0);
 
@@ -122,7 +122,6 @@ export const CARRYOVER_COPY = {
   notCandidate: "繰越の条件を満たしていません。",
   cardTitle: "繰越情報",
   cardEmpty: "登録はありません",
-  autoCreateCheck: "未解消の差額を繰越として取り込む（既定オン）",
   saveFirstNote: "保存してから繰越を取り込めます",
 } as const;
 
