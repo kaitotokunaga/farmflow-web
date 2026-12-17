@@ -27,18 +27,18 @@
 
 | # | 題 | 出す条件と数字 | 元の読み取り | 押した先 |
 |---|---|---|---|---|
-| 1 | 請求の締め待ち | 締め待ちに行がある取引先の数（区分が違っても 1）。金額は行の外税／内税の合計を分けて（`totalLines` の書き方）。清算重量未確定があれば「（うち未確定 n 件）」 | `listPendingClose`（請求側。`from`=全期間の開始、`to`=今日）の行 | `/closing?side=receivable&from=…&to=今日` |
+| 1 | 請求の締め待ち | 締め待ちに行がある取引先の数（区分が違っても 1）。金額は行の外税／内税の合計を分けて（`totalLines` の書き方）。清算重量未確定が 1 つでもあれば「（清算重量未確定あり）」（行ごとの件数を足すと、区分の混ざった伝票を重ねて数えるので、件数は出さない） | `listPendingClose`（請求側。`from`=全期間の開始、`to`=今日）の行 | `/closing?side=receivable&from=…&to=今日` |
 | 2 | 支払の締め待ち | 同じく支払側 | 同（支払側） | `/closing?side=payable&…` |
 | 3 | 入金待ちの請求 | 精算の表で「受け取る」が正の取引先の数と合計 | `listSettlementBoard` の `receivable` | `/settle` |
 | 4 | 出金待ちの支払 | 精算の表で「払う」が正の取引先の数と合計 | 同 `payable` | `/settle` |
-| 5 | 長く未決済の取引先 | 精算の表の「最古の未決済」が今日から **60 日**以上前の取引先。古い順（同じ日は名前順）に 5 件まで 1 行ずつ（取引先名・最古の日・受け取る／払う）。6 件目からは「ほか n 件」 | `listSettlementBoard` | 行ごとに `/settle?partner=<id>`、「ほか」は `/settle` |
+| 5 | 長く未決済の取引先 | 精算の表の「最古の未決済」が今日から **60 日**以上前の取引先。古い順（同じ日は名前順）に 5 件まで 1 行ずつ（取引先名・「最古 yyyy/MM/dd」・受け取る／払う）。6 件目からは「ほか n 件」 | `listSettlementBoard` | 行ごとに `/settle?partner=<id>`、「ほか」は `/settle` |
 | 6 | 要精算の請求／支払 | 決済ステータスが要精算の件数（請求・支払で別の行） | 請求／支払の一覧と同じ条件の件数（新しい読み取り。§5） | `/invoices?status=needs_settlement&…`／`/payments?…` |
 | 7 | 清算重量未確定の仕入 | 区分ごとに、清算重量未確定の仕入の件数 | `listPurchaseDocuments`（`weight=unconfirmed`）の `summary.count` | `/purchases/<区分>?view=documents&weight=unconfirmed&…` |
 | 8 | 単価未入力の仕入 | 区分ごとに、単価 0 の明細がある仕入の件数 | 同（`unpriced=1`） | `/purchases/<区分>?view=documents&unpriced=1&…` |
 | 9 | 未出荷の販売 | 出荷ステータスが未出荷の販売の件数 | `listSalesDocuments`（`shipping=pending`）の `summary.count` | `/sales?view=documents&shipping=pending&…` |
 | 10 | 在庫 | 不足（負）・在庫小・在庫過多の品目の数（状態ごとに別の行。0 の状態は出さない） | `listInventoryCards`（品目モード）の状態 | `/inventory?status=<状態>` |
 | 11 | 未交付／再交付が必要な請求・支払 | 交付ステータスごと・請求／支払ごとの件数（最大 4 行） | #6 と同じ新しい読み取り | `/invoices?status=undelivered&…` など |
-| 12 | 未充当の入金／出金 | 未充当入金（`depositBalance` > 0）・未充当出金（`prepaidBalance` > 0）の取引先の数と合計（別の行） | `listPartnerSummaries` | `/partners` |
+| 12 | 未充当の入金／出金 | 未充当入金（`depositBalance` > 0）・未充当出金（`prepaidBalance` > 0）の取引先の数（別の行）。合計は取引先の一覧のカードと同じ全取引先の和（`sumPartnerSummaries`。負の残高も足す） | `listPartnerSummaries` | `/partners` |
 
 - 「…」の期間は「全期間」= `from=2000-01-01`、`to=2099-12-31`（定数 1 つ）。締め待ちだけ `to` は今日（締日は今日までが既定）。ホームの読み取りとリンクで同じ値を使う
 - 金額は `formatYen`。清算重量未確定の支払は、精算の表の裁定どおり #4 の金額に入らない（取引先の集計のビューの `payableOpen` は未確定も足すので使わない）
@@ -61,6 +61,7 @@
   - settlements: `countSettlementUnitsByStatus(side, db)` — 一覧（`listSettlementUnits`）と同じ条件で、`needs_settlement`・`undelivered`・`needs_redelivery` の件数を返す。一覧の where（側・取消・期間・`statusClause`）を 1 つの関数に出して両方から使う（写さない）
   - 一覧の `summary` が要る読み取りで足りないものがあれば、同じ where を共有する件数の読み取りを足す。新しい条件は作らない
 - 期間の定数は `src/core/list-query.ts` に `ALL_PERIOD`
+- 実装での置き場: 読み取りに渡す絞り込みは `server/todo-filters.ts` の `HOME_FILTERS` に 1 か所。行の URL を遷移先の parse に通して `HOME_FILTERS` と比べるテストは `server/todo-href.test.ts`（rules は他の機能を import できないため）
 
 ## 6. SPEC-006 との対応
 
