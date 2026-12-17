@@ -1,13 +1,15 @@
-// 責務: 精算（清算 4c。お金 › 精算）の主要フロー（請求の側: 相殺 + 入金、支払の側: 相殺 + 出金、何もしない: 額 0 で押せない、スマホの幅のカードと下の固定の欄）
+// 責務: 精算（清算 4c。お金 › 精算）の主要フロー（請求の側: 相殺 + 入金、支払の側: 相殺 + 出金、清算重量未確定の支払・過入金の知らせ・前からの未充当の確認の行、何もしない: 額 0 で押せない、スマホの幅のカードと下の固定の欄）
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
 import { logIn, requireE2eUser } from "./log-in";
 import {
+  createCategoryAndItem,
   createInvoice,
   createPurchase,
   createSales,
   createUnit,
   openSummary,
+  overpayNotice,
   readAmounts,
   saveUnit,
   seed,
@@ -34,9 +36,11 @@ const oneLine = (l: Locator) =>
 
 /** 精算の行に見える差額（「{番号} {日付}」と並ぶ「{差額} 円」）を数で読む */
 async function money(panel: Locator, number: string) {
-  const text = await panel.locator("label").filter({ hasText: number }).locator(".whitespace-nowrap").textContent();
+  const text = await amountText(panel.locator("label").filter({ hasText: number })).textContent();
   return Number(text!.replace(/[^\d-]/g, ""));
 }
+/** 行・カードの中の金額（「{差額} 円」だけの要素） */
+const amountText = (l: Locator) => l.getByText(/^-?[\d,]+ 円$/);
 
 /** 発行日が昨日の請求（販売日も昨日） */
 async function createOldInvoice(page: Page, s: Seed) {
@@ -225,6 +229,75 @@ test("支払の側: 請求 1 件 < 支払 1 件を相殺 + 出金 → 両方決�
   await expect(page.getByRole("region", { name: "出金情報" }).getByRole("listitem")).toHaveCount(1);
 });
 
+test("清算重量未確定の支払は選べず払うに入らない → 過入金で未充当入金の知らせ → 次の 2 件の精算で確認の行に「うち前からの未充当」", async ({
+  page,
+}) => {
+  test.setTimeout(540_000);
+  await logIn(page);
+  const s = await seed(page);
+  const w = await createCategoryAndItem(page, { weight: true });
+  const a = await createTodayInvoice(page, s);
+  const purchase = await createPurchase(page, { ...s, ...w }, s.customer, "100", { gross: "10" });
+  await createUnit(page, "/payments", s.customer, [purchase.number]);
+  await page.getByRole("dialog", { name: "対象取引の選択" }).getByRole("button", { name: "反映" }).click();
+  await saveUnit(page, "/payments");
+  const unconfirmed = await page.getByLabel("支払番号").inputValue();
+  const p = panel(page, s.customer);
+  const row = page.getByRole("row").filter({ has: page.getByRole("link", { name: s.customer, exact: true }) });
+
+  await page.goto("/settle");
+  await row.click();
+  await expect(p).toBeVisible();
+  const settleUrl = page.url();
+
+  await test.step("未確定の支払: チェックできず、金額の代わりに「清算重量未確定」と理由、払うは 0", async () => {
+    await expect(unitBox(p, unconfirmed)).toBeDisabled();
+    await expect(unitBox(p, unconfirmed)).not.toBeChecked();
+    const label = p.locator("label").filter({ hasText: unconfirmed });
+    await expect(label).toContainText("清算重量未確定");
+    await expect(label).toContainText("清算重量未確定のため選べません。");
+    await expect(amountText(label)).toHaveCount(0);
+    await expect(row.getByRole("cell").nth(2)).toHaveText(yen(0));
+    await expect(p.getByText(`相殺 ${yen(0)} → 残り ${yen(a.target)}（受取）`)).toBeVisible();
+  });
+
+  await test.step("残額 + 1,000 を入金 → 未充当入金の知らせ", async () => {
+    await p.getByRole("textbox", { name: "入金" }).fill(String(a.target + 1000));
+    await settleButton(p).click();
+    const dialog = confirmDialog(page);
+    await expect(dialog.getByRole("listitem")).toHaveText([`${a.number} に入金 ${yen(a.target)}`]);
+    await dialog.getByRole("button", { name: "精算する", exact: true }).click();
+    await expect(page.getByText(`入金 ${yen(a.target + 1000)}。`).first()).toBeVisible({ timeout: 30_000 });
+    const notice = overpayNotice(page);
+    await expect(notice).toContainText(`余り ${yen(1000)}を未充当入金にしました。`);
+    await shot(page, "settle-overpay");
+    await notice.getByRole("button", { name: "閉じる" }).click();
+    await expect(notice).toHaveCount(0);
+    // 未確定の支払が残るので取引先は表に残り、請求だけが消える
+    await expect(unitBox(p, a.number)).toHaveCount(0, { timeout: 30_000 });
+    await expect(unitBox(p, unconfirmed)).toBeVisible();
+  });
+
+  await test.step("請求 2 件を 前からの未充当 1,000 を除いた額で精算 → 2 件目の行に「うち前からの未充当」", async () => {
+    const c = await createTodayInvoice(page, s);
+    const d = await createTodayInvoice(page, s);
+    await page.goto(settleUrl);
+    const [cAmt, dAmt] = [await money(p, c.number), await money(p, d.number)];
+    await p.getByRole("textbox", { name: "入金" }).fill(String(cAmt + dAmt - 1000));
+    await settleButton(p).click();
+    const dialog = confirmDialog(page);
+    await expect(dialog.getByRole("listitem")).toHaveText([
+      `${c.number} に入金 ${yen(cAmt)}`,
+      `${d.number} に入金 ${yen(dAmt)}（うち前からの未充当 ${yen(1000)}）`,
+    ]);
+    await shot(page, "settle-confirm-from-balance");
+    await dialog.getByRole("button", { name: "精算する", exact: true }).click();
+    await expect(page.getByText(`入金 ${yen(cAmt + dAmt - 1000)}。`).first()).toBeVisible({ timeout: 30_000 });
+    for (const n of [c.number, d.number]) await expect(unitBox(p, n)).toHaveCount(0, { timeout: 30_000 });
+    await expect(overpayNotice(page)).toHaveCount(0);
+  });
+});
+
 test("何もしない: 請求だけの取引先で額を 0 にすると［精算する］が押せず理由が出る", async ({ page }) => {
   test.setTimeout(300_000);
   await logIn(page);
@@ -271,7 +344,10 @@ test("スマホの幅: 取引先のカード → 開く → 全部の行のチ�
   await expect(p).toBeVisible();
 
   // 下の固定の欄が画面の半分を超えて行を隠さない
-  const sticky = (await p.locator(".sticky").boundingBox())!;
+  const sticky = (await p
+    .getByText(/^相殺 .+ → 残り /)
+    .locator("..")
+    .boundingBox())!;
   expect(sticky.height).toBeLessThan(844 / 2);
   // どの行のチェックも、スクロールすれば固定の欄に隠れずに押せる（隠れていれば click が止まる）
   for (const n of [a.number, b.number, pay.number]) {
@@ -285,12 +361,12 @@ test("スマホの幅: 取引先のカード → 開く → 全部の行のチ�
     true,
   );
   for (const li of await p.getByRole("listitem").all()) {
-    const m = li.locator("label .whitespace-nowrap");
+    const m = amountText(li.locator("label"));
     const [mb, lb] = [(await m.boundingBox())!, (await li.boundingBox())!];
     expect(mb.x + mb.width).toBeLessThanOrEqual(lb.x + lb.width);
     expect(await oneLine(m)).toBe(true);
   }
-  expect(await oneLine(card.locator(".whitespace-nowrap"))).toBe(true);
+  expect(await oneLine(amountText(card))).toBe(true);
   await expect(settleButton(p)).toBeInViewport({ ratio: 1 });
   await shot(page, "settle-390");
 

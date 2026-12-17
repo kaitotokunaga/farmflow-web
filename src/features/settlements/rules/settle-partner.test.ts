@@ -7,6 +7,7 @@ import {
   noRemainingMessage,
   parseSettleQuery,
   planSettlementCash,
+  planSettlementConfirm,
   planSettlementOffsets,
   previewSettlement,
   SettlePartnerInput,
@@ -277,6 +278,84 @@ describe("planSettlementCash（設計 §7.5 の 4c）", () => {
       },
     ]);
     expect(r.rest).toBe(0);
+  });
+});
+
+describe("planSettlementConfirm（確認の行）", () => {
+  const cu = (id: string, issueDate: string, unitNumber: string, difference: number) => ({
+    id,
+    issueDate: d(issueDate),
+    unitNumber,
+    difference,
+  });
+  const C1 = cu("R1", "2026-07-31", "R-0008", 3500);
+  const C2 = cu("R2", "2026-08-31", "R-0012", 11500);
+  const CP1 = cu("P1", "2026-08-15", "P-0031", 6000);
+  const none = { sources: [], balance: 0 };
+  const base = { payables: [], offsets: [], entryDate: d("2026-12-16"), sources: { receivable: none, payable: none } };
+
+  it("4c-2: 08-01 の未充当 1,000、入金 12,000 → R1 に 3,500、R2 に 9,500（うち前からの未充当 1,000）", () => {
+    expect(
+      planSettlementConfirm({
+        ...base,
+        receivables: [C1, C2],
+        cashSide: "receivable",
+        amount: 12000,
+        sources: { receivable: { sources: [src("U", "2026-08-01", 1000)], balance: 1000 }, payable: none },
+      }),
+    ).toEqual({
+      offsets: [],
+      cash: [
+        { unitNumber: "R-0008", amount: 3500, fromBalance: 0 },
+        { unitNumber: "R-0012", amount: 9500, fromBalance: 1000 },
+      ],
+    });
+  });
+
+  it("4c-5: 未充当 U1 1,000、入金 2,000 → R1 に 2,000、R2 に 1,000（うち前からの未充当 1,000）", () => {
+    expect(
+      planSettlementConfirm({
+        ...base,
+        receivables: [C1, C2],
+        cashSide: "receivable",
+        amount: 2000,
+        sources: { receivable: { sources: [src("U1", "2026-08-01", 1000)], balance: 1000 }, payable: none },
+      }).cash,
+    ).toEqual([
+      { unitNumber: "R-0008", amount: 2000, fromBalance: 0 },
+      { unitNumber: "R-0012", amount: 1000, fromBalance: 1000 },
+    ]);
+  });
+
+  it("4c-1: 相殺の行 2 つ（R1×P1 3,500・R2×P1 2,500）と、相殺を引いた R2 に 9,000", () => {
+    expect(
+      planSettlementConfirm({
+        ...base,
+        receivables: [C1, C2],
+        payables: [CP1],
+        offsets: planSettlementOffsets({ receivables: [R1, R2], payables: [P1], linked: [] }),
+        cashSide: "receivable",
+        amount: 9000,
+      }),
+    ).toEqual({
+      offsets: [
+        { receivableNumber: "R-0008", payableNumber: "P-0031", amount: 3500 },
+        { receivableNumber: "R-0012", payableNumber: "P-0031", amount: 2500 },
+      ],
+      cash: [{ unitNumber: "R-0012", amount: 9000, fromBalance: 0 }],
+    });
+  });
+
+  it("額 0 → 現金の行は無い（側があっても無くても）", () => {
+    const i = {
+      ...base,
+      receivables: [C1],
+      payables: [CP1],
+      offsets: [{ receivableId: "R1", payableId: "P1", amount: 3500 }],
+    };
+    const rows = { offsets: [{ receivableNumber: "R-0008", payableNumber: "P-0031", amount: 3500 }], cash: [] };
+    expect(planSettlementConfirm({ ...i, cashSide: "payable", amount: 0 })).toEqual(rows);
+    expect(planSettlementConfirm({ ...i, cashSide: null, amount: 0 })).toEqual(rows);
   });
 });
 

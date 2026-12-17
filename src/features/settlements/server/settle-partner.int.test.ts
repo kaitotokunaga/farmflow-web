@@ -306,6 +306,28 @@ describe("settlePartner", () => {
     });
   });
 
+  test("4c-3 を相殺だけ（額 0）→ 相殺 2,000 が 1 本、入出金なし、支払の差額 2,000 のまま、両側に reclosed", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const R = await s.receivable("20");
+      const P = await s.payable("40");
+
+      const r = await settle(db, {
+        partnerId: s.partnerId,
+        receivables: [R],
+        payables: [P],
+        amount: 0,
+        cashSide: null,
+      });
+
+      expect(r).toEqual({ offsetCount: 1, offsetTotal: 2000, cash: null, overpay: null });
+      expect((await liveOffsets(db, s.partnerId)).map((o) => o.amount)).toEqual([2000]);
+      expect(await entriesOf(db, s.partnerId)).toEqual([]);
+      expect(await unitRow(db, P)).toMatchObject({ difference: 2000 });
+      for (const id of [R, P]) expect((await lastVersion(db, id)).change).toBe("reclosed");
+    });
+  });
+
   test("4c-4（Review Focus 2）: U1（08-01・1,000）・U2（11-20・2,000）、日付 10-31・入金 5,000 → R2 に U1 1,000 と今回 1,500、U2 は 2,000 のまま、R2 の差額 9,000", async () => {
     await withRollback(async (db) => {
       const { s, R1, R2 } = await seedR1R2(db);

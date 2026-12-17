@@ -59,6 +59,21 @@ describe("listSettlementBoard", () => {
       expect(rows[2]).toMatchObject({ receivable: 0, payable: 0, net: 0, oldestIssueDate: null });
     });
   });
+
+  test("|net| で並べる: 差引 −5,000 は +3,000 より先", async () => {
+    await withRollback(async (db) => {
+      const plus = await seedOffsetParties(db);
+      await plus.receivable("30");
+      const minus = await seedOffsetParties(db);
+      await minus.payable("50");
+      const mine = new Set([plus.partnerId, minus.partnerId]);
+      const rows = (await listSettlementBoard(db)).filter((r) => mine.has(r.partnerId));
+      expect(rows.map((r) => [r.partnerId, r.net])).toEqual([
+        [minus.partnerId, -5000],
+        [plus.partnerId, 3000],
+      ]);
+    });
+  });
 });
 
 describe("getSettlementBoardPartner", () => {

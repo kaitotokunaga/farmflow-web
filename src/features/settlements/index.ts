@@ -47,12 +47,7 @@ export { importCarryovers } from "./server/import-carryovers";
 export { replaceCashEntry } from "./server/replace-cash-entry";
 export { CashEditDialog } from "./components/cash-edit-dialog";
 export { RefundDialog } from "./components/refund-dialog";
-export {
-  getSettlementBoardPartner,
-  listSettlementBoard,
-  type SettlementBoardPartner,
-  type SettlementBoardRow,
-} from "./server/settlement-board";
+export { getSettlementBoardPartner, listSettlementBoard } from "./server/settlement-board";
 export { parseSettleQuery, SettlePartnerInput, type SettleResult } from "./rules/settle-partner";
 export { settlePartner } from "./server/settle-partner";
 export { SettleBoard } from "./components/settle-board";

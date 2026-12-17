@@ -24,8 +24,7 @@ import type { ActionResult } from "@/platform/action-result";
 
 import { cashAmountFromField, SETTLE_LABEL } from "../rules/cash";
 import {
-  NEW_CASH_ENTRY,
-  planSettlementCash,
+  planSettlementConfirm,
   previewSettlement,
   SETTLE_COPY,
   settleCashRowText,
@@ -178,6 +177,19 @@ function PartnerPanel({
     memo: memo || null,
   };
 
+  const confirmRows = () => {
+    const c = planSettlementConfirm({
+      receivables: picked.receivable,
+      payables: picked.payable,
+      offsets: preview.offsets,
+      cashSide: side,
+      amount,
+      entryDate: entryDate as DateOnly,
+      sources: partner.sources,
+    });
+    return [...c.offsets.map(settleOffsetRowText), ...(side ? c.cash.map((r) => settleCashRowText(side, r)) : [])];
+  };
+
   const toggle = (id: string) =>
     setExcluded((s) => {
       const next = new Set(s);
@@ -283,7 +295,7 @@ function PartnerPanel({
       >
         {confirming && (
           <ul aria-label={SETTLE_COPY.confirmTitle} className="flex flex-col gap-1 text-sm tabular-nums">
-            {confirmRows(partner, picked, preview.offsets, side, amount, entryDate as DateOnly).map((t, i) => (
+            {confirmRows().map((t, i) => (
               <li key={i} className="whitespace-pre-wrap">
                 {t}
               </li>
@@ -327,42 +339,4 @@ function UnitRow({ unit, checked, onToggle }: { unit: SettlementBoardUnit; check
       </label>
     </li>
   );
-}
-
-/** 確認の行: 新しい相殺の組と、入金／出金の割り振り（相殺の見込みを引いた差額で。前からの未充当を使う分を添える） */
-function confirmRows(
-  partner: SettlementBoardPartner,
-  picked: Record<Side, SettlementBoardUnit[]>,
-  offsets: ReturnType<typeof previewSettlement>["offsets"],
-  side: Side | null,
-  amount: number,
-  entryDate: DateOnly,
-): string[] {
-  const units = [...partner.receivables, ...partner.payables];
-  const numberOf = (id: string) => units.find((u) => u.id === id)!.unitNumber;
-  const offsetRows = offsets.map((o) =>
-    settleOffsetRowText({
-      receivableNumber: numberOf(o.receivableId),
-      payableNumber: numberOf(o.payableId),
-      amount: o.amount,
-    }),
-  );
-  if (!side || amount === 0) return offsetRows;
-  const offsetOn = (id: string) =>
-    sum(offsets.filter((o) => o.receivableId === id || o.payableId === id).map((o) => o.amount));
-  const cash = planSettlementCash({
-    units: picked[side].map((u) => ({ ...u, difference: Math.max(0, u.difference) - offsetOn(u.id) })),
-    amount,
-    entryDate,
-    ...partner.sources[side],
-  });
-  const cashRows = [
-    ...(cash.direct ? [{ unitId: cash.direct.unitId, amount: cash.direct.amount, fromBalance: 0 }] : []),
-    ...cash.applied.map((a) => ({
-      unitId: a.unitId,
-      amount: sum(a.allocations.map((x) => x.amount)),
-      fromBalance: sum(a.allocations.filter((x) => x.cashEntryId !== NEW_CASH_ENTRY).map((x) => x.amount)),
-    })),
-  ].map((r) => settleCashRowText(side, { unitNumber: numberOf(r.unitId), ...r }));
-  return [...offsetRows, ...cashRows];
 }

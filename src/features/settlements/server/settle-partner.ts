@@ -1,4 +1,4 @@
-// 責務: 精算（設計 §5.9。仮決定 43〜53）。1 つの取引先のチェックした請求／支払を、1 トランザクションで
+// 責務: 精算（設計 §5.9。手順の番号は §5.9 の番号。仮決定 43〜53）。1 つの取引先のチェックした請求／支払を、1 トランザクションで
 //       相殺（古い順 × 古い順・余地の min）→ 入金／出金（残額のある最も古い 1 件へ）→ 前からの未充当の充当（入金日以前・FIFO）まで片付ける。
 //       額はどれも実行のときに計算し直す（列と画面の見込みを信じない）。既にある相殺は切り直さない。側は入力の cashSide のまま決め直さない
 import "server-only";
@@ -77,7 +77,7 @@ export async function settlePartner(
     )
       throw new BusinessError("rule_violation", payableWeightBlocked("精算").fact);
 
-    // 3. 入金／出金の段（額 > 0 のときだけ）: 原資と成分に充当を持つ入金を 1 つの文で ID 昇順に。書き戻し（6）の前に取る（§5.9・§8）
+    // 3. 入金／出金の段（額 > 0 のときだけ）: 原資と成分に充当を持つ入金を 1 つの文で ID 昇順に。書き戻し（5）の前に取る（§5.9・§8）
     const cashSide = input.amount > 0 ? input.cashSide : null;
     const lockedEntryIds = cashSide ? await lockPartnerEntries(tx, input.partnerId, cashSide, scope) : [];
 
@@ -122,10 +122,10 @@ export async function settlePartner(
         .values({ offsetId: row.id, generation: 1, amount: p.amount, offsetDate: input.entryDate, memo: input.memo });
     }
 
-    // 5. 何もしない入力（仮決定 49）
+    // 何もしない入力（§5.9 の末尾の箇条。仮決定 49）
     if (!cashSide && plan.length === 0) throw new BusinessError("rule_violation", SETTLE_COPY.nothing);
 
-    // 6. 書き戻し（新しい組の両側は額が同じでも締め直す。仮決定 51）
+    // 5. 書き戻し（新しい組の両側は額が同じでも締め直す。仮決定 51）
     await rebalanceAndWrite(tx, scope, {
       operatedUnitId: null,
       offsetsChangedOf: plan.flatMap((p) => [p.receivableId, p.payableId]),
@@ -134,7 +134,7 @@ export async function settlePartner(
     const offsetTotal = plan.reduce((sum, p) => sum + p.amount, 0);
     if (!cashSide) return { offsetCount: plan.length, offsetTotal, cash: null, overpay: null };
 
-    // 7. 現金: 残額は 6 が書いた列、原資は 6 の後に読む（超過外しで増えていることがある）
+    // 6・7. 現金: 残額は 5 が書いた列、原資は 5 の後に読む（超過外しで増えていることがある）
     const cashUnits = await tx
       .select({
         id: settlementUnits.id,
@@ -167,10 +167,11 @@ export async function settlePartner(
         input.entryDate,
       );
     }
+    // 8. 現金を入れた請求／支払の状態を書き戻し、結果を返す
     for (const unitId of [cash.direct.unitId, ...cash.applied.map((a) => a.unitId)])
       await writeSettlementState(tx, scope, unitId);
 
-    // 8. 結果（実際の額。仮決定 52）
+    // 結果（実際の額。仮決定 52）
     const appliedTotal =
       cash.direct.amount + cash.applied.flatMap((a) => a.allocations).reduce((sum, x) => sum + x.amount, 0);
     return {

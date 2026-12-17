@@ -84,6 +84,51 @@ export function planSettlementCash(i: {
   return { direct, applied, rest: pool.find((p) => p.id === NEW_CASH_ENTRY)!.unallocated };
 }
 
+type ConfirmUnit = { id: string; issueDate: DateOnly; unitNumber: string; difference: number };
+
+/** 確認の行: 新しい相殺の組と、入金／出金の割り振り（相殺の見込みを引いた差額で。前からの未充当を使う分を添える） */
+export function planSettlementConfirm(i: {
+  receivables: readonly ConfirmUnit[];
+  payables: readonly ConfirmUnit[];
+  offsets: ReturnType<typeof planSettlementOffsets>;
+  cashSide: Side | null;
+  amount: number;
+  entryDate: DateOnly;
+  sources: Record<Side, { sources: readonly FifoSource[]; balance: number }>;
+}): {
+  offsets: { receivableNumber: string; payableNumber: string; amount: number }[];
+  cash: { unitNumber: string; amount: number; fromBalance: number }[];
+} {
+  const numberOf = (id: string) => [...i.receivables, ...i.payables].find((u) => u.id === id)!.unitNumber;
+  const sum = (ns: readonly number[]) => ns.reduce((s, n) => s + n, 0);
+  const offsets = i.offsets.map((o) => ({
+    receivableNumber: numberOf(o.receivableId),
+    payableNumber: numberOf(o.payableId),
+    amount: o.amount,
+  }));
+  if (!i.cashSide || i.amount === 0) return { offsets, cash: [] };
+  const offsetOn = (id: string) =>
+    sum(i.offsets.filter((o) => o.receivableId === id || o.payableId === id).map((o) => o.amount));
+  const plan = planSettlementCash({
+    units: (i.cashSide === "receivable" ? i.receivables : i.payables).map((u) => ({
+      ...u,
+      difference: Math.max(0, u.difference) - offsetOn(u.id),
+    })),
+    amount: i.amount,
+    entryDate: i.entryDate,
+    ...i.sources[i.cashSide],
+  });
+  const cash = [
+    ...(plan.direct ? [{ unitId: plan.direct.unitId, amount: plan.direct.amount, fromBalance: 0 }] : []),
+    ...plan.applied.map((a) => ({
+      unitId: a.unitId,
+      amount: sum(a.allocations.map((x) => x.amount)),
+      fromBalance: sum(a.allocations.filter((x) => x.cashEntryId !== NEW_CASH_ENTRY).map((x) => x.amount)),
+    })),
+  ].map(({ unitId, ...r }) => ({ unitNumber: numberOf(unitId), ...r }));
+  return { offsets, cash };
+}
+
 /** 画面の見込み（列の差額から）。現金の側は 残りの請求 − 残りの支払 の符号（計画で決めたこと 4） */
 export function previewSettlement(i: Parameters<typeof planSettlementOffsets>[0]): {
   offsets: ReturnType<typeof planSettlementOffsets>;
@@ -107,6 +152,7 @@ export function previewSettlement(i: Parameters<typeof planSettlementOffsets>[0]
 // 入力（額の内訳は送らない。サーバーが実行のときに計算し直す。仮決定 52）
 const INT32_MAX = 2147483647;
 const isDate = (s: string) => z.iso.date().safeParse(s).success;
+const AMOUNT_MESSAGE = "金額は0以上で入力してください。";
 const picked = z.array(z.object({ id: Id, version: Version }));
 
 export const SettlePartnerInput = z
@@ -115,7 +161,7 @@ export const SettlePartnerInput = z
     receivables: picked,
     payables: picked,
     // 欄の読めない値（NaN）も額の文言で止める
-    amount: z.custom<number>((v) => typeof v === "number", "金額は0以上で入力してください。"),
+    amount: z.custom<number>((v) => typeof v === "number", AMOUNT_MESSAGE),
     cashSide: z.enum(["receivable", "payable"]).nullable(),
     entryDate: z.string(),
     memo: z.string().nullable(),
@@ -129,7 +175,7 @@ export const SettlePartnerInput = z
         : new Set(ids).size !== ids.length
           ? "同じ請求／支払が 2 回選ばれています。"
           : !Number.isInteger(v.amount) || v.amount < 0
-            ? "金額は0以上で入力してください。"
+            ? AMOUNT_MESSAGE
             : v.amount > INT32_MAX
               ? CASH_MESSAGES.amountTooLarge
               : v.amount > 0 && v.cashSide === null

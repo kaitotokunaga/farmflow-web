@@ -160,8 +160,17 @@ export async function registerCash(page: Page, amount?: number) {
   await expect(dialog).toHaveCount(0, { timeout: 30_000 });
 }
 
-/** 取引先（仕入先）から標準税率・外税・数量 1 の仕入を作り、番号を返す。インボイス未登録ならその場で登録する */
-export async function createPurchase(page: Page, s: Seed, supplier: string, unitPrice: string) {
+/**
+ * 取引先（仕入先）から標準税率・外税・数量 1 の仕入を作り、番号を返す。インボイス未登録ならその場で登録する。
+ * gross は重量清算の区分の総重量だけを入れる（清算重量は空のまま = 未確定）
+ */
+export async function createPurchase(
+  page: Page,
+  s: Seed,
+  supplier: string,
+  unitPrice: string,
+  { gross }: { gross?: string } = {},
+) {
   await page.goto("/");
   await page.getByRole("link", { name: s.category, exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/purchases/${UUID}$`));
@@ -180,7 +189,8 @@ export async function createPurchase(page: Page, s: Seed, supplier: string, unit
     await expect(unregistered).toHaveCount(0);
   }
   await card.getByLabel("税率").selectOption({ label: "標準税率（10%）" });
-  await card.getByLabel(/^数量/).fill("1");
+  if (gross) await card.getByLabel(/^総重量/).fill(gross);
+  else await card.getByLabel(/^数量/).fill("1");
   await card.getByLabel("単価(円)").fill(unitPrice);
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
