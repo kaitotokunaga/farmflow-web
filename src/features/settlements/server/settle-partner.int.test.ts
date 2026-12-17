@@ -22,12 +22,14 @@ import { withRollback } from "@/testing/with-rollback";
 
 import { PostCashInput } from "../rules/cash";
 import { SelectOffsetsInput } from "../rules/offsets";
+import { defaultSettlementListFilter } from "../rules/settlement-list";
 import { noRemainingMessage, SETTLE_COPY, SettlePartnerInput } from "../rules/settle-partner";
 import { settlementVersionSnapshot } from "../rules/version-snapshot";
 import { readPartnerBalance } from "./cash-state";
 import { postCash } from "./post-cash";
 import { selectOffsets } from "./select-offsets";
 import { setDeliveryStatus } from "./set-delivery-status";
+import { listSettlementUnits } from "./settlement-list";
 import { settlePartner } from "./settle-partner";
 import { voidSettlementUnit } from "./void-settlement-unit";
 
@@ -93,6 +95,15 @@ const allocationsOf = async (db: Db, unitId: string) =>
       .from(cashAllocations)
       .where(and(eq(cashAllocations.settlementUnitId, unitId), eq(cashAllocations.cancelled, false)))
   ).sort((x, y) => y.amount - x.amount);
+/** 一覧の入金繰越額（請求） */
+const cashCarryoverOf = async (db: Db, partnerId: string, unitId: string) =>
+  (
+    await listSettlementUnits(
+      "receivable",
+      { ...defaultSettlementListFilter(TODAY), from: "2098-01-01", partnerId },
+      db,
+    )
+  ).rows.find((r) => r.id === unitId)?.cashCarryover;
 const unallocatedOf = async (db: Db, entryId: string) =>
   (await db.select().from(cashEntryBalances).where(eq(cashEntryBalances.cashEntryId, entryId)))[0].unallocatedAmount;
 
@@ -188,6 +199,36 @@ describe("settlePartner", () => {
     });
   });
 
+  test("4c-1 に相殺の余地が残らない R3（交付済・09-30・1,000）を足して入金 10,000 → R3 は入金 1,000 だけで決済済み、交付と version は据え置き", async () => {
+    await withRollback(async (db) => {
+      const { s, R1, R2 } = await seedR1R2(db);
+      const P1 = await s.payable("60", undefined, { issueDate: "2098-08-15" });
+      const R3 = await s.receivable("10", { issueDate: "2098-09-30" });
+      await deliver(db, [R1, R2, P1, R3]);
+      const v3 = (await unitRow(db, R3)).version;
+
+      const r = await settle(db, {
+        partnerId: s.partnerId,
+        receivables: [R1, R2, R3],
+        payables: [P1],
+        amount: 10000,
+        cashSide: "receivable",
+      });
+
+      expect(r).toMatchObject({ offsetCount: 2, offsetTotal: 6000 });
+      expect((await liveOffsets(db, s.partnerId)).some((o) => o.receivableUnitId === R3)).toBe(false);
+      const [entry] = await entriesOf(db, s.partnerId);
+      expect(await allocationsOf(db, R3)).toEqual([{ cashEntryId: entry.id, amount: 1000, allocationDate: TODAY }]);
+      expect(await unitRow(db, R3)).toMatchObject({
+        difference: 0,
+        cashProgress: "paid",
+        version: v3,
+        deliveryStatus: "delivered",
+      });
+      expect(await unitRow(db, R2)).toMatchObject({ deliveryStatus: "needs_redelivery" });
+    });
+  });
+
   test("4c-2: 08-01 の未充当 1,000、R1・R2（交付済）を入金 12,000 → R1 に 3,500、R2 に 1,000（08-01）と 8,500（今回）、R2 の差額 2,000、未充当 0、交付・version は据え置き", async () => {
     await withRollback(async (db) => {
       const { s, R1, R2 } = await seedR1R2(db);
@@ -220,8 +261,19 @@ describe("settlePartner", () => {
         { cashEntryId: created.id, amount: 8500, allocationDate: TODAY },
         { cashEntryId: U, amount: 1000, allocationDate: TODAY },
       ]);
-      expect(await unitRow(db, R2)).toMatchObject({ difference: 2000, version: v2, deliveryStatus: "delivered" });
-      expect(await unitRow(db, R1)).toMatchObject({ difference: 0, version: v1, deliveryStatus: "delivered" });
+      expect(await unitRow(db, R2)).toMatchObject({
+        difference: 2000,
+        cashProgress: "partial",
+        version: v2,
+        deliveryStatus: "delivered",
+      });
+      expect(await unitRow(db, R1)).toMatchObject({
+        difference: 0,
+        cashProgress: "paid",
+        version: v1,
+        deliveryStatus: "delivered",
+      });
+      expect(await cashCarryoverOf(db, s.partnerId, R2)).toBe(1000);
       expect(await readPartnerBalance(db, s.partnerId, "receivable")).toBe(0);
     });
   });
@@ -281,6 +333,7 @@ describe("settlePartner", () => {
       ]);
       expect(await unallocatedOf(db, U2)).toBe(2000);
       expect(await unitRow(db, R2)).toMatchObject({ difference: 9000 });
+      expect(await cashCarryoverOf(db, s.partnerId, R2)).toBe(1000);
       expect(await readPartnerBalance(db, s.partnerId, "receivable")).toBe(2000);
     });
   });
@@ -306,7 +359,8 @@ describe("settlePartner", () => {
       expect(await unitRow(db, R1)).toMatchObject({ difference: 1500, cashProgress: "partial" });
       expect(await allocationsOf(db, R1)).toHaveLength(1);
       expect(await allocationsOf(db, R2)).toEqual([{ cashEntryId: U1, amount: 1000, allocationDate: TODAY }]);
-      expect(await unitRow(db, R2)).toMatchObject({ difference: 10500 });
+      expect(await unitRow(db, R2)).toMatchObject({ difference: 10500, cashProgress: "partial" });
+      expect(await cashCarryoverOf(db, s.partnerId, R2)).toBe(1000);
       expect(await readPartnerBalance(db, s.partnerId, "receivable")).toBe(0);
     });
   });
@@ -355,7 +409,7 @@ describe("settlePartner", () => {
         expect(live.find((o) => o.payableUnitId === P1)).toMatchObject({ amount: 2000, offsetDate: TODAY });
         const [entry] = await entriesOf(db, s.partnerId);
         expect(await allocationsOf(db, P1)).toEqual([{ cashEntryId: entry.id, amount: 1000, allocationDate: TODAY }]);
-        for (const id of [R1, P1]) expect(await unitRow(db, id)).toMatchObject({ difference: 0 });
+        for (const id of [R1, P1]) expect(await unitRow(db, id)).toMatchObject({ difference: 0, cashProgress: "paid" });
       });
     });
 
@@ -372,6 +426,11 @@ describe("settlePartner", () => {
         amount: 1000,
         offsetDate: "2098-09-01",
       });
+      // setDeliveryStatus は締め直して古い列を直してしまうので、交付済は列に直に入れる
+      await db
+        .update(settlementUnits)
+        .set({ deliveryStatus: "delivered" })
+        .where(inArray(settlementUnits.id, [R, P1]));
 
       const r = await settle(db, {
         partnerId: s.partnerId,
@@ -395,6 +454,10 @@ describe("settlePartner", () => {
       const [entry] = await entriesOf(db, s.partnerId);
       expect(await allocationsOf(db, P2)).toEqual([{ cashEntryId: entry.id, amount: 2000, allocationDate: TODAY }]);
       for (const id of [R, P1, P2]) expect(await unitRow(db, id)).toMatchObject({ difference: 0 });
+      for (const id of [R, P1]) {
+        expect(await unitRow(db, id)).toMatchObject({ deliveryStatus: "needs_redelivery" });
+        expect((await lastVersion(db, id)).change).toBe("reclosed");
+      }
     });
   });
 

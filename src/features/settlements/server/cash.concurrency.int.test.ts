@@ -853,6 +853,8 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
     } finally {
       release();
       await hold;
+      // 確かめで落ちても精算を待ってから抜ける（afterAll の片付けと並んで走らせない）
+      await run;
     }
     const r = await run;
 
@@ -867,5 +869,55 @@ describe("入出金の同時の操作（設計 §5.4）", () => {
     expect((await seed.select().from(offsetAmounts).where(eq(offsetAmounts.offsetId, offset.id)))[0].amount).toBe(3000);
     expect(await unitRow(U)).toMatchObject({ offsetAmount: 3000, allocatedTotal: 1000, difference: 6000 });
     expect(await unitRow(P)).toMatchObject({ offsetAmount: 3000, difference: 0, cashProgress: "paid" });
+  });
+
+  it("出金 D（D < E）が P と P2 に、入金 E が U2 に充当。D を押さえている間に U2 で P2 を選ぶ相殺と、U と P の精算（入金 1,000）: どちらも通る（精算は E と、成分に充当を持つ D を 1 つの文で ID 昇順に取る）", async () => {
+    // 精算が自分の側の E を先に取り、後の書き戻しで D を取ると、D → E と取る相殺と輪になる
+    const o = await seedOffsetParties(seed, "2099");
+    created.categories.push(...o.categories);
+    created.partners.push(o.partnerId);
+    const U = await o.receivable("100");
+    const P = await o.payable("40");
+    const U2 = await o.receivable("50");
+    const P2 = await o.payable("30");
+    const [D, E] = [crypto.randomUUID(), crypto.randomUUID()].sort();
+    for (const [id, side, amount, allocations] of [
+      [D, "payable", 2000, [P, P2]],
+      [E, "receivable", 1000, [U2]],
+    ] as const) {
+      await seed.insert(cashEntries).values({ id, side, partnerId: o.partnerId, entryDate: "2099-02-01", amount });
+      for (const settlementUnitId of allocations)
+        await seed.insert(cashAllocations).values({
+          side,
+          cashEntryId: id,
+          settlementUnitId,
+          amount: 1000,
+          allocationDate: "2099-02-01",
+        });
+    }
+    const version = (await unitRow(U2)).version;
+
+    const [r1, r2] = await race(
+      lockEntry(D),
+      () =>
+        selectOffsets(
+          USER,
+          SelectOffsetsInput.parse({
+            unitId: U2,
+            side: "receivable",
+            version,
+            picked: [P2],
+            memo: null,
+            seenOffsetIds: [],
+          }),
+          "2099-02-10",
+          a,
+        ),
+      () => settleUnits(b, o.partnerId, [U], [P], 1000),
+    );
+
+    expect([message(r1), message(r2)]).toEqual([null, null]);
+    expect((await seed.select().from(offsets).where(eq(offsets.partnerId, o.partnerId))).length).toBe(2);
+    expect((await balancesOf(o.partnerId)).every((e) => e.unallocatedAmount >= 0)).toBe(true);
   });
 });

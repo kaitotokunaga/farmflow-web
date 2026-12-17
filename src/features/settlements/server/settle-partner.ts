@@ -47,18 +47,21 @@ export async function settlePartner(
     // 1. 請求／支払の段（成分ごと。1 トランザクション 1 回）
     const scope = await lockSettlementScope(tx, ids);
 
-    // 2. 検証: not_found → version → 清算重量未確定（仮決定 46）
-    const rows = await tx
+    // 2. 検証: not_found → version → 清算重量未確定（仮決定 46）。4 の余地もこの行で計算する（rebalanceScope は settlement_units を書かない）
+    const units = await tx
       .select({
         id: settlementUnits.id,
         side: settlementUnits.side,
         partnerId: settlementUnits.partnerId,
         voidedAt: settlementUnits.voidedAt,
         version: settlementUnits.version,
+        issueDate: settlementUnits.issueDate,
+        unitNumber: settlementUnits.unitNumber,
+        clearingAmount: settlementUnits.clearingAmount,
       })
       .from(settlementUnits)
       .where(inArray(settlementUnits.id, ids));
-    const rowOf = (id: string) => rows.find((r) => r.id === id);
+    const rowOf = (id: string) => units.find((r) => r.id === id);
     for (const p of picked) {
       const r = rowOf(p.id);
       if (!r || r.voidedAt !== null || r.side !== p.side || r.partnerId !== input.partnerId) throw notFound();
@@ -80,16 +83,6 @@ export async function settlePartner(
 
     // 4. 成分を再充当してから、チェックした行の余地で新しい相殺の組を決める（既にある組は足さない。仮決定 45・50）
     await rebalanceScope(tx, scope);
-    const units = await tx
-      .select({
-        id: settlementUnits.id,
-        side: settlementUnits.side,
-        issueDate: settlementUnits.issueDate,
-        unitNumber: settlementUnits.unitNumber,
-        clearingAmount: settlementUnits.clearingAmount,
-      })
-      .from(settlementUnits)
-      .where(inArray(settlementUnits.id, ids));
     const live = await readLiveOffsets(tx, ids);
     const capacity = await offsetCapacities(tx, units, await readLiveCarryovers(tx, ids));
     const settleUnits = (side: "receivable" | "payable") =>
