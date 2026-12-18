@@ -70,6 +70,8 @@ test("在庫: 開く → 品目単位のカード → 品目×規格に切り替
   await page.getByRole("link", { name: category, exact: true }).click();
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
   await page.getByRole("link", { name: "新規" }).click();
+  // 一覧の行のリンクも「仕入先」を名に含むので、新規の画面に移ってから選ぶ
+  await expect(page).toHaveURL(/\/new$/);
   await page.getByLabel("仕入先").selectOption({ label: partner });
   await line(page, 1)
     .getByLabel("品目")
@@ -188,6 +190,8 @@ test("在庫: 品目単位の内訳の行から、その仕入先・規格で絞
   await page.getByRole("link", { name: category, exact: true }).click();
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
   await page.getByRole("link", { name: "新規" }).click();
+  // 一覧の行のリンクも「仕入先」を名に含むので、新規の画面に移ってから選ぶ
+  await expect(page).toHaveURL(/\/new$/);
   await page.getByLabel("仕入先").selectOption({ label: partner });
   await line(page, 1)
     .getByLabel("品目")

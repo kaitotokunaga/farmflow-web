@@ -92,6 +92,8 @@ test("仕入先ごとの流れ: 一覧の未確定から開く → 左に仕入�
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
   const listUrl = page.url();
   await page.getByRole("link", { name: "新規" }).click();
+  // 一覧の行のリンクも「仕入先」を名に含むので、新規の画面に移ってから選ぶ
+  await expect(page).toHaveURL(/\/new$/);
   await page.getByLabel("仕入先").selectOption({ label: partner });
   await line(page, 1)
     .getByLabel("品目")

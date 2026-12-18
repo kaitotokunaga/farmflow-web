@@ -57,6 +57,8 @@ async function seedStock(page: Page, extraSpecs: string[] = []) {
   await page.getByRole("link", { name: category, exact: true }).click();
   await expect(page).toHaveURL(/\/purchases\/[0-9a-f-]{36}$/);
   await page.getByRole("link", { name: "新規" }).click();
+  // 一覧の行のリンクも「仕入先」を名に含むので、新規の画面に移ってから選ぶ
+  await expect(page).toHaveURL(/\/new$/);
   await page.getByLabel("仕入先").selectOption({ label: partner });
   for (const [i, spec] of ["規格1", ...extraSpecs].entries()) {
     if (i > 0) await page.getByRole("button", { name: "明細を追加" }).click();
