@@ -30,7 +30,7 @@
 ### 2.2 やらないこと
 
 - 印刷内容調整の画面（印刷 B）
-- ロゴ・印鑑の画像の表示とアップロード（画像の段階）。A では画像の枠を空にして出す（SPEC-007: 未登録・取得失敗でも印刷は止めない）。印鑑の選び方・大きさの規則は A で作る
+- ロゴ・印鑑の画像の表示とアップロード（画像の段階）。A では画像を出さない（WinUI で画像が未登録のときと同じ見え方。SPEC-007: 未登録・取得失敗でも印刷は止めない）。印鑑の選び方・大きさの規則は A で作る
 - 仕入・販売・収穫の印刷（WinUI も持たない）
 - WinUI の「ページを 1 枚ずつ測って組む」方式の再現。改ページはブラウザに任せる（§6.3）
 
@@ -94,11 +94,11 @@ A にする。理由: 既に決まっている方針で、WinUI の HTML の契�
 
 ## 5. 帳票の中身
 
-WinUI の `SettlementPrintHtml.Build` と同じ構成・同じ順。文言は `SettlementPrintText.cs` の原文（計画に行番号つきで写す）。
+WinUI の `SettlementPrintHtml.Build` と同じ構成・同じ順。WinUI の検証用の HTML と実際の紙（XAML。`Helpers/SettlementPrintLayout.cs`）が食い違う所は紙に合わせる（実装中の裁定。例: 明細の単価は丸めず・カンマなし。明細が無いときは見出しの行を出さない）。文言は `SettlementPrintText.cs` の原文（計画に行番号つきで写す）。
 
-1. **最上段**: ロゴの枠（画像の段階まで空）→ タイトル「請求書」／「支払明細書」
+1. **最上段**: ロゴ（画像の段階まで出さない。場所も取らない）→ タイトル「請求書」／「支払明細書」
 2. **左列**: 宛名「{取引先名} 様」（空は —）、〒 と住所（改行）、TEL、支払明細書だけ「登録番号 {番号}」／「登録番号 —」→ 導入文 → 繰越があるとき 前回請求金額（税込）｜前回支払金額（税込）・入金額｜出金額・繰越金額 → 「ご請求金額（税込）」｜「お支払金額（税込）」= 対象額 − 入金繰越額 − 支払繰越額 → 請求書だけ 振込先（口座の行・改行して名義）・振込期日・「振込手数料は貴社のご負担にてお願いいたします。」（振込先があるとき）
-3. **右列**: 発行日・請求番号｜支払番号・登録番号（未登録・適用前は —）→ 自組織の名称・〒・住所・TEL・印鑑の枠
+3. **右列**: 発行日・請求番号｜支払番号・登録番号（未登録・適用前は —）→ 自組織の名称・〒・住所・TEL・印鑑（画像の段階まで出さない）
 4. **明細表**: 外税の表 → 内税の表（行が無い表は出さない。両方あるときだけ小見出し「外税」「内税」）。列は 日付・（支払で納品日が 1 件でもあれば）納品日・（請求）仕入先・内容・数量・単位・単価（税抜｜税込）・税率・金額（税抜｜税込）・備考。調整行は各表の末尾。行が 1 つも無ければ「対象取引の明細はありません。」。未確定は金額「未確定」・単価「—」。8% の行があれば「※は軽減税率（8%）対象」
 5. **税ごと計算**（左）: 税率区分・金額（外税だけなら税抜、ほかは税込）・消費税。行は「{率}%対象」
 6. **合計**（右）: 小計・消費税・合計。繰越・相殺・入金繰越額・支払繰越額のどれかがあれば続けて 繰越金額（符号つき）・相殺金額（−）・入金繰越額（−）・支払繰越額（−）・請求額｜支払額
@@ -108,7 +108,7 @@ SPEC-007 は宛名を「御中」と書くが、WinUI の実装は「様」。�
 
 登録番号は WinUI と同じ日で判定する: 自組織は発行日、支払先は明細の一番新しい日（無ければ発行日）に有効なときだけ出す。
 
-印鑑は、選択が丸印／角印で、その画像のパスが組織情報にあるときだけ。大きさは mm（既定 20、10〜40 に丸める）。A では枠の位置と大きさの規則だけ作り、画像は出さない。
+印鑑は、選択が丸印／角印で、その画像のパスが組織情報にあるときだけ。大きさは mm（既定 20、10〜40 に丸める）。A では選び方と大きさの規則だけ作り、画像は出さない。
 
 ## 6. 画面
 
@@ -131,7 +131,7 @@ SPEC-007 は宛名を「御中」と書くが、WinUI の実装は「様」。�
 - `@page { size: A4; margin: 12.7mm }`（WinUI の余白 48 DIP）。寸法は mm と pt で書き、下見と印刷で同じ組みにする
 - 色は `#87435C`（強調）・`#AB5D7B`（表の見出し）・`#EDCFD6`（淡色）・`#A66775`（罫線・左の線）だけ。規約 A5（色は `globals.css` のトークンだけ）があるので、帳票だけに効く CSS 変数として `globals.css` に置く（画面のテーマとは別。仮決定 7）。文字は日本語のフォントを帳票で指定する（画面の Geist は日本語を持たない）。ルートの `body` は flex なので、帳票の包みは block に戻す（flex の中では改ページの指定が効かないことがある）。背景色を印刷に出す指定（`print-color-adjust: exact`）を入れる
 - 改ページ: 明細の行の途中・税ごと計算・合計・備考の途中では割らない（`break-inside: avoid`）。表の見出しは次のページで繰り返す（`thead`）。WinUI と同じく、明細を出し切ってから金額の部分が収まらなければ金額の部分だけ次のページへ行く
-- ページ番号（仮決定 5）: 2 ページ以上のときだけ、各ページの下の中央に「{現ページ} / {総ページ数}」。CSS のページの余白の箱（`@page { @bottom-center }`）で出し、紙の高さが 1 ページの内寸を超えるときだけ有効にする。この箱は Chromium 系（Chrome・Edge）だけが対応。ほかのブラウザではページ番号が出ない
+- ページ番号（仮決定 5）: 2 ページ以上のときだけ、各ページの下の中央に「{現ページ} / {総ページ数}」。CSS のページの余白の箱（`@page { @bottom-center }`）で出し、紙の高さが 1 ページの内寸を超えるときだけ有効にする。この箱は Chromium 系（Chrome・Edge）だけが対応。ほかのブラウザではページ番号が出ない。判定は画面で測った高さなので、印刷ダイアログで倍率・余白・用紙を変えたときと、ちょうど 1 ページの境目では外れることがある
 - ブラウザの印刷ダイアログの「ヘッダーとフッター」は利用者の設定（URL や日付が入る）。アプリからは消せない
 
 ## 7. 作り
@@ -146,7 +146,8 @@ SPEC-007 は宛名を「御中」と書くが、WinUI の実装は「様」。�
 | `src/features/settlements/server/print-document.ts` | 読み取り。`{ ok, document }`／見つからない／清算重量未確定／明細の無い版 を返す |
 | `src/features/settlements/components/print-sheet.tsx` | 帳票（Server Component。表示用の値を描くだけ） |
 | `src/features/masters`（`index.ts` から） | 印刷用の組織情報の読み（印鑑・ロゴの列を含む） |
-| `src/app/(print)/…` | ページ 2 つと、印刷の帯（［印刷］のボタンだけ client） |
+| `src/features/settlements/components/print-toolbar.tsx` | 印刷の帯（client。［印刷］［閉じる］とページ番号の判定） |
+| `src/app/(print)/…` | layout（`@page` の指定はここ。帳票のページだけに効かせる）とページ 2 つ |
 
 - 清算重量未確定の判定は、既にある読み（`cash-state.ts` の `hasUnconfirmedLine`。詳細の画面の未確定の知らせ・相殺の止めと同じ）を使う。文言の 2 行目は印刷用（「…確定してから印刷してください。」）で、既にある `payableWeightBlocked` の「…操作してください。」とは違う
 - 規則の入力の型は `print-document.ts` の中に書く（rules は他の機能の型を import できない）
@@ -165,7 +166,7 @@ SPEC-007 は宛名を「御中」と書くが、WinUI の実装は「様」。�
 | `SettlementPrintSealTests` の残り | 8 | `print-document.test.ts` |
 | `SettlementPrintAssemblerTests` の省いた検証 | 5 か所（台帳の「8」は移す前の数） | `print-document.test.ts`（備考・書類情報・支払先の登録番号）。相殺の相手の番号は結合 |
 | `SettlementPrintAssemblerTests` の残り（`Payable_omits_bank_but_includes_company_registration`・`Payable_shows_partner_registration_when_max_line_date_is_on_or_after_effective_date`・`Needs_settlement_still_prints_current_amounts`・`Receivable_never_includes_delivery_date_column`・`Carryover_applied_amount_uses_allocation_date_not_issue_date`） | 5 | 前の 4 つは `print-document.test.ts`、繰越は `print-document.int.test.ts` |
-| `SettlementPrintMerge` の残り（単価・マージできる条件・一番新しい日付・規格表示の既定・マージの品目の文字） | 5 | `print-merge.test.ts`（「マージできる条件」は印刷 B の画面の規則。B まで legacy に残す） |
+| `SettlementPrintMerge` の残り（単価・一番新しい日付・規格表示の既定・マージの品目の文字） | 4（「マージできる条件」の 1 件は印刷 B の画面の規則。B まで legacy に残す） | `print-merge.test.ts`。規格表示の既定は `version-content.test.ts` |
 | `SettlementTransferDueDateTests` の HTML | 2 | `print-document.test.ts` |
 | マージ（`Merge_prints_single_line…`・納品日 2 件） | 3 | `print-merge.test.ts`・`version-content.test.ts` |
 
