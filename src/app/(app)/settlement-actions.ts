@@ -27,6 +27,8 @@ import {
   refundPartnerBalance,
   ReplaceCashEntryInput,
   replaceCashEntry,
+  SavePrintLayoutInput,
+  savePrintLayout,
   SaveSettlementUnitInput,
   saveSettlementUnit,
   SelectOffsetsInput,
@@ -47,6 +49,12 @@ const CandidatesInput = z.object({ side: z.enum(["receivable", "payable"]), part
 export async function setDeliveryStatusAction(input: unknown): Promise<ActionResult<{ version: number }>> {
   const { userId } = await requireUser();
   return refreshOnOk(await handleAction(SetDeliveryStatusInput, input, (i) => setDeliveryStatus(userId, i)));
+}
+
+/** 印刷内容調整の［完了］（請求だけ。中身が同じなら版は増えない） */
+export async function savePrintLayoutAction(input: unknown): Promise<ActionResult<{ version: number }>> {
+  const { userId } = await requireUser();
+  return refreshOnOk(await handleAction(SavePrintLayoutInput, input, (i) => savePrintLayout(userId, i)));
 }
 
 export async function saveSettlementUnitAction(

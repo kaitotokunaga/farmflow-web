@@ -6,6 +6,7 @@ import { deletePurchase, saveHarvest } from "@/features/purchases";
 import {
   cashAllocations,
   cashEntries,
+  items,
   offsetGenerations,
   offsets,
   partners,
@@ -716,6 +717,61 @@ describe("getSettlementForm の繰越の候補（設計 §4.5・§6.1）", () =>
 
       const unit = (await getSettlementForm("payable", B, db))!.unit!;
       expect(unit.carryoverCandidates.map((c) => c.unitId)).toEqual([P1]);
+    });
+  });
+});
+
+describe("getSettlementForm の印刷内容調整の選択肢（印刷 B 設計 §3.4）", () => {
+  test("品目は休止していないもの（並び順 → 名前）、仕入先は自組織でない仕入先（休止中も含む。作成日の新しい順）。保存済みの休止品目は先頭。支払は null", async () => {
+    await withRollback(async (db) => {
+      const c = await seedCategory(db);
+      const item = async (name: string, o: { sortOrder?: number; isSuspended?: boolean } = {}) =>
+        (
+          await db
+            .insert(items)
+            .values({ categoryId: c.categoryId, unitId: c.unitId, name, ...o })
+            .returning({ id: items.id })
+        )[0].id;
+      const second = await item("選択肢T-B", { sortOrder: -1000 });
+      const first = await item("選択肢T-A", { sortOrder: -1000 });
+      const suspended = await item("選択肢T-休", { isSuspended: true });
+      const older = await seedPartner(db, { createdAt: new Date("2093-01-01T00:00:00Z") });
+      const newer = await seedPartner(db, { createdAt: new Date("2093-01-02T00:00:00Z"), isSuspended: true });
+      const customerOnly = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      const [system] = await db.select({ id: partners.id }).from(partners).where(eq(partners.isSystemCompany, true));
+
+      const customerId = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      const r = await saveSettlementUnit(USER, settlementForm({ side: "receivable", partnerId: customerId }), db);
+      const group = {
+        id: crypto.randomUUID(),
+        sortOrder: 0,
+        displayDate: null,
+        displayItemId: suspended,
+        displayPartnerId: null,
+        memo: null,
+        showSpec: false,
+        members: [],
+      };
+      await db
+        .update(settlementUnits)
+        .set({ printLayout: { mergeGroups: [group], lineSpecs: [] } })
+        .where(eq(settlementUnits.id, r.id));
+
+      const o = (await getSettlementForm("receivable", r.id, db))!.unit!.printLayoutOptions!;
+      const ids = (xs: { id: string }[]) => xs.map((x) => x.id);
+      expect(o.items[0]).toEqual({ id: suspended, name: "選択肢T-休" });
+      const itemIds = ids(o.items);
+      expect(itemIds.indexOf(first)).toBeLessThan(itemIds.indexOf(second));
+      expect(itemIds.filter((id) => id === suspended)).toHaveLength(1);
+      const supplierIds = ids(o.suppliers);
+      expect(supplierIds).toEqual(expect.arrayContaining([older, newer]));
+      expect(supplierIds.indexOf(newer)).toBeLessThan(supplierIds.indexOf(older));
+      expect(supplierIds).not.toContain(customerOnly);
+      if (system) expect(supplierIds).not.toContain(system.id);
+
+      const payableId = await seedPartner(db);
+      const p = await saveSettlementUnit(USER, settlementForm({ side: "payable", partnerId: payableId }), db);
+      expect((await getSettlementForm("payable", p.id, db))!.unit!.printLayoutOptions).toBeNull();
     });
   });
 });

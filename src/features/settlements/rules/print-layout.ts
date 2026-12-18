@@ -4,6 +4,7 @@ import type { TaxMode } from "@/core/document-amounts";
 import type { DateOnly } from "@/core/primitives";
 import { isNullOrWhiteSpace } from "@/core/strings";
 
+import type { SourceDocument } from "./version-content";
 import { printLayout, type PrintLayout } from "./version-snapshot";
 
 type Group = PrintLayout["mergeGroups"][number];
@@ -24,6 +25,21 @@ export type LayoutLine = {
   /** 区分の既定（usesSpecs && printSpecOnDocuments） */
   defaultShowSpec: boolean;
 };
+
+/** 対象取引の伝票（readSourceDocuments）から印刷調整の明細へ。伝票の順 → 明細の順 */
+export const layoutLinesOf = (documents: readonly SourceDocument[]): LayoutLine[] =>
+  documents.flatMap((d) =>
+    d.lines.map((l) => ({
+      documentId: d.id,
+      lineId: l.lineId,
+      itemId: l.itemId,
+      specId: l.specId,
+      sourcePartnerId: l.sourcePartnerId,
+      unitPriceTaxMode: l.unitPriceTaxMode,
+      date: d.date,
+      defaultShowSpec: l.usesSpecs && l.printSpecOnDocuments,
+    })),
+  );
 
 export const MERGE_NEEDS_TWO = "マージするには明細を2件以上選んでください。";
 export const MERGE_SAME_ITEM = "同じ単価税区分かつ同じ品目の明細だけマージできます。規格が違っても構いません。";

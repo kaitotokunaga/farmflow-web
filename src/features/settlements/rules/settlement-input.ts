@@ -10,6 +10,7 @@ import type { DateOnly } from "@/core/primitives";
 import { REDUCED_TAX_CATEGORY_ID } from "@/core/tax-categories";
 
 import type { Side } from "./settlement-close";
+import { printLayout } from "./version-snapshot";
 
 // side ごとの語
 const bySide = (receivable: string, payable: string) => (side: Side) => (side === "receivable" ? receivable : payable);
@@ -210,3 +211,7 @@ export type DeleteSettlementUnitInput = z.infer<typeof DeleteSettlementUnitInput
 /** 再交付必要は締め直しで付くだけで、人は選べない */
 export const SetDeliveryStatusInput = z.object({ id: Id, version: Version, to: z.enum(["undelivered", "delivered"]) });
 export type SetDeliveryStatusInput = z.infer<typeof SetDeliveryStatusInput>;
+
+/** 印刷内容調整の保存（請求だけ）。中身の検証と整えはサーバーが対象取引の明細で行う */
+export const SavePrintLayoutInput = z.object({ id: Id, version: Version, layout: printLayout });
+export type SavePrintLayoutInput = z.infer<typeof SavePrintLayoutInput>;

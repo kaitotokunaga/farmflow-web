@@ -237,6 +237,47 @@ async function readOffsetView(db: Db, unit: UnitRow) {
   };
 }
 
+type Choice = { id: string; name: string };
+export type PrintLayoutOptions = { items: Choice[]; suppliers: Choice[] };
+
+/**
+ * 印刷内容調整の選択肢（印刷 B 設計 §3.4。WinUI SettlementPrintMergeEditor の BuildItemBox・BuildPartnerBox）。
+ * 品目は休止していないものを 並び順 → 名前、仕入先は自組織でない仕入先（休止中も含む）を 作成日の新しい順 → 名前。
+ * 保存済みのグループの表示品目・表示仕入先が一覧に無ければ先頭に足す（WinUI はグループごとに足す。画面で新しく作ったグループの分は明細の名前で出す）
+ */
+async function readPrintLayoutOptions(db: Db, layout: PrintLayout): Promise<PrintLayoutOptions> {
+  const [itemRows, supplierRows] = await Promise.all([
+    db
+      .select({ id: items.id, name: items.name })
+      .from(items)
+      .where(eq(items.isSuspended, false))
+      .orderBy(asc(items.sortOrder), asc(items.name), asc(items.id)),
+    db
+      .select({ id: partners.id, name: partners.name })
+      .from(partners)
+      .where(and(eq(partners.isSupplier, true), eq(partners.isSystemCompany, false)))
+      .orderBy(desc(partners.createdAt), asc(partners.name), asc(partners.id)),
+  ]);
+  const withSaved = async (rows: Choice[], table: typeof items | typeof partners, saved: (string | null)[]) => {
+    const missing = [...new Set(saved.filter((id): id is string => id !== null && !rows.some((r) => r.id === id)))];
+    if (missing.length === 0) return rows;
+    const extra = await db.select({ id: table.id, name: table.name }).from(table).where(inArray(table.id, missing));
+    return [...missing.flatMap((id) => extra.filter((e) => e.id === id)), ...rows];
+  };
+  return {
+    items: await withSaved(
+      itemRows,
+      items,
+      layout.mergeGroups.map((g) => g.displayItemId),
+    ),
+    suppliers: await withSaved(
+      supplierRows,
+      partners,
+      layout.mergeGroups.map((g) => g.displayPartnerId),
+    ),
+  };
+}
+
 export type SettlementFormData = {
   side: Side;
   unit:
@@ -262,6 +303,8 @@ export type SettlementFormData = {
         cashProgress: CashProgress;
         statusResetWarning: boolean;
         printLayout: PrintLayout;
+        /** 印刷内容調整の品目・仕入先の選択肢。請求だけ（支払は null） */
+        printLayoutOptions: PrintLayoutOptions | null;
         /** id は保存済みの行の id（保存の入力に返すと、変えていない行は保存済みの金額のまま） */
         adjustments: (AdjustmentLine & { id: string })[];
         /** 締めた金額の列（入出金の状態はこの額で出す） */
@@ -446,6 +489,8 @@ export async function getSettlementForm(
           allocatedTotal: unit.allocatedTotal,
           statusResetWarning: await readStatusResetWarning(db, unit.id),
           printLayout: parseLayout(unit.printLayout),
+          printLayoutOptions:
+            side === "receivable" ? await readPrintLayoutOptions(db, parseLayout(unit.printLayout)) : null,
           adjustments,
           targetAmount: unit.targetAmount,
           difference: unit.difference,

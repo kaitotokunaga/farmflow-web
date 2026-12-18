@@ -2,6 +2,7 @@
 export { settlementVersionSnapshot } from "./rules/version-snapshot";
 export {
   DeleteSettlementUnitInput,
+  SavePrintLayoutInput,
   SaveSettlementUnitInput,
   SetDeliveryStatusInput,
   statusResetWarningCopy,
@@ -14,11 +15,13 @@ export {
   readOffsetGuard,
   readStatusResetWarning,
   type CashEntryDetail,
+  type PrintLayoutOptions,
 } from "./server/settlement-forms";
 export { closeSettlementUnit } from "./server/close-settlement-unit";
 export { saveSettlementUnit } from "./server/save-settlement-unit";
 export { voidSettlementUnit } from "./server/void-settlement-unit";
 export { setDeliveryStatus } from "./server/set-delivery-status";
+export { savePrintLayout } from "./server/save-print-layout";
 export { getPrintDocument, type PrintDocumentResult } from "./server/print-document";
 export { printWeightUnconfirmed } from "./rules/print-text";
 export { PrintSheet } from "./components/print-sheet";

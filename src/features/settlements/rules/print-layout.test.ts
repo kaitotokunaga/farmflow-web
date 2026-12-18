@@ -4,6 +4,7 @@ import {
   addMergeGroup,
   canCheck,
   canMerge,
+  layoutLinesOf,
   layoutViolation,
   MERGE_NEEDS_TWO,
   MERGE_SAME_ITEM,
@@ -14,6 +15,7 @@ import {
   showsSpec,
   type LayoutLine,
 } from "./print-layout";
+import type { SourceDocument, SourceLine } from "./version-content";
 import type { PrintLayout } from "./version-snapshot";
 
 let seq = 0;
@@ -342,9 +344,7 @@ describe("layoutViolation", () => {
   it("同じ明細が 2 つのグループ（同じグループに 2 度も）", () => {
     const [a, b, c] = [lineOf(), lineOf(), lineOf()];
     const message = "同じ明細を2つのマージに入れることはできません。";
-    expect(violation({ mergeGroups: [groupOf([a, b]), groupOf([b, c])], lineSpecs: [] }, [a, b, c])).toBe(
-      message,
-    );
+    expect(violation({ mergeGroups: [groupOf([a, b]), groupOf([b, c])], lineSpecs: [] }, [a, b, c])).toBe(message);
     expect(violation({ mergeGroups: [groupOf([a, a])], lineSpecs: [] }, [a, b, c])).toBe(message);
   });
 
@@ -384,5 +384,56 @@ describe("layoutViolation", () => {
     const gone = newId();
     const allGone = group([member(gone, newId()), member(gone, newId())]);
     expect(violation({ mergeGroups: [allGone], lineSpecs: [] }, [a], [a.documentId, gone])).toBeNull();
+  });
+});
+
+describe("layoutLinesOf", () => {
+  it("伝票の順 → 明細の順。日付は伝票の日付、規格表示の既定は usesSpecs && printSpecOnDocuments", () => {
+    const line = (lineId: string, usesSpecs: boolean, printSpecOnDocuments: boolean) =>
+      ({
+        lineId,
+        itemId: "i",
+        specId: "s",
+        sourcePartnerId: null,
+        unitPriceTaxMode: "exclusive",
+        usesSpecs,
+        printSpecOnDocuments,
+      }) as SourceLine;
+    const docs = [
+      { id: "d1", date: "2093-01-10", lines: [line("a", true, true), line("b", true, false)] },
+      { id: "d2", date: "2093-01-09", lines: [line("c", false, true)] },
+    ] as SourceDocument[];
+    expect(layoutLinesOf(docs)).toEqual([
+      {
+        documentId: "d1",
+        lineId: "a",
+        itemId: "i",
+        specId: "s",
+        sourcePartnerId: null,
+        unitPriceTaxMode: "exclusive",
+        date: "2093-01-10",
+        defaultShowSpec: true,
+      },
+      {
+        documentId: "d1",
+        lineId: "b",
+        itemId: "i",
+        specId: "s",
+        sourcePartnerId: null,
+        unitPriceTaxMode: "exclusive",
+        date: "2093-01-10",
+        defaultShowSpec: false,
+      },
+      {
+        documentId: "d2",
+        lineId: "c",
+        itemId: "i",
+        specId: "s",
+        sourcePartnerId: null,
+        unitPriceTaxMode: "exclusive",
+        date: "2093-01-09",
+        defaultShowSpec: false,
+      },
+    ]);
   });
 });

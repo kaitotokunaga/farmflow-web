@@ -382,13 +382,13 @@ export function closeSettlementUnit(
 export function closeSettlementUnit(
   tx: Db,
   unitId: string,
-  change: Extract<VersionChange, "created" | "updated" | "reclosed">,
+  change: Extract<VersionChange, "created" | "updated" | "reclosed" | "print_layout_updated">,
   opts?: { version: number; scope: SettlementScope; printBefore?: PrintContent | null },
 ): Closed;
 export async function closeSettlementUnit(
   tx: Db,
   unitId: string,
-  change: Extract<VersionChange, "created" | "updated" | "reclosed">,
+  change: Extract<VersionChange, "created" | "updated" | "reclosed" | "print_layout_updated">,
   opts?: { version: number; scope: SettlementScope | null; printBefore?: PrintContent | null },
 ): Closed {
   let version = opts?.version;
