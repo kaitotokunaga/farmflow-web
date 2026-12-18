@@ -74,6 +74,73 @@ export async function getCompanyProfile(db: Db = getDb()): Promise<CompanyProfil
   return row ?? EMPTY;
 }
 
+/** 帳票に出す組織情報（印鑑・ロゴのパスと大きさを含む） */
+export type CompanyPrintProfile = Pick<
+  Row,
+  | "postalCode"
+  | "address"
+  | "phone"
+  | "hasInvoiceRegistration"
+  | "invoiceRegistrationNumber"
+  | "invoiceEffectiveFrom"
+  | "bankName"
+  | "bankBranchName"
+  | "bankAccountType"
+  | "bankAccountNumber"
+  | "bankAccountHolder"
+  | "roundSealPath"
+  | "roundSealSizeMm"
+  | "squareSealPath"
+  | "squareSealSizeMm"
+  | "logoPath"
+> & { organizationName: string | null };
+
+/** 帳票用の組織情報。行が無ければ全部 null・登録なし */
+export async function getCompanyPrintProfile(db: Db = getDb()): Promise<CompanyPrintProfile> {
+  const [row] = await db
+    .select({
+      organizationName: companyProfile.organizationName,
+      postalCode: companyProfile.postalCode,
+      address: companyProfile.address,
+      phone: companyProfile.phone,
+      hasInvoiceRegistration: companyProfile.hasInvoiceRegistration,
+      invoiceRegistrationNumber: companyProfile.invoiceRegistrationNumber,
+      invoiceEffectiveFrom: companyProfile.invoiceEffectiveFrom,
+      bankName: companyProfile.bankName,
+      bankBranchName: companyProfile.bankBranchName,
+      bankAccountType: companyProfile.bankAccountType,
+      bankAccountNumber: companyProfile.bankAccountNumber,
+      bankAccountHolder: companyProfile.bankAccountHolder,
+      roundSealPath: companyProfile.roundSealPath,
+      roundSealSizeMm: companyProfile.roundSealSizeMm,
+      squareSealPath: companyProfile.squareSealPath,
+      squareSealSizeMm: companyProfile.squareSealSizeMm,
+      logoPath: companyProfile.logoPath,
+    })
+    .from(companyProfile);
+  return (
+    row ?? {
+      organizationName: null,
+      postalCode: null,
+      address: null,
+      phone: null,
+      hasInvoiceRegistration: false,
+      invoiceRegistrationNumber: null,
+      invoiceEffectiveFrom: null,
+      bankName: null,
+      bankBranchName: null,
+      bankAccountType: null,
+      bankAccountNumber: null,
+      bankAccountHolder: null,
+      roundSealPath: null,
+      roundSealSizeMm: null,
+      squareSealPath: null,
+      squareSealSizeMm: null,
+      logoPath: null,
+    }
+  );
+}
+
 export async function updateCompanyProfile(userId: string, input: UpdateCompanyInput, db: Db = getDb()): Promise<void> {
   await runInTransaction(db, userId, async (tx) => {
     const fields = {

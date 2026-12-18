@@ -19,6 +19,7 @@ export { closeSettlementUnit } from "./server/close-settlement-unit";
 export { saveSettlementUnit } from "./server/save-settlement-unit";
 export { voidSettlementUnit } from "./server/void-settlement-unit";
 export { setDeliveryStatus } from "./server/set-delivery-status";
+export { getPrintDocument, type PrintDocumentResult } from "./server/print-document";
 export { parseSettlementListFilter, toSettlementListQuery } from "./rules/settlement-list";
 export {
   countSettlementUnitsByStatus,

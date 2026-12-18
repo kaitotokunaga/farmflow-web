@@ -105,7 +105,13 @@ export {
 export { ConfirmInvoiceInput, CreatePartnerInput, partnerRoles, UpdatePartnerInput } from "./rules/partner-input";
 export { PartnerCreateDialog } from "./components/partner-create-dialog";
 export { PartnerDetail } from "./components/partner-detail";
-export { getCompanyProfile, updateCompanyProfile, type CompanyProfileData } from "./server/company-profile";
+export {
+  getCompanyPrintProfile,
+  getCompanyProfile,
+  updateCompanyProfile,
+  type CompanyPrintProfile,
+  type CompanyProfileData,
+} from "./server/company-profile";
 export { BANK_ACCOUNT_TYPES, COMPANY_REQUIRED_MESSAGE, UpdateCompanyInput } from "./rules/company-input";
 export { CompanyForm } from "./components/company-form";
 export {
