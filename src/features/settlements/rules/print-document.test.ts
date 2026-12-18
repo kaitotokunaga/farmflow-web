@@ -552,15 +552,28 @@ describe("明細表", () => {
     expect(build({ lines: [line()] }).reducedNote).toBeNull();
   });
 
-  it("未確定の行は金額「未確定」・単価「—」。単価は四捨五入の N0", () => {
+  it("未確定の行は金額「未確定」・単価「—」", () => {
+    const doc = build({ lines: [line({ amountUnconfirmed: true, unitPrice: "150.0000" })] });
+    expect(doc.tables[0].rows[0]).toMatchObject({ unitPrice: "—", amount: "未確定" });
+  });
+
+  it("単価は紙（SettlementPrintLayout.ItemCells）のとおり丸めず・カンマなしで末尾の 0 を落とす。金額は N0", () => {
     const doc = build({
       lines: [
-        line({ amountUnconfirmed: true, unitPrice: "150" }),
-        line({ unitPrice: "1234.5", amountExcludingTax: 12345 }),
+        line({ unitPrice: "1500.0000", amountExcludingTax: 1500000 }),
+        line({ unitPrice: "1234.5000", amountExcludingTax: 12345 }),
+        line({ unitPrice: "0.0000", amountExcludingTax: 0 }),
+        line({ kind: "merge", unitPrice: "167.0000", amountExcludingTax: 501 }),
+        line({ unitPrice: "12.3456" }),
       ],
     });
-    expect(doc.tables[0].rows[0]).toMatchObject({ unitPrice: "—", amount: "未確定" });
-    expect(doc.tables[0].rows[1]).toMatchObject({ unitPrice: "1,235", amount: "12,345" });
+    expect(doc.tables[0].rows.map((r) => [r.unitPrice, r.amount])).toEqual([
+      ["1500", "1,500,000"],
+      ["1234.5", "12,345"],
+      ["0", "0"],
+      ["167", "501"],
+      ["12.3456", "100"],
+    ]);
   });
 
   it("日付の無い行は —", () => {

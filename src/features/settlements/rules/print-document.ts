@@ -147,6 +147,11 @@ const tel = (phone: string | null) => (isNullOrWhiteSpace(phone) ? null : `TEL $
 const postal = (code: string | null) => formatPostal(code) || null;
 const N0 = (d: Decimal) => formatN0(d);
 const signedYen = (n: number) => (n > 0 ? `+${yen(n)}` : n < 0 ? `-${yen(-n)}` : yen(n));
+/** 十進数の文字列から末尾の 0 と不要な小数点だけを落とす（"1500.0000" → "1500"） */
+const plainDecimal = (s: string) => {
+  const d = Decimal.parse(s);
+  return d.formatMaxFraction(d.scale);
+};
 // C# の string.CompareOrdinal（UTF-16 コード単位の順）
 const ordinal = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -184,7 +189,8 @@ function row(line: PrintLine, cols: readonly Column[]): Partial<Record<ColumnKey
     name: itemName(line),
     quantity: formatQuantity(line.quantity),
     unit: line.unitName,
-    unitPrice: line.amountUnconfirmed ? "—" : N0(Decimal.parse(line.unitPrice)),
+    // 紙（SettlementPrintLayout.ItemCells の UnitPrice.ToString()）に合わせ丸めず・カンマなし。Html の N0 は検証用で紙と違う
+    unitPrice: line.amountUnconfirmed ? "—" : plainDecimal(line.unitPrice),
     taxRate: formatTaxRate(line),
     amount: line.amountUnconfirmed ? "未確定" : N0(Decimal.fromInt(line.amountExcludingTax)),
     remarks: lineRemarks(line),

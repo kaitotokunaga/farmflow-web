@@ -52,13 +52,13 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 | SettlementTransferDueDate | 7 | 7 | 0 | 1 | 2026-12-18（印刷 A Task 3）HTML 2 件（`Invoice_html_includes_transfer_due_date`・`Payment_statement_html_omits_transfer_due_date`）を `src/features/settlements/rules/print-document.test.ts` の「振込先」へ移し、`settlement-transfer-due-date.test.ts` を消した。2026-12-14 store を使わない 4 件と Web 版のみ 1（未設定の発行日は today）を `src/features/settlements/rules/settlement-input.test.ts`（`normalizeTransferDueDate`・`newSettlementDefaults`）へ移し、legacy から消した。2026-12-14 `Assembler_copies_transfer_due_date_for_receivable` を `src/features/settlements/rules/version-content.test.ts`（header の振込期日を写す）へ移し、legacy から消した |
 | SpecRules | 7 | 7 | 0 | 0 | describe は 3 ファイルに分かれる（`spec-rules`・`spec-rules-display`・`item-spec-display`）。`EnsureBaseSpec`・`EnsureVisibleSpecIfUsesSpecs` の期待値は `features/masters/rules/spec-rules.test.ts`（`planVisibleSpec`）へ移した。`lineComboSpecs`・`hidesDisplayName` などは伝票で移すので legacy に残す。2026-12-12 `spec-rules-display` の `ItemInventoryCard_DisplayTitle_hides_base_name`（`紅はるか　規格1`・基本規格は品目名だけ）を `src/features/inventory/rules/inventory-text.test.ts` の `cardTitle` へ移し、そのテストを消した（`read-models` は通知の legacy が import するので残す） |
 | UnitPriceResolution | 3 | 3 | 0 | 0 | 2026-12-06: 取引先×規格の例外単価をやめ、規格の単価の改定（F-022）にしたため `unit-price-service` と、そのテストを消した。`No_exception_uses_spec_unit_price` は `src/core/unit-price.test.ts` の「改定が無ければ 0」へ。`Latest_effective_exception_wins` は「日付以前で、その側に値がある一番新しい改定を使う」へ。`Resolving_price_does_not_add_exception_history` は規則が無くなったので落とした |
-| **合計** | **349** | **272** | **77** | **39** | |
+| **合計** | **349** | **327** | **22** | **72** | |
 
-内訳（合計 349）: 移植済み 272、他段階 77（server の UseCase 14・Presence 2・InventoryBalance 6 の 22、印刷 55 = Html 18・Text 25・TaxDisplay 10・TransferDueDate の HTML `it.todo` 2）。計画 2 の列は 0 になった。
+内訳（合計 349。2026-12-18 印刷 A Task 3 の時点）: 移植済み 327、他段階 22（server の UseCase 14・Presence 2・InventoryBalance 6）。印刷の 55（Html 18・Text 25・TaxDisplay 10・TransferDueDate の HTML 2）は印刷 A Task 1・3 で移し、印刷段階は 0 になった。計画 2 の列は 0。
 
 ## Web 版のみのテスト（C# にないので移植済みに数えない）
 
-上の表の「Web 版のみ」列は C# のクラスに結びつくもの（39）。C# のクラスに対応しないもの: `decimal.test.ts` 15（Decimal 13・formatN0／formatN1 2）、`date-only.test.ts` 4、`formatting/item-spec-display.test.ts`（`ItemSpecDisplay`）3、`formatting/list-order.test.ts` 2、`services/invoice-registration.test.ts` 3、`services/seal-image-rules.test.ts` 4、`services/purchase-document-rules.test.ts` 3、`services/settlement-document-lookup.test.ts` 1、`store/in-memory-app-data-store.test.ts` 8、`strings.test.ts` 5。合計 48。Web 版のみは全体で 87。
+上の表の「Web 版のみ」列は C# のクラスに結びつくもの（72）。C# のクラスに対応しないもの: `decimal.test.ts` 15（Decimal 13・formatN0／formatN1 2）、`date-only.test.ts` 4、`formatting/item-spec-display.test.ts`（`ItemSpecDisplay`）3、`formatting/list-order.test.ts` 2、`services/invoice-registration.test.ts` 3、`services/seal-image-rules.test.ts` 4、`services/purchase-document-rules.test.ts` 3、`services/settlement-document-lookup.test.ts` 1、`store/in-memory-app-data-store.test.ts` 8、`strings.test.ts` 5。合計 48。Web 版のみは全体で 120。
 
 2026-12-06 `services/invoice-registration.test.ts`（3）は `src/features/masters/rules/invoice-registration.test.ts` へ移した（`isValidDigits`・`digitsOnly` の確認を足した）。実装も同じ場所へ移し、legacy は削除。郵便番号・電話の分割と結合は `rules/partner-input.test.ts`（WinUI 版 `SplitPostal`/`JoinPostal`/`SplitPhone`/`JoinPhone` を写した新規）。
 
