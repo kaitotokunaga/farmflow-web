@@ -9,13 +9,15 @@ import {
   carryovers,
   cashAllocations,
   cashEntries,
+  items,
   purchaseLines,
   roundingRules,
+  salesLines,
   settlementUnitVersions,
   settlementUnits,
 } from "@/platform/db/schema";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
-import { lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
+import { insertSale, lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
 import { salesForm, salesLine, seedPurchaseLine, setupSales } from "@/testing/sales-fixtures";
 import { seedCash, seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
 import { withRollback } from "@/testing/with-rollback";
@@ -140,6 +142,71 @@ describe("closeSettlementUnit", () => {
         db,
       );
       expect(await unitRow(db, r.id)).toMatchObject({ version: 4, deliveryStatus: "delivered" });
+    });
+  });
+
+  test("印刷調整にマージのある請求を締めると、最新の版の行はマージの 1 行で、メンバーの行は無い（印刷 A §4.3）", async () => {
+    await withRollback(async (db) => {
+      const s = await setup(db);
+      const customerId = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      const displayPartnerId = await seedPartner(db, { name: "表示仕入先T" });
+      const [displayItem] = await db
+        .insert(items)
+        .values({ categoryId: s.c.categoryId, name: "表示品目T", unitId: s.c.unitId })
+        .returning({ id: items.id });
+      const number = `S-${crypto.randomUUID().slice(0, 8)}`;
+      const lineIds = await insertSale(db, { documentNumber: number, salesDate: "2093-01-10", customerId }, [
+        { specId: s.c.specId, sourcePartnerId: null, quantity: "10", unitPrice: "150" },
+        { specId: s.c.specId, sourcePartnerId: null, quantity: "5", unitPrice: "200" },
+      ]);
+      const [sale] = await db
+        .select({ id: salesLines.documentId })
+        .from(salesLines)
+        .where(eq(salesLines.id, lineIds[0]));
+      const r = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "receivable", partnerId: customerId, documentIds: [sale.id] }),
+        db,
+      );
+      await db
+        .update(settlementUnits)
+        .set({
+          printLayout: {
+            mergeGroups: [
+              {
+                id: crypto.randomUUID(),
+                sortOrder: 0,
+                displayDate: null,
+                displayItemId: displayItem.id,
+                displayPartnerId,
+                memo: "まとめ",
+                showSpec: false,
+                members: lineIds.map((lineId) => ({
+                  documentId: sale.id,
+                  lineId,
+                  specId: s.c.specId,
+                  sourcePartnerId: null,
+                })),
+              },
+            ],
+            lineSpecs: [],
+          },
+        })
+        .where(eq(settlementUnits.id, r.id));
+      await runInTransaction(db, USER, (tx) => closeSettlementUnit(tx, r.id, "reclosed"));
+      const lines = settlementVersionSnapshot.parse((await versions(db, r.id)).at(-1)!.snapshot).lines!;
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatchObject({
+        kind: "merge",
+        documentNumber: null,
+        date: "2093-01-10",
+        name: "表示品目T",
+        supplierName: "表示仕入先T",
+        quantity: "15.0000",
+        unitPrice: "167.0000",
+        amountExcludingTax: 2500,
+        memo: "まとめ",
+      });
     });
   });
 

@@ -1,5 +1,5 @@
 // 責務: 請求／支払の版のスナップショット（印字の正本）を、締めの結果と対象取引・調整行から組み立てる。WinUI 版 SettlementPrintAssembler の明細・調整行・伝票の行と同じ値
-// マージは当てない（印刷の段階で printLayout から当てる）。十進数は切替（build-settlement-versions）と同じ書式
+// マージは締めで当てる（印刷 A 設計 §4.3。print-merge.ts）。十進数は切替（build-settlement-versions）と同じ書式
 import { Decimal } from "@/core/decimal";
 import { documentTotals, type TaxMode } from "@/core/document-amounts";
 import { itemSpecLabel } from "@/core/list-query";
@@ -7,8 +7,14 @@ import { resolveTaxRatePercent } from "@/core/money-rounding";
 import type { DateOnly } from "@/core/primitives";
 
 import type { CloseResult, Side, TaxCategoryRates } from "./settlement-close";
+import { applyMerges, type DisplayNames, type MergeSource } from "./print-merge";
 import type { AdjustmentLine } from "./settlement-input";
-import { settlementVersionSnapshot, type PrintLayout, type SettlementVersionSnapshot } from "./version-snapshot";
+import {
+  settlementVersionSnapshot,
+  type PrintLayout,
+  type PrintLine,
+  type SettlementVersionSnapshot,
+} from "./version-snapshot";
 
 /** 対象取引の明細。十進数は DB の文字列のまま。数量 null = 清算重量未確定（lineAmount も null） */
 export type SourceLine = {
@@ -43,8 +49,6 @@ export type SourceDocument = {
   memo: string | null;
   lines: SourceLine[];
 };
-
-type PrintLine = NonNullable<SettlementVersionSnapshot["lines"]>[number];
 
 // 数量・単価は伝票の版（numeric(18,4)）と同じ 4 桁
 const SCALE4 = Decimal.parse("0.0000");
@@ -83,6 +87,8 @@ export function buildVersionContent(input: {
   taxCategories: readonly TaxCategoryRates[];
   offsets: readonly { offsetId: string; amount: number }[];
   printLayout: PrintLayout;
+  /** マージの表示品目・表示仕入先の名前 */
+  displayNames: DisplayNames;
 }): SettlementVersionSnapshot {
   const { header, close, taxCategories, printLayout } = input;
   const side: Side = header.side;
@@ -90,13 +96,13 @@ export function buildVersionContent(input: {
   // 未確定は支払だけ（販売の明細に未確定は無い）
   const unconfirmed = (l: SourceLine) => side === "payable" && l.quantity === null;
 
-  const lines: PrintLine[] = docs.flatMap((doc) =>
+  const sources: MergeSource[] = docs.flatMap((doc) =>
     doc.lines.map((l) => {
       const { category, ratePercent } = rateOn(taxCategories, l.taxCategoryId, doc.date);
       const override = printLayout.lineSpecs.find((s) => s.documentId === doc.id && s.lineId === l.lineId);
       const showSpec = (override?.showSpec ?? l.printSpecOnDocuments) && l.usesSpecs;
       const amount = l.lineAmount ?? 0;
-      return {
+      const line = {
         kind: "line",
         documentNumber: doc.documentNumber,
         date: doc.date,
@@ -117,8 +123,17 @@ export function buildVersionContent(input: {
         auxiliaries: l.auxiliaries.map((a) => ({ name: a.name, quantity: dec4(a.quantity), unitName: a.unitName })),
         amountUnconfirmed: unconfirmed(l),
       } satisfies PrintLine;
+      return {
+        documentId: doc.id,
+        lineId: l.lineId,
+        itemName: l.itemName,
+        specName: l.specName,
+        supplierName: l.supplierName,
+        line,
+      };
     }),
   );
+  const lines = applyMerges(sources, printLayout.mergeGroups, input.displayNames, side);
 
   const adjustments: PrintLine[] = input.adjustments.map((a) => {
     const { category, ratePercent } = rateOn(taxCategories, a.taxCategoryId, header.issueDate);

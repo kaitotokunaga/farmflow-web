@@ -1,19 +1,17 @@
 // 責務: 請求書／支払明細書の印刷用 DTO の組み立てを固定する。WinUI 版 SettlementPrintAssemblerTests（FarmFlow.Domain.Tests/SettlementPrintAssemblerTests.cs）21 件の移植
 // 2026-12-14 凍結の中身のキーを確かめる 8 件（未確定の印・調整行・内税の調整行・金額と締めの一致・並び・規格表示 2・納品日）は src/features/settlements/rules/version-content.test.ts へ移して消した
+// 2026-12-18 マージの 3 件（1 行で出す・支払の納品日 2）は version-content.test.ts へ移して消した（納品日の列を出すかの検査は印刷段階）
 // 注: SettlementPrintText／SettlementPrintHtml（FarmFlowPrinting。印刷段階）を呼ぶ検査だけ省いた。省いた箇所には「印刷段階」と書いた。
 import { describe, expect, it } from "vitest";
 import { Decimal } from "@/core/decimal";
-import { createLineAuxiliaryQuantity, createSalesDocument, createSalesLine } from "../entities/documents";
+import { createLineAuxiliaryQuantity } from "../entities/documents";
 import {
   createSettlementAllocation,
   createSettlementEntry,
-  createSettlementPrintMergeGroup,
-  createSettlementPrintMergeMember,
   createSettlementUnit,
 } from "../entities/inventory-and-settlements";
 import { createCompanyProfile, createPartner } from "../entities/masters";
 import { DeliveryStatus, ReconciliationStatus, SettlementEntryKind, SettlementUnitKind } from "../enums/domain-enums";
-import { SettlementPrintLineKind } from "../models/settlement-print-document";
 import { InMemoryAppDataStore } from "../store/in-memory-app-data-store";
 import { purchase, sale, standardLine, TestCatalog } from "../testing/test-catalog";
 import { WellKnownTaxCategories } from "../well-known-tax-categories";
@@ -288,68 +286,6 @@ describe("SettlementPrintAssemblerTests", () => {
     expect(doc.partnerInvoiceRegistrationNumber).toBe("T9876543210987");
   });
 
-  it("Merge_prints_single_line_without_nested_and_does_not_change_source", () => {
-    const store = TestCatalog.create();
-    const id = store.newId();
-    const mkLine = (qty: number, price: number, amount: number, memo: string) =>
-      createSalesLine({
-        id: store.newId(),
-        documentId: id,
-        specId: C.PotatoSpecId,
-        quantity: D(qty),
-        unitPrice: D(price),
-        lineAmount: amount,
-        lineTotal: amount,
-        taxCategoryId: WellKnownTaxCategories.Reduced,
-        sourcePartnerId: C.SupplierId,
-        memo,
-      });
-    const s = createSalesDocument({
-      id,
-      documentNumber: "S-202608-002",
-      salesDate: "2026-08-12",
-      customerId: C.CustomerId,
-      defaultTaxCategoryId: WellKnownTaxCategories.Reduced,
-      taxExcludedTotal: 2500,
-      taxIncludedTotal: 2500,
-      lines: [mkLine(10, 150, 1500, "A"), mkLine(5, 200, 1000, "B")],
-    });
-    store.upsertSales(s, ...NO_CASCADE);
-
-    const unit = createSettlementUnit({
-      kind: SettlementUnitKind.Receivable,
-      unitNumber: "INV-202608-002",
-      name: "マージ",
-      partnerId: C.CustomerId,
-      issueDate: "2026-08-20",
-      documentIds: [s.id],
-      printMerges: [
-        createSettlementPrintMergeGroup({
-          id: store.newId(),
-          displayItemId: C.PotatoItemId,
-          displayDate: "2026-08-12",
-          memo: "まとめ",
-          showSpec: false,
-          members: s.lines.map((l) =>
-            createSettlementPrintMergeMember({ documentId: s.id, lineId: l.id, specId: l.specId }),
-          ),
-        }),
-      ],
-    });
-
-    const doc = SettlementPrintAssembler.build(store, unit, OUTPUT);
-    expect(doc.lines).toHaveLength(1);
-    expect(doc.lines[0].kind).toBe(SettlementPrintLineKind.Merge);
-    expect(doc.lines[0].name).toBe("紅はるか");
-    expect(doc.lines[0].quantity.eq(D(15))).toBe(true);
-    expect(doc.lines[0].unitPrice.eq(D(167))).toBe(true);
-    expect(doc.lines[0].amountExcludingTax).toBe(2500);
-    expect(doc.lines[0].memo).toBe("まとめ");
-    expect(doc.lines.some((l) => l.kind === SettlementPrintLineKind.Nested)).toBe(false);
-    expect(s.lines[0].quantity.eq(D(10))).toBe(true);
-    expect(s.lines[1].quantity.eq(D(5))).toBe(true);
-  });
-
   it("Needs_settlement_still_prints_current_amounts", () => {
     const store = TestCatalog.create();
     const s = saleOf(store, "2026-08-10", "S-202608-004", 10, 150, 1500);
@@ -414,51 +350,6 @@ describe("SettlementPrintAssemblerTests", () => {
 
     expect(doc.receiptCarryoverAppliedAmount).toBe(800);
     expect(doc.disbursementCarryoverAppliedAmount).toBe(0);
-  });
-
-  const mergedPayable = (deliveryA: string, deliveryB: string, numbers: [string, string], unitNumber: string) => {
-    const store = TestCatalog.create();
-    const a = purchaseOf(store, "2026-08-05", numbers[0], lineOf(store, 1, 100, 100));
-    a.deliveryDate = deliveryA;
-    const b = purchaseOf(store, "2026-08-06", numbers[1], lineOf(store, 1, 100, 100));
-    b.deliveryDate = deliveryB;
-    store.upsertPurchase(a, ...NO_CASCADE);
-    store.upsertPurchase(b, ...NO_CASCADE);
-    const unit = createSettlementUnit({
-      kind: SettlementUnitKind.Payable,
-      unitNumber,
-      name: "マージ納品日",
-      partnerId: C.SupplierId,
-      issueDate: "2026-08-25",
-      documentIds: [a.id, b.id],
-      printMerges: [
-        createSettlementPrintMergeGroup({
-          id: store.newId(),
-          displayDate: "2026-08-06",
-          showSpec: false,
-          members: [a, b].map((d) =>
-            createSettlementPrintMergeMember({ documentId: d.id, lineId: d.lines[0].id, specId: d.lines[0].specId }),
-          ),
-        }),
-      ],
-    });
-    return SettlementPrintAssembler.build(store, unit, OUTPUT);
-  };
-
-  it("Payable_merge_delivery_date_is_blank_when_members_differ", () => {
-    const doc = mergedPayable("2026-08-08", "2026-08-09", ["P-202608-013", "P-202608-014"], "PAY-202608-012");
-    expect(doc.includeDeliveryDateColumn).toBe(true);
-    expect(doc.lines).toHaveLength(1);
-    expect(doc.lines[0].kind).toBe(SettlementPrintLineKind.Merge);
-    expect(doc.lines[0].deliveryDate).toBeNull();
-  });
-
-  it("Payable_merge_delivery_date_prints_when_members_match", () => {
-    const doc = mergedPayable("2026-08-08", "2026-08-08", ["P-202608-015", "P-202608-016"], "PAY-202608-013");
-    expect(doc.includeDeliveryDateColumn).toBe(true);
-    expect(doc.lines).toHaveLength(1);
-    expect(doc.lines[0].kind).toBe(SettlementPrintLineKind.Merge);
-    expect(doc.lines[0].deliveryDate).toBe("2026-08-08");
   });
 
   it("Receivable_never_includes_delivery_date_column", () => {

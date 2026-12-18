@@ -110,3 +110,4 @@ export const settlementVersionSnapshot = z
 
 export type SettlementVersionSnapshot = z.infer<typeof settlementVersionSnapshot>;
 export type PrintLayout = z.infer<typeof printLayout>;
+export type PrintLine = z.infer<typeof printLine>;

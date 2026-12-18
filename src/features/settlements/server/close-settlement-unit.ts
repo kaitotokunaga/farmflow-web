@@ -35,6 +35,7 @@ import { appendVersion, type VersionChange } from "@/platform/tx/version";
 
 import { deliveryAfterClose, printContentChanged, type PrintContent } from "../rules/delivery-status";
 import { pruneLayout } from "../rules/print-layout";
+import type { DisplayNames } from "../rules/print-merge";
 import {
   closeSettlement,
   type CloseResult,
@@ -334,6 +335,31 @@ const printContentOf = (src: CloseSources, close: CloseResult): PrintContent => 
   };
 };
 
+/** マージの表示品目・表示仕入先の名前（空白だけ・無い id は載せない）。マージが無ければ読まない */
+async function readDisplayNames(db: Db, layout: PrintLayout): Promise<DisplayNames> {
+  const ids = (pick: (g: PrintLayout["mergeGroups"][number]) => string | null) =>
+    layout.mergeGroups.map(pick).filter((id) => id !== null);
+  const itemIds = ids((g) => g.displayItemId);
+  const partnerIds = ids((g) => g.displayPartnerId);
+  const named = (rows: { id: string; name: string }[]) =>
+    new Map(rows.filter((r) => r.name.trim() !== "").map((r) => [r.id, r.name]));
+  return {
+    items: named(
+      itemIds.length
+        ? await db.select({ id: items.id, name: items.name }).from(items).where(inArray(items.id, itemIds))
+        : [],
+    ),
+    partners: named(
+      partnerIds.length
+        ? await db
+            .select({ id: partners.id, name: partners.name })
+            .from(partners)
+            .where(inArray(partners.id, partnerIds))
+        : [],
+    ),
+  };
+}
+
 type Closed = Promise<{ version: number; overpay: Overpay | null }>;
 
 /**
@@ -416,6 +442,7 @@ export async function closeSettlementUnit(
     taxCategories: src.taxCategories,
     offsets: src.offsets.map((o) => ({ offsetId: o.offsetId, amount: o.amount })),
     printLayout: layout,
+    displayNames: await readDisplayNames(tx, layout),
   });
   await appendVersion(tx, "settlementUnit", unitId, version, change, snapshot);
 

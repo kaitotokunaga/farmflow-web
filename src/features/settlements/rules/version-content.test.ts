@@ -106,6 +106,7 @@ function build(
     printLayout?: PrintLayout;
     offsets?: { offsetId: string; amount: number }[];
     header?: Partial<SettlementVersionSnapshot["header"]>;
+    displayNames?: { items: ReadonlyMap<string, string>; partners: ReadonlyMap<string, string> };
   } = {},
 ) {
   const adjustments = opts.adjustments ?? [];
@@ -118,6 +119,7 @@ function build(
     taxCategories,
     offsets: opts.offsets ?? [],
     printLayout: opts.printLayout ?? EMPTY_LAYOUT,
+    displayNames: opts.displayNames ?? { items: new Map(), partners: new Map() },
   });
   return { snapshot, close };
 }
@@ -227,6 +229,11 @@ describe("buildVersionContent", () => {
     expect(build("receivable", [off], { printLayout: shown }).snapshot.lines![0].name).toBe("紅はるか：2L");
   });
 
+  it("規格を使わない区分は、帳票に印字する設定でも規格を出さない（Default_show_spec_follows_category_print_flag）", () => {
+    const l = line({ usesSpecs: false });
+    expect(build("receivable", [doc("S-202608-004", "2026-08-10", [l])]).snapshot.lines![0].name).toBe("紅はるか");
+  });
+
   it("支払は仕入の納品日を写し、請求は常に null", () => {
     const withDate = doc("P-202608-011", "2026-08-05", [line()], { deliveryDate: "2026-08-08" });
     const withoutDate = doc("P-202608-012", "2026-08-06", [line()]);
@@ -275,6 +282,77 @@ describe("buildVersionContent", () => {
       },
     ]);
     expect(build("payable", [d]).snapshot.lines![0].supplierName).toBeNull();
+  });
+});
+
+describe("buildVersionContent のマージ", () => {
+  const mergeGroup = (
+    members: { documentId: string; lineId: string }[],
+    over: Partial<PrintLayout["mergeGroups"][number]> = {},
+  ) => ({
+    id: newId(),
+    sortOrder: 0,
+    displayDate: null,
+    displayItemId: null,
+    displayPartnerId: null,
+    memo: null,
+    showSpec: false,
+    members: members.map((m) => ({ ...m, specId: newId(), sourcePartnerId: null })),
+    ...over,
+  });
+
+  it("マージは内訳を出さず 1 行で、元の伝票は変えない（Merge_prints_single_line_without_nested_and_does_not_change_source）", () => {
+    const ITEM = newId();
+    const lines = [
+      line({ itemName: "シルクスイート", quantity: "10.0000", unitPrice: "150.0000", lineAmount: 1500, memo: "A" }),
+      line({ itemName: "シルクスイート", quantity: "5.0000", unitPrice: "200.0000", lineAmount: 1000, memo: "B" }),
+    ];
+    const d = doc("S-202608-002", "2026-08-12", lines);
+    const before = structuredClone(d);
+    const group = mergeGroup(
+      lines.map((l) => ({ documentId: d.id, lineId: l.lineId })),
+      { displayItemId: ITEM, displayDate: "2026-08-12", memo: "まとめ" },
+    );
+    const { snapshot } = build("receivable", [d], {
+      printLayout: { mergeGroups: [group], lineSpecs: [] },
+      displayNames: { items: new Map([[ITEM, "紅はるか"]]), partners: new Map() },
+    });
+    expect(snapshot.lines).toHaveLength(1);
+    expect(snapshot.lines![0]).toMatchObject({
+      kind: "merge",
+      name: "紅はるか",
+      quantity: "15.0000",
+      unitPrice: "167.0000",
+      amountExcludingTax: 2500,
+      memo: "まとめ",
+    });
+    expect(snapshot.lines!.some((l) => l.kind === "nested")).toBe(false);
+    expect(d).toEqual(before);
+  });
+
+  const mergedPayable = (deliveryA: string, deliveryB: string) => {
+    const one = () => [line({ quantity: "1.0000", lineAmount: 100 })];
+    const a = doc("P-202608-013", "2026-08-05", one(), { deliveryDate: deliveryA });
+    const b = doc("P-202608-014", "2026-08-06", one(), { deliveryDate: deliveryB });
+    const group = mergeGroup(
+      [a, b].map((x) => ({ documentId: x.id, lineId: x.lines[0].lineId })),
+      { displayDate: "2026-08-06" },
+    );
+    return build("payable", [a, b], { printLayout: { mergeGroups: [group], lineSpecs: [] } }).snapshot;
+  };
+
+  it("支払のマージの納品日は、メンバーで違えば空（Payable_merge_delivery_date_is_blank_when_members_differ）", () => {
+    const snapshot = mergedPayable("2026-08-08", "2026-08-09");
+    expect(snapshot.lines).toHaveLength(1);
+    expect(snapshot.lines![0].kind).toBe("merge");
+    expect(snapshot.lines![0].deliveryDate).toBeNull();
+  });
+
+  it("支払のマージの納品日は、メンバーで同じなら出す（Payable_merge_delivery_date_prints_when_members_match）", () => {
+    const snapshot = mergedPayable("2026-08-08", "2026-08-08");
+    expect(snapshot.lines).toHaveLength(1);
+    expect(snapshot.lines![0].kind).toBe("merge");
+    expect(snapshot.lines![0].deliveryDate).toBe("2026-08-08");
   });
 });
 
