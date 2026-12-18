@@ -26,6 +26,7 @@ export type EditorLine = LayoutLine & {
 export const editorLinesOf = (documents: readonly SourceDocument[]): EditorLine[] =>
   sortDocuments(documents).flatMap((d) => {
     const lines = [...d.lines].sort((a, b) => a.lineNo - b.lineNo);
+    // layoutLinesOf は渡した明細の順で 1 対 1 に返すので、添字 i は lines[i] と同じ明細
     return layoutLinesOf([{ ...d, lines }]).map((l, i) => ({
       ...l,
       documentNumber: d.documentNumber,
@@ -60,7 +61,27 @@ export type EditorRow =
       members: { line: EditorLine; cells: ReadCells }[];
     };
 
-const key = (x: { documentId: string; lineId: string }) => `${x.documentId}|${x.lineId}`;
+/** 明細を表の中で区別するキー（チェックの集合などに使う） */
+export const lineKey = (x: { documentId: string; lineId: string }) => `${x.documentId}|${x.lineId}`;
+const key = lineKey;
+
+/** 1 件目: チェックのある行のうち表でいちばん上の行（WinUI AnchorLine）。無ければ null */
+export const anchorOf = <L extends LayoutLine>(lines: readonly L[], checked: ReadonlySet<string>): L | null =>
+  lines.find((l) => checked.has(key(l))) ?? null;
+
+/** 選択肢。extra は基本の一覧に無く、保存済みの値だから足したもの */
+export type Choice = { id: string; name: string; extra: boolean };
+
+/**
+ * マージ行の品目・仕入先の選択肢（WinUI BuildItemBox・BuildPartnerBox）: 基本の一覧（extra でないもの）。今の値が無ければこの行にだけ先頭に足す
+ * （保存済みの値は extra の名前、新しく作ったグループは明細の名前）。null は足さない
+ */
+export function choicesFor(all: readonly Choice[], current: string | null, lineName: string | null): Choice[] {
+  const base = all.filter((c) => !c.extra);
+  if (current === null || base.some((c) => c.id === current)) return base;
+  const name = all.find((c) => c.id === current)?.name ?? lineName ?? "—";
+  return [{ id: current, name, extra: true }, ...base];
+}
 
 /** 単価 = 金額 ÷ 数量（整数円・四捨五入。数量 0 は 0）をカンマつきで */
 const unitPriceText = (quantity: Decimal, amount: number) =>
@@ -104,7 +125,8 @@ export function editorRows(lines: readonly EditorLine[], layout: PrintLayout): E
     const group = groupOf.get(key(line));
     if (!group) {
       const showSpec = showsSpec(layout, line);
-      rows.push({ kind: "line", line, showSpec, cells: cells(line, showSpec) });
+      // 規格を使わない区分は帳票と同じく規格を出さない（buildVersionContent の && usesSpecs）
+      rows.push({ kind: "line", line, showSpec, cells: cells(line, showSpec && line.usesSpecs) });
     } else if (!done.has(group)) {
       done.add(group);
       const members = group.members.map((m) => byKey.get(key(m))).filter((l) => l !== undefined);

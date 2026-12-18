@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { editorLinesOf, editorRows, type EditorLine } from "./print-layout-editor";
+import { anchorOf, choicesFor, editorLinesOf, editorRows, lineKey, type EditorLine } from "./print-layout-editor";
 import type { SourceDocument, SourceLine } from "./version-content";
 import type { PrintLayout } from "./version-snapshot";
 
@@ -16,6 +16,7 @@ const lineOf = (over: Partial<EditorLine> = {}): EditorLine => ({
   sourcePartnerId: null,
   unitPriceTaxMode: "exclusive",
   date: "2026-08-05",
+  usesSpecs: true,
   defaultShowSpec: true,
   documentNumber: "S-001",
   supplierName: "山田農園",
@@ -197,6 +198,7 @@ describe("editorLinesOf", () => {
       sourcePartnerId: "p",
       unitPriceTaxMode: "exclusive",
       date: "2093-01-09",
+      usesSpecs: true,
       defaultShowSpec: true,
       documentNumber: "S-001",
       supplierName: "山田農園",
@@ -207,5 +209,46 @@ describe("editorLinesOf", () => {
       amount: 2000,
     });
     expect([ls[1].quantity, ls[1].amount]).toEqual(["3.0000", 0]);
+  });
+});
+
+describe("規格を使わない区分の明細（帳票と同じ）", () => {
+  it("上書きが入でも名前に規格を付けない。内訳はいつも規格つき（WinUI と同じ）", () => {
+    const a = lineOf({ usesSpecs: false, defaultShowSpec: false });
+    const b = lineOf({ usesSpecs: false, defaultShowSpec: false });
+    const on: PrintLayout = {
+      mergeGroups: [],
+      lineSpecs: [{ documentId: a.documentId, lineId: a.lineId, showSpec: true }],
+    };
+    const [row] = editorRows([a], on);
+    if (row.kind !== "line") throw new Error("line row expected");
+    expect(row.cells.name).toBe("紅はるか");
+    const [merge] = editorRows([a, b], { mergeGroups: [groupOf([a, b])], lineSpecs: [] });
+    if (merge.kind !== "merge") throw new Error("merge row expected");
+    expect(merge.members.map((m) => m.cells.name)).toEqual(["紅はるか：2L", "紅はるか：2L"]);
+  });
+});
+
+describe("anchorOf", () => {
+  it("チェックのある行のうち表でいちばん上。無ければ null", () => {
+    const [a, b, c] = [lineOf(), lineOf(), lineOf()];
+    expect(anchorOf([a, b, c], new Set())).toBeNull();
+    expect(anchorOf([a, b, c], new Set([lineKey(c), lineKey(b)]))).toBe(b);
+  });
+});
+
+describe("choicesFor", () => {
+  const base = { id: "i1", name: "紅はるか", extra: false };
+  const suspended = { id: "i9", name: "休止品目", extra: true };
+  const all = [suspended, base];
+  it("今の値が基本の一覧にあれば基本の一覧だけ（保存済みで足した休止品目は他の行に出ない）", () => {
+    expect(choicesFor(all, "i1", null)).toEqual([base]);
+  });
+  it("今の値が保存済みで足した休止品目なら、その行にだけ先頭に足す", () => {
+    expect(choicesFor(all, "i9", "明細の名前")).toEqual([suspended, base]);
+  });
+  it("新しいグループの値が一覧に無ければ明細の名前で足す。null は足さない", () => {
+    expect(choicesFor(all, "i5", "新しい品目")).toEqual([{ id: "i5", name: "新しい品目", extra: true }, base]);
+    expect(choicesFor(all, null, null)).toEqual([base]);
   });
 });

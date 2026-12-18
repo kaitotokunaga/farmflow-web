@@ -3,7 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { describe, expect, test } from "vitest";
 
 import type { Db } from "@/platform/db/client";
-import { items, salesLines, settlementUnitVersions, settlementUnits } from "@/platform/db/schema";
+import { items, salesLines, settlementUnitVersions, settlementUnits, specs } from "@/platform/db/schema";
 import { CONFLICT_MESSAGE, NOT_FOUND_MESSAGE } from "@/platform/errors";
 import { insertSale, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
 import { seedCash, seedPurchase, settlementForm } from "@/testing/settlement-fixtures";
@@ -17,6 +17,7 @@ import { closeSettlementUnit } from "./close-settlement-unit";
 import { saveSettlementUnit } from "./save-settlement-unit";
 import { savePrintLayout } from "./save-print-layout";
 import { setDeliveryStatus } from "./set-delivery-status";
+import { voidSettlementUnit } from "./void-settlement-unit";
 
 const unitRow = async (db: Db, id: string) =>
   (await db.select().from(settlementUnits).where(eq(settlementUnits.id, id)))[0];
@@ -230,6 +231,89 @@ describe("savePrintLayout", () => {
         .returning({ id: items.id });
       const partnerId = await seedPartner(db, { name: "表示仕入先T" });
       expect(await save({ displayItemId: item.id, displayPartnerId: partnerId })).toEqual({ version: 2 });
+    });
+  });
+
+  test("取消済みの請求は拒否", async () => {
+    await withRollback(async (db) => {
+      const s = await setup(db);
+      await voidSettlementUnit(USER, { id: s.unitId, version: 1 }, db);
+      const { version } = await unitRow(db, s.unitId);
+      const layout = layoutOf(group(s, [member(s, s.sale.lineIds[0]), member(s, s.sale.lineIds[1])]));
+      await expect(savePrintLayout(USER, { id: s.unitId, version, layout }, db)).rejects.toThrow(NOT_FOUND_MESSAGE);
+    });
+  });
+
+  test("販売の明細が消えたメンバーは、保存済みにあれば日付やメモを変えて保存できる。保存済みに無いでたらめな明細は拒否", async () => {
+    await withRollback(async (db) => {
+      const s = await setup(db);
+      const g = group(s, [member(s, s.sale.lineIds[0]), member(s, s.sale.lineIds[1])]);
+      await savePrintLayout(USER, { id: s.unitId, version: 1, layout: layoutOf(g) }, db);
+      await db.delete(salesLines).where(eq(salesLines.id, s.sale.lineIds[1]));
+
+      const changed = { ...g, displayDate: "2093-01-20", memo: "消えた後" };
+      expect(await savePrintLayout(USER, { id: s.unitId, version: 2, layout: layoutOf(changed) }, db)).toEqual({
+        version: 3,
+      });
+      expect((await unitRow(db, s.unitId)).printLayout).toMatchObject({
+        mergeGroups: [{ displayDate: "2093-01-20", memo: "消えた後" }],
+      });
+
+      const forged = group(s, [member(s, s.sale.lineIds[0]), member(s, crypto.randomUUID())]);
+      await expect(
+        savePrintLayout(USER, { id: s.unitId, version: 3, layout: layoutOf(forged) }, db),
+      ).rejects.toMatchObject({ code: "rule_violation", message: "対象取引に無い明細はマージできません。" });
+    });
+  });
+
+  test("最新の版の明細: マージ行に表示日付・表示品目・表示仕入先・メモ、規格表示を切った行の名前から規格が消える", async () => {
+    await withRollback(async (db) => {
+      const c = await seedCategory(db, { usesSpecs: true, printSpecOnDocuments: true });
+      const [base] = await db.select({ itemId: specs.itemId }).from(specs).where(eq(specs.id, c.specId));
+      const [spec] = await db
+        .insert(specs)
+        .values({ itemId: base.itemId, name: "2L", isBase: false })
+        .returning({ id: specs.id });
+      const [item] = await db.select({ name: items.name }).from(items).where(eq(items.id, base.itemId));
+      const supplierName = `表示仕入先S-${crypto.randomUUID().slice(0, 8)}`;
+      const supplierId = await seedPartner(db, { name: supplierName });
+      const customerId = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      const lineIds = await insertSale(
+        db,
+        { documentNumber: `S-${crypto.randomUUID().slice(0, 8)}`, salesDate: "2093-01-10", customerId },
+        [0, 1, 2].map(() => ({ specId: spec.id, sourcePartnerId: supplierId, quantity: "1", unitPrice: "100" })),
+      );
+      const [{ documentId }] = await db
+        .select({ documentId: salesLines.documentId })
+        .from(salesLines)
+        .where(eq(salesLines.id, lineIds[0]));
+      const r = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "receivable", partnerId: customerId, documentIds: [documentId] }),
+        db,
+      );
+      const m = (lineId: string) => ({ documentId, lineId, specId: spec.id, sourcePartnerId: supplierId });
+      const layout: PrintLayout = {
+        mergeGroups: [
+          {
+            id: crypto.randomUUID(),
+            sortOrder: 0,
+            displayDate: "2093-01-15",
+            displayItemId: base.itemId,
+            displayPartnerId: supplierId,
+            memo: "まとめた",
+            showSpec: true,
+            members: [m(lineIds[0]), m(lineIds[1])],
+          },
+        ],
+        lineSpecs: [{ documentId, lineId: lineIds[2], showSpec: false }],
+      };
+      await savePrintLayout(USER, { id: r.id, version: 1, layout }, db);
+      const lines = settlementVersionSnapshot.parse((await versions(db, r.id)).at(-1)!.snapshot).lines!;
+      const merge = lines.find((l) => l.kind === "merge")!;
+      expect(merge).toMatchObject({ date: "2093-01-15", supplierName, memo: "まとめた" });
+      expect(merge.name).toBe(`${item.name}：2L`);
+      expect(lines.find((l) => l.kind === "line")!.name).toBe(item.name);
     });
   });
 });

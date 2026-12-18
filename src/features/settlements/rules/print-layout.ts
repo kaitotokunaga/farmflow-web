@@ -22,6 +22,8 @@ export type LayoutLine = {
   sourcePartnerId: string | null;
   unitPriceTaxMode: TaxMode;
   date: DateOnly;
+  /** 区分が規格を使うか。偽なら帳票は規格を出さない（buildVersionContent） */
+  usesSpecs: boolean;
   /** 区分の既定（usesSpecs && printSpecOnDocuments） */
   defaultShowSpec: boolean;
 };
@@ -37,12 +39,14 @@ export const layoutLinesOf = (documents: readonly SourceDocument[]): LayoutLine[
       sourcePartnerId: l.sourcePartnerId,
       unitPriceTaxMode: l.unitPriceTaxMode,
       date: d.date,
+      usesSpecs: l.usesSpecs,
       defaultShowSpec: l.usesSpecs && l.printSpecOnDocuments,
     })),
   );
 
 export const MERGE_NEEDS_TWO = "マージするには明細を2件以上選んでください。";
 export const MERGE_SAME_ITEM = "同じ単価税区分かつ同じ品目の明細だけマージできます。規格が違っても構いません。";
+export const DUPLICATE_GROUP = "同じマージが2つあります。";
 const MEMO_MAX = 2000;
 
 type MergeKey = Pick<LayoutLine, "itemId" | "unitPriceTaxMode">;
@@ -142,18 +146,26 @@ export function normalizeLayout(
 
 /**
  * 保存の検証（表示品目・表示仕入先の実在の確認はサーバー）。違反の文を返す。無ければ null。
- * 伝票が対象取引にあって明細が消えたメンバーは通す（数には入れ、品目・税区分は明細のあるメンバーだけで見る）
+ * 伝票が対象取引にあって明細が消えたメンバーは、保存済み（saved）に同じメンバーがあるときだけ通す
+ * （数には入れ、品目・税区分は明細のあるメンバーだけで見る）。保存済みにも無い明細は元から無いものとして拒否
  */
 export function layoutViolation(
   layout: PrintLayout,
   lines: readonly LayoutLine[],
   documentIds: readonly string[],
+  saved: PrintLayout,
 ): string | null {
   const byKey = new Map(lines.map((l) => [key(l), l]));
   const docs = new Set(documentIds);
+  const savedMembers = new Set(saved.mergeGroups.flatMap((g) => g.members.map(key)));
+  const known = (m: { documentId: string; lineId: string }) =>
+    docs.has(m.documentId) && (byKey.has(key(m)) || savedMembers.has(key(m)));
   const seen = new Set<string>();
+  const groupIds = new Set<string>();
   for (const g of layout.mergeGroups) {
-    if (g.members.some((m) => !docs.has(m.documentId))) return "対象取引に無い明細はマージできません。";
+    if (groupIds.has(g.id)) return DUPLICATE_GROUP;
+    groupIds.add(g.id);
+    if (!g.members.every(known)) return "対象取引に無い明細はマージできません。";
     if (g.members.length < 2) return MERGE_NEEDS_TWO;
     const ls = g.members.map((m) => byKey.get(key(m))).filter((l) => l !== undefined);
     if (ls.some((l) => !canMerge(ls[0], l))) return MERGE_SAME_ITEM;

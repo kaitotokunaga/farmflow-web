@@ -4,6 +4,7 @@ import {
   addMergeGroup,
   canCheck,
   canMerge,
+  DUPLICATE_GROUP,
   layoutLinesOf,
   layoutViolation,
   MERGE_NEEDS_TWO,
@@ -102,6 +103,7 @@ const lineOf = (over: Partial<LayoutLine> = {}): LayoutLine => ({
   sourcePartnerId: null,
   unitPriceTaxMode: "exclusive",
   date: "2026-08-05",
+  usesSpecs: true,
   defaultShowSpec: true,
   ...over,
 });
@@ -294,8 +296,8 @@ describe("normalizeLayout", () => {
 });
 
 describe("layoutViolation", () => {
-  const violation = (layout: PrintLayout, ls: readonly LayoutLine[], docs = docsOf(ls)) =>
-    layoutViolation(layout, ls, docs);
+  const violation = (layout: PrintLayout, ls: readonly LayoutLine[], docs = docsOf(ls), saved = EMPTY) =>
+    layoutViolation(layout, ls, docs, saved);
 
   const two = () => [lineOf(), lineOf()];
   const groupOf = (ls: readonly LayoutLine[], over: Partial<PrintLayout["mergeGroups"][number]> = {}) =>
@@ -370,20 +372,37 @@ describe("layoutViolation", () => {
       violation({ mergeGroups: [], lineSpecs: [{ documentId: newId(), lineId: newId(), showSpec: false }] }, ls),
     ).toBe("対象取引に無い明細の規格表示は変えられません。");
   });
-  it("伝票が対象取引にあって明細が消えたメンバーは通す（数に入れ、品目は明細のあるメンバーだけで見る）", () => {
+  it("伝票が対象取引にあって明細が消えたメンバーは、保存済みに同じメンバーがあれば通す（数に入れ、品目は明細のあるメンバーだけで見る）", () => {
     const a = lineOf();
+    const ghost = member(a.documentId, newId());
     const withGhost = group([
       { documentId: a.documentId, lineId: a.lineId, specId: a.specId, sourcePartnerId: null },
-      member(a.documentId, newId()),
+      ghost,
     ]);
-    expect(violation({ mergeGroups: [withGhost], lineSpecs: [] }, [a])).toBeNull();
+    const saved: PrintLayout = { mergeGroups: [group([member(a.documentId, a.lineId), ghost])], lineSpecs: [] };
+    expect(violation({ mergeGroups: [withGhost], lineSpecs: [] }, [a], docsOf([a]), saved)).toBeNull();
+    // 保存済みに無い（元から無い）明細は拒否
+    expect(violation({ mergeGroups: [withGhost], lineSpecs: [] }, [a])).toBe("対象取引に無い明細はマージできません。");
     // 別の伝票の id のメンバーは今までどおり拒否
     const foreign = group([member(a.documentId, a.lineId), member(newId(), newId())]);
     expect(violation({ mergeGroups: [foreign], lineSpecs: [] }, [a])).toBe("対象取引に無い明細はマージできません。");
     // 明細が全部消えた伝票も documentIds にあれば通す
     const gone = newId();
     const allGone = group([member(gone, newId()), member(gone, newId())]);
-    expect(violation({ mergeGroups: [allGone], lineSpecs: [] }, [a], [a.documentId, gone])).toBeNull();
+    expect(
+      violation({ mergeGroups: [allGone], lineSpecs: [] }, [a], [a.documentId, gone], {
+        mergeGroups: [allGone],
+        lineSpecs: [],
+      }),
+    ).toBeNull();
+  });
+
+  it("同じ id のグループが 2 つ", () => {
+    const [a, b, c, d] = [lineOf(), lineOf(), lineOf(), lineOf()];
+    const g = groupOf([a, b]);
+    expect(violation({ mergeGroups: [g, { ...groupOf([c, d]), id: g.id }], lineSpecs: [] }, [a, b, c, d])).toBe(
+      DUPLICATE_GROUP,
+    );
   });
 });
 
@@ -412,6 +431,7 @@ describe("layoutLinesOf", () => {
         sourcePartnerId: null,
         unitPriceTaxMode: "exclusive",
         date: "2093-01-10",
+        usesSpecs: true,
         defaultShowSpec: true,
       },
       {
@@ -422,6 +442,7 @@ describe("layoutLinesOf", () => {
         sourcePartnerId: null,
         unitPriceTaxMode: "exclusive",
         date: "2093-01-10",
+        usesSpecs: true,
         defaultShowSpec: false,
       },
       {
@@ -432,6 +453,7 @@ describe("layoutLinesOf", () => {
         sourcePartnerId: null,
         unitPriceTaxMode: "exclusive",
         date: "2093-01-09",
+        usesSpecs: false,
         defaultShowSpec: false,
       },
     ]);

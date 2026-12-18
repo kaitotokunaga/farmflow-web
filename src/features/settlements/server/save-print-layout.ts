@@ -45,12 +45,13 @@ export async function savePrintLayout(
     const documents = await readSourceDocuments(tx, unit.side, memberOf(unit.side, unit.id));
     const documentIds = documents.map((d) => d.id);
     const lines = layoutLinesOf(documents);
-    const violation = layoutViolation(input.layout, lines, documentIds);
+    const saved = parseLayout(unit.printLayout);
+    const violation = layoutViolation(input.layout, lines, documentIds, saved);
     if (violation !== null) throw new BusinessError("rule_violation", violation);
     if (!(await displayTargetsExist(tx, input.layout))) throw notFound();
 
     const layout = normalizeLayout(input.layout, lines, documentIds);
-    if (sameLayout(layout, normalizeLayout(parseLayout(unit.printLayout), lines, documentIds))) {
+    if (sameLayout(layout, normalizeLayout(saved, lines, documentIds))) {
       return { version: unit.version };
     }
     const version = await bumpVersion(tx, settlementUnits, unit.id, input.version);

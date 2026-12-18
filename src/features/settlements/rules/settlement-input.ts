@@ -213,5 +213,14 @@ export const SetDeliveryStatusInput = z.object({ id: Id, version: Version, to: z
 export type SetDeliveryStatusInput = z.infer<typeof SetDeliveryStatusInput>;
 
 /** 印刷内容調整の保存（請求だけ）。中身の検証と整えはサーバーが対象取引の明細で行う */
-export const SavePrintLayoutInput = z.object({ id: Id, version: Version, layout: printLayout });
+// 版の読みにも使う printLayout は変えず、入力にだけ上限を掛ける（大きすぎる入力で検証と保存を重くしない）
+export const SavePrintLayoutInput = z.object({
+  id: Id,
+  version: Version,
+  layout: printLayout.refine(
+    (l) =>
+      l.mergeGroups.length <= 500 && l.mergeGroups.every((g) => g.members.length <= 500) && l.lineSpecs.length <= 5000,
+    "印刷内容調整の行が多すぎます。",
+  ),
+});
 export type SavePrintLayoutInput = z.infer<typeof SavePrintLayoutInput>;

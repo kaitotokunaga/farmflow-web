@@ -11,6 +11,7 @@ import {
   normalizeTransferDueDate,
   partnerLockedMessage,
   payableWeightBlocked,
+  SavePrintLayoutInput,
   SaveSettlementUnitInput,
   SELECTION_CHANGED_MESSAGE,
 } from "./settlement-input";
@@ -222,5 +223,36 @@ describe("入出金まわりの文言", () => {
   it("partnerLockedMessage は取引先を変えられない", () => {
     expect(partnerLockedMessage("receivable")).toBe("入金・相殺・繰越のある請求は、得意先を変えられません。");
     expect(partnerLockedMessage("payable")).toBe("出金・相殺・繰越のある支払は、仕入先を変えられません。");
+  });
+});
+
+describe("印刷内容調整の入力の上限（SavePrintLayoutInput）", () => {
+  let seq = 0;
+  const id = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
+  const memberOf = () => ({ documentId: DOC, lineId: id(), specId: SPEC, sourcePartnerId: null });
+  const group = (members: number) => ({
+    id: id(),
+    sortOrder: 0,
+    displayDate: null,
+    displayItemId: null,
+    displayPartnerId: null,
+    memo: null,
+    showSpec: false,
+    members: Array.from({ length: members }, memberOf),
+  });
+  const input = (mergeGroups: ReturnType<typeof group>[], lineSpecs = 0) => ({
+    id: PARTNER,
+    version: 1,
+    layout: {
+      mergeGroups,
+      lineSpecs: Array.from({ length: lineSpecs }, () => ({ documentId: DOC, lineId: id(), showSpec: false })),
+    },
+  });
+  it("グループ 500・メンバー 500・規格表示 5000 までは通り、超えると落ちる", () => {
+    expect(SavePrintLayoutInput.safeParse(input([group(500)], 5000)).success).toBe(true);
+    expect(SavePrintLayoutInput.safeParse(input(Array.from({ length: 500 }, () => group(2)))).success).toBe(true);
+    expect(SavePrintLayoutInput.safeParse(input(Array.from({ length: 501 }, () => group(2)))).success).toBe(false);
+    expect(SavePrintLayoutInput.safeParse(input([group(501)])).success).toBe(false);
+    expect(SavePrintLayoutInput.safeParse(input([], 5001)).success).toBe(false);
   });
 });

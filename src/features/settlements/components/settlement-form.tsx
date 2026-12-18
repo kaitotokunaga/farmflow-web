@@ -695,7 +695,7 @@ function SettlementFormBody({
       </section>
 
       <section aria-label="対象取引" className="flex flex-col gap-2 rounded-xl border bg-card p-4">
-        <div className="flex items-center">
+        <div className="flex flex-wrap items-center gap-y-2">
           <h3 className="flex-1 font-semibold">対象取引</h3>
           {side === "receivable" && unit && (
             <>
