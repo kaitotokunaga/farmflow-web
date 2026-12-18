@@ -147,11 +147,6 @@
 
 /* ---- 帳票（請求書・支払明細書）。.print-sheet の下だけに効く。画面のテーマのトークンは使わない（印刷 A 設計 §6.3・仮決定 7）----
    寸法は WinUI の紙（SettlementPrintLayout.cs の XAML）の DIP を mm・pt に直した値（1 DIP = 1/96 in = 0.2646mm = 0.75pt）。罫線の 1px も 1 DIP */
-@page {
-  size: A4;
-  margin: 12.7mm; /* 48 DIP */
-}
-
 .print-sheet {
   --print-primary: #87435c; /* タイトル・金額のラベル・強調 */
   --print-table-header: #ab5d7b; /* 表の見出し */
@@ -297,6 +292,10 @@
 }
 .print-sheet .ps-table > :first-child > tr:first-child > * {
   border-top-width: 1px;
+}
+/* 見出しだけがページの末尾に残らないように */
+.print-sheet .ps-items thead {
+  break-inside: avoid;
 }
 .print-sheet .ps-table th {
   background: var(--print-table-header);

@@ -12,6 +12,9 @@ const INNER_HEIGHT_PX = (271.6 * 96) / 25.4;
 const PAGE_NUMBER_CSS =
   '@page { @bottom-center { content: counter(page) " / " counter(pages); font-size: 10pt; vertical-align: bottom; padding-bottom: 3.18mm } }';
 
+// URL を直接開いたタブでは window.close() が黙って無視されるので、戻れるなら戻る
+const closeTab = () => (window.history.length > 1 ? window.history.back() : window.close());
+
 export function PrintToolbar() {
   const [paged, setPaged] = useState<boolean | null>(null);
   useEffect(() => {
@@ -37,7 +40,7 @@ export function PrintToolbar() {
         <Button type="button" onClick={() => window.print()}>
           印刷
         </Button>
-        <Button type="button" variant="outline" onClick={() => window.close()}>
+        <Button type="button" variant="outline" onClick={closeTab}>
           閉じる
         </Button>
       </div>

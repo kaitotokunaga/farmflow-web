@@ -187,8 +187,9 @@ export function PrintSheet({ document: doc, images }: { document: PrintDocument;
                   <td />
                 </tr>
               ) : (
-                doc.tax.rows.map((r) => (
-                  <tr key={r.label}>
+                // 同じ税率で名称の違うバケットは label が重なるので順番で
+                doc.tax.rows.map((r, i) => (
+                  <tr key={i}>
                     <td>{r.label}</td>
                     <td className="ps-num">{r.base}</td>
                     <td className="ps-num">{r.tax}</td>

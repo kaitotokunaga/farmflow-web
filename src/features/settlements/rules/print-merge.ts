@@ -2,7 +2,7 @@
 //       WinUI 版 SettlementPrintAssembler.BuildPrintLines・ToMergeLine・SettlementPrintMergeService.MergedItemText と同じ結果。内訳（nested）は作らない
 import { Decimal } from "@/core/decimal";
 import { roundQuotient } from "@/core/money-rounding";
-import { isNullOrWhiteSpace } from "@/core/strings";
+import { compareOrdinal, isNullOrWhiteSpace } from "@/core/strings";
 
 import type { Side } from "./settlement-close";
 import type { PrintLayout, PrintLine } from "./version-snapshot";
@@ -110,13 +110,12 @@ export function applyMerges(
   }
 
   const MAX = "9999-12-31";
-  const ordinal = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   return lines
     .map((line, index) => ({ line, index }))
     .sort(
       (x, y) =>
-        ordinal(x.line.date ?? MAX, y.line.date ?? MAX) ||
-        ordinal(x.line.documentNumber ?? "", y.line.documentNumber ?? "") ||
+        compareOrdinal(x.line.date ?? MAX, y.line.date ?? MAX) ||
+        compareOrdinal(x.line.documentNumber ?? "", y.line.documentNumber ?? "") ||
         x.index - y.index,
     )
     .map((x) => x.line);

@@ -29,8 +29,13 @@ describe("getPrintDocument", () => {
     await withRollback(async (db) => {
       const s = await seedOffsetParties(db);
       const R = await s.receivable("100");
+      const secret = "社外秘のメモ-print";
+      await db.update(settlementUnits).set({ internalMemo: secret }).where(eq(settlementUnits.id, R));
       const row = await unitRow(db, R);
       const doc = okDoc(await getPrintDocument("receivable", R, db));
+      // 内部メモは帳票のどこにも出さない
+      expect(doc.remarks).not.toContain(secret);
+      expect(JSON.stringify(doc)).not.toContain(secret);
       expect(doc.title).toBe("請求書");
       expect(doc.amount).toEqual({ label: "ご請求金額（税込）", value: "¥10,000" });
       expect(doc.tables).toHaveLength(1);
@@ -111,6 +116,29 @@ describe("getPrintDocument", () => {
       expect(doc.offsetTotals).toEqual([
         { label: "入金繰越額", value: "-¥800" },
         { label: "請求額", value: "¥700", final: true },
+      ]);
+      expect(doc.amount.value).toBe("¥700");
+    });
+  });
+
+  test("支払: 出金日より後の充当だけ支払繰越額。入金繰越額は出さず、支払額から引く", async () => {
+    await withRollback(async (db) => {
+      const s = await seedOffsetParties(db);
+      const P = await s.payable("15", undefined, { issueDate: "2098-01-12" });
+      await seedCash(db, {
+        side: "payable",
+        partnerId: s.partnerId,
+        amount: 1000,
+        entryDate: "2098-08-15",
+        unitId: P,
+        allocated: 800,
+        allocationDate: "2098-08-20",
+      });
+      await seedCash(db, { side: "payable", partnerId: s.partnerId, amount: 300, entryDate: "2098-08-20", unitId: P });
+      const doc = okDoc(await getPrintDocument("payable", P, db));
+      expect(doc.offsetTotals).toEqual([
+        { label: "支払繰越額", value: "-¥800" },
+        { label: "支払額", value: "¥700", final: true },
       ]);
       expect(doc.amount.value).toBe("¥700");
     });

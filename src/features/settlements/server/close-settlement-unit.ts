@@ -7,6 +7,7 @@ import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
 
 import { AMOUNT_TOO_LARGE_MESSAGE } from "@/core/document-amounts";
 import type { Overpay } from "@/core/overpay";
+import { isNullOrWhiteSpace } from "@/core/strings";
 import type { Db } from "@/platform/db/client";
 import {
   carryovers,
@@ -342,7 +343,7 @@ async function readDisplayNames(db: Db, layout: PrintLayout): Promise<DisplayNam
   const itemIds = ids((g) => g.displayItemId);
   const partnerIds = ids((g) => g.displayPartnerId);
   const named = (rows: { id: string; name: string }[]) =>
-    new Map(rows.filter((r) => r.name.trim() !== "").map((r) => [r.id, r.name]));
+    new Map(rows.filter((r) => !isNullOrWhiteSpace(r.name)).map((r) => [r.id, r.name]));
   return {
     items: named(
       itemIds.length

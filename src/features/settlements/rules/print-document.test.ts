@@ -643,18 +643,7 @@ describe("明細表", () => {
   it("明細が 1 行も無ければ「対象取引の明細はありません。」と税ごと計算は空（Review Focus 3）", () => {
     const doc = build();
     expect(doc.tables).toEqual([]);
-    expect(doc.emptyItems?.message).toBe("対象取引の明細はありません。");
-    expect(doc.emptyItems?.columns.map((c) => c.label)).toEqual([
-      "日付",
-      "仕入先",
-      "内容",
-      "数量",
-      "単位",
-      "単価（税抜）",
-      "税率",
-      "金額（税抜）",
-      "備考",
-    ]);
+    expect(doc.emptyItems).toEqual({ message: "対象取引の明細はありません。" });
     expect(doc.tax.rows).toEqual([]);
     expect(build({ lines: [line()] }).emptyItems).toBeNull();
   });

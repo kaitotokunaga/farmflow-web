@@ -513,6 +513,7 @@ function SettlementFormBody({
                 }
               >
                 {printLabel(side)}
+                <span className="sr-only">（新しいタブで開きます）</span>
               </Button>
             )}
           </>

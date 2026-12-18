@@ -4,6 +4,7 @@ import "server-only";
 
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
+import { compareOrdinal } from "@/core/strings";
 import { getCompanyPrintProfile } from "@/features/masters";
 import { getDb, type Db } from "@/platform/db/client";
 import { carryovers, cashAllocations, partners, settlementUnitVersions, settlementUnits } from "@/platform/db/schema";
@@ -25,9 +26,6 @@ export type PrintDocumentResult =
   /** 最新の版に lines が無い（旧のリビジョンの列だけの版） */
   | { status: "no_lines" };
 
-// C# の string.CompareOrdinal（UTF-16 コード単位の順）
-const ordinal = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-
 /** 生きている相殺の相手の番号（trim・空を除く・重複なし・序数順。WinUI CollectOffsetCounterpartUnitNumbers） */
 async function readOffsetCounterpartNumbers(db: Db, unitId: string): Promise<string[]> {
   const ids = (await readLiveOffsets(db, [unitId])).map((o) =>
@@ -40,7 +38,7 @@ async function readOffsetCounterpartNumbers(db: Db, unitId: string): Promise<str
     .where(inArray(settlementUnits.id, ids));
   const numberOf = new Map(rows.map((r) => [r.id, r.unitNumber.trim()]));
   // 並べ替える前は相殺の順（日付 → id）。DB の行の順に頼らない
-  return [...new Set(ids.map((id) => numberOf.get(id) ?? "").filter((n) => n !== ""))].sort(ordinal);
+  return [...new Set(ids.map((id) => numberOf.get(id) ?? "").filter((n) => n !== ""))].sort(compareOrdinal);
 }
 
 /**

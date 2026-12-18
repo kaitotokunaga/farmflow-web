@@ -2,7 +2,7 @@
 //       構成と出す条件は WinUI 版 SettlementPrintHtml.Build、登録番号と印鑑は SettlementPrintAssembler と同じ。描く側は書式を決めない
 import { Decimal, formatN0 } from "@/core/decimal";
 import type { DateOnly } from "@/core/primitives";
-import { isNullOrWhiteSpace } from "@/core/strings";
+import { compareOrdinal, isNullOrWhiteSpace } from "@/core/strings";
 
 import {
   amountColumnHeader,
@@ -113,7 +113,7 @@ export type PrintDocument = {
   /** 外税 → 内税。行の無い表は入れない */
   tables: { title: string | null; columns: Column[]; rows: Partial<Record<ColumnKey, string>>[] }[];
   /** 行が 1 つも無いとき */
-  emptyItems: { columns: Column[]; message: string } | null;
+  emptyItems: { message: string } | null;
   reducedNote: string | null;
   /** rows が空なら描く側は「—」を 1 行 */
   tax: { headers: [string, string, string]; rows: { label: string; base: string; tax: string }[] };
@@ -152,8 +152,6 @@ const plainDecimal = (s: string) => {
   const d = Decimal.parse(s);
   return d.formatMaxFraction(d.scale);
 };
-// C# の string.CompareOrdinal（UTF-16 コード単位の順）
-const ordinal = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 function seal(input: PrintDocumentInput): { path: string; sizeMm: number } | null {
   const c = input.company;
@@ -233,7 +231,7 @@ export function buildPrintDocument(input: PrintDocumentInput): PrintDocument {
 
   const taxMode = resolveTaxBucketDisplayMode(allLines.map((l) => l.unitPriceTaxMode));
   const buckets = [...snapshot.taxBuckets].sort(
-    (x, y) => Decimal.parse(y.ratePercent).compare(Decimal.parse(x.ratePercent)) || ordinal(x.name, y.name),
+    (x, y) => Decimal.parse(y.ratePercent).compare(Decimal.parse(x.ratePercent)) || compareOrdinal(x.name, y.name),
   );
 
   const hasOffsetRows =
@@ -298,10 +296,7 @@ export function buildPrintDocument(input: PrintDocumentInput): PrintDocument {
       seal: seal(input),
     },
     tables,
-    emptyItems:
-      allLines.length === 0
-        ? { columns: columns(side, includeDeliveryDate, "exclusive"), message: "対象取引の明細はありません。" }
-        : null,
+    emptyItems: allLines.length === 0 ? { message: "対象取引の明細はありません。" } : null,
     reducedNote: allLines.some(isReducedTaxRate) ? "※は軽減税率（8%）対象" : null,
     tax: {
       headers: ["税率区分", taxBucketAmountHeader(taxMode), "消費税"],

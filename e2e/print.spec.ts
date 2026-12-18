@@ -1,6 +1,9 @@
 // 責務: 請求書・支払明細書の帳票（印刷 A）の主要フロー（詳細のボタンから新しいタブで帳票 → <title>・文言・金額・表の見た目 →
-//       印刷の媒体で帯が消え PDF は 1 ページ、明細の多い請求は 2 ページ以上でページ番号を差し込む、未保存の変更では押せない、
+//       印刷の媒体で帯が消え PDF は 1 ページ、明細の多い請求は 2 ページ以上で各ページに表の見出しとページ番号、
+//       請求の id で支払明細書は 404、未保存の変更では押せない、
 //       清算重量未確定の支払は知らせだけで帳票を開かず、URL を直接開いても帳票でなく同じ文言、スマホの幅でも紙は縮まない）
+import { inflateSync } from "node:zlib";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import { logIn, requireE2eUser } from "./log-in";
@@ -28,6 +31,23 @@ function pdfPages(pdf: Buffer) {
   const count = s.match(/\/Type\s*\/Pages\b[^>]*?\/Count\s+(\d+)/)?.[1];
   return count ? Number(count) : (s.match(/\/Type\s*\/Page\b(?!s)/g) ?? []).length;
 }
+
+/** PDF の各ページの内容（/Kids の順に /Contents の stream を展開）。Chromium の PDF の形（object stream を使わない）に頼る */
+function pdfPageContents(pdf: Buffer) {
+  const s = pdf.toString("latin1");
+  const obj = (id: string) => {
+    const start = s.search(new RegExp(`\\b${id} 0 obj\\b`));
+    return { start, text: s.slice(start, s.indexOf("endobj", start)) };
+  };
+  const kids = [...s.match(/\/Type \/Pages\b[^]*?\/Kids \[([^\]]*)\]/)![1].matchAll(/(\d+) 0 R/g)].map((m) => m[1]);
+  return kids.map((kid) => {
+    const contents = obj(obj(kid).text.match(/\/Contents (\d+) 0 R/)![1]);
+    const head = contents.text.match(/^[^]*?>>\s*stream\r?\n/)![0];
+    const start = contents.start + head.length;
+    return inflateSync(pdf.subarray(start, start + Number(head.match(/\/Length (\d+)/)![1]))).toString("latin1");
+  });
+}
+const textRuns = (content: string) => (content.match(/\bBT\b/g) ?? []).length;
 
 /** 印刷の媒体にして、紙の高さを測り終えてから PDF にする（測る前だとページ番号の差し込みが決まっていない） */
 async function printPdf(page: Page) {
@@ -110,7 +130,7 @@ test("請求書: ［請求書を印刷］で新しいタブに帳票 → 題・�
   });
 });
 
-test("明細の多い請求: PDF は 2 ページ以上で、ページ番号を差し込む", async ({ page }) => {
+test("明細の多い請求: PDF は 2 ページ以上で、各ページに表の見出しとページ番号", async ({ page }) => {
   test.setTimeout(420_000);
   await logIn(page);
   const s = await seed(page);
@@ -122,6 +142,30 @@ test("明細の多い請求: PDF は 2 ページ以上で、ページ番号を�
   const pdf = await printPdf(page);
   await expect(page.locator("style[data-page-number]")).toHaveCount(1);
   expect(pdfPages(pdf)).toBeGreaterThanOrEqual(2);
+
+  await test.step("どのページにも表の見出し（地の #AB5D7B）が描かれ、ページ番号は各ページに文字として足される", async () => {
+    const withNumber = pdfPageContents(pdf);
+    // 見出しの地の塗り（Chromium の PDF は rg を小数 4 桁で書く）。2 ページ目は明細の行だけなので、ここに出るのは繰り返した見出し
+    for (const c of withNumber) expect(c).toMatch(/\.6706 \.3647 \.4824 rg/);
+    await page.evaluate(() => document.querySelector("style[data-page-number]")?.remove());
+    const without = pdfPageContents(await page.pdf({ preferCSSPageSize: true }));
+    expect(without).toHaveLength(withNumber.length);
+    withNumber.forEach((c, i) => expect(textRuns(c)).toBeGreaterThan(textRuns(without[i])));
+  });
+});
+
+test("請求の id で支払明細書の帳票を開くと 404（帳票は出さない）", async ({ page }) => {
+  test.setTimeout(300_000);
+  await logIn(page);
+  const s = await seed(page);
+  await createSales(page, s);
+  const invoice = await createInvoice(page, s.customer, await page.getByLabel("販売番号").inputValue());
+  const id = invoice.url.match(/[0-9a-f-]{36}/)![0];
+
+  const res = await page.goto(`/payments/${id}/print`);
+  expect(res?.status()).toBe(404);
+  await expect(page.locator(".print-sheet")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "支払明細書" })).toHaveCount(0);
 });
 
 test("清算重量未確定の支払: ［支払明細書を印刷］は知らせだけで帳票を開かず、URL を直接開いても帳票でなく同じ文言", async ({
