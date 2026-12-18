@@ -1,7 +1,150 @@
-// 責務: 請求／支払の印刷調整（マージのグループ・規格表示の上書き）から、対象取引から外れた伝票とマージ済みの行を落とす。WinUI 版 SettlementPrintMergeService.Prune・PruneLineSpecs と同じ結果
-import type { PrintLayout } from "./version-snapshot";
+// 責務: 請求／支払の印刷調整（マージのグループ・規格表示の上書き）の操作・検証・保存の形と、対象取引から外れた伝票とマージ済みの行を落とす。
+//       WinUI 版 SettlementPrintMergeService（CanMergeSameItem・Prune・PruneLineSpecs・ShowsSpec）・SettlementPrintMergeEditor の操作と同じ結果
+import type { TaxMode } from "@/core/document-amounts";
+import type { DateOnly } from "@/core/primitives";
+import { isNullOrWhiteSpace } from "@/core/strings";
+
+import { printLayout, type PrintLayout } from "./version-snapshot";
+
+type Group = PrintLayout["mergeGroups"][number];
+type LineSpec = PrintLayout["lineSpecs"][number];
 
 const key = (x: { documentId: string; lineId: string }) => `${x.documentId}|${x.lineId}`;
+
+/** 対象取引の明細（印刷調整に要る値だけ） */
+export type LayoutLine = {
+  documentId: string;
+  lineId: string;
+  /** 品目なし（切替で入りうる）は null。マージできない */
+  itemId: string | null;
+  specId: string;
+  sourcePartnerId: string | null;
+  unitPriceTaxMode: TaxMode;
+  date: DateOnly;
+  /** 区分の既定（usesSpecs && printSpecOnDocuments） */
+  defaultShowSpec: boolean;
+};
+
+export const MERGE_NEEDS_TWO = "マージするには明細を2件以上選んでください。";
+export const MERGE_SAME_ITEM = "同じ単価税区分かつ同じ品目の明細だけマージできます。規格が違っても構いません。";
+const MEMO_MAX = 2000;
+
+type MergeKey = Pick<LayoutLine, "itemId" | "unitPriceTaxMode">;
+
+/** 品目があり、同じ品目かつ同じ単価税区分（規格は違ってよい） */
+export const canMerge = (a: MergeKey, b: MergeKey): boolean =>
+  a.itemId !== null && a.itemId === b.itemId && a.unitPriceTaxMode === b.unitPriceTaxMode;
+
+/** まだチェックが無ければ品目のある行、あれば anchor（チェックのある行のうち表でいちばん上）と canMerge の行 */
+export const canCheck = (line: LayoutLine, anchor: LayoutLine | null): boolean =>
+  line.itemId !== null && (anchor === null || canMerge(anchor, line));
+
+const newest = (dates: readonly DateOnly[]) => dates.reduce((a, b) => (a > b ? a : b));
+
+/** selected は表の順。成功は新しいグループを足し、メンバーの lineSpecs を捨てた layout */
+export function addMergeGroup(
+  layout: PrintLayout,
+  selected: readonly LayoutLine[],
+  newId: string,
+): { ok: true; layout: PrintLayout } | { ok: false; message: string } {
+  if (selected.length < 2) return { ok: false, message: MERGE_NEEDS_TWO };
+  const [first] = selected;
+  if (selected.some((l) => !canMerge(first, l))) return { ok: false, message: MERGE_SAME_ITEM };
+  const group: Group = {
+    id: newId,
+    sortOrder: layout.mergeGroups.length,
+    displayDate: newest(selected.map((l) => l.date)),
+    displayItemId: first.itemId,
+    displayPartnerId: first.sourcePartnerId,
+    memo: null,
+    showSpec: first.defaultShowSpec,
+    members: selected.map((l) => ({
+      documentId: l.documentId,
+      lineId: l.lineId,
+      specId: l.specId,
+      sourcePartnerId: l.sourcePartnerId,
+    })),
+  };
+  const merged = new Set(selected.map(key));
+  return {
+    ok: true,
+    layout: {
+      mergeGroups: [...layout.mergeGroups, group],
+      lineSpecs: layout.lineSpecs.filter((s) => !merged.has(key(s))),
+    },
+  };
+}
+
+export const removeMergeGroup = (layout: PrintLayout, groupId: string): PrintLayout => ({
+  ...layout,
+  mergeGroups: layout.mergeGroups.filter((g) => g.id !== groupId),
+});
+
+/** 上書きが無ければ区分の既定 */
+export const showsSpec = (layout: PrintLayout, line: LayoutLine): boolean =>
+  layout.lineSpecs.find((s) => key(s) === key(line))?.showSpec ?? line.defaultShowSpec;
+
+/** 既定と同じなら上書きを消し、違えば置く（あれば位置を保って置き換える） */
+export function setLineShowSpec(layout: PrintLayout, line: LayoutLine, showSpec: boolean): PrintLayout {
+  const k = key(line);
+  if (showSpec === line.defaultShowSpec) return { ...layout, lineSpecs: layout.lineSpecs.filter((s) => key(s) !== k) };
+  const spec: LineSpec = { documentId: line.documentId, lineId: line.lineId, showSpec };
+  const exists = layout.lineSpecs.some((s) => key(s) === k);
+  return {
+    ...layout,
+    lineSpecs: exists ? layout.lineSpecs.map((s) => (key(s) === k ? spec : s)) : [...layout.lineSpecs, spec],
+  };
+}
+
+/**
+ * 保存の形: 明細に無いメンバーを落とし、メンバーの specId・sourcePartnerId を明細から入れ直す。メモは trim して空なら null。
+ * 規格表示は既定と違うものだけを明細の順に残す。最後に pruneLayout（2 件未満のグループを消し、並びを振り直す）
+ */
+export function normalizeLayout(layout: PrintLayout, lines: readonly LayoutLine[]): PrintLayout {
+  const byKey = new Map(lines.map((l) => [key(l), l]));
+  const mergeGroups = layout.mergeGroups.map((g) => ({
+    ...g,
+    memo: isNullOrWhiteSpace(g.memo) ? null : g.memo.trim(),
+    members: g.members.flatMap((m) => {
+      const l = byKey.get(key(m));
+      return l
+        ? [{ documentId: l.documentId, lineId: l.lineId, specId: l.specId, sourcePartnerId: l.sourcePartnerId }]
+        : [];
+    }),
+  }));
+  const lineSpecs = lines.flatMap((l): LineSpec[] => {
+    const show = showsSpec(layout, l);
+    return show === l.defaultShowSpec ? [] : [{ documentId: l.documentId, lineId: l.lineId, showSpec: show }];
+  });
+  return pruneLayout({ mergeGroups, lineSpecs }, [...new Set(lines.map((l) => l.documentId))]);
+}
+
+/** 保存の検証（表示品目・表示仕入先の実在の確認はサーバー）。違反の文を返す。無ければ null */
+export function layoutViolation(layout: PrintLayout, lines: readonly LayoutLine[]): string | null {
+  const byKey = new Map(lines.map((l) => [key(l), l]));
+  const seen = new Set<string>();
+  for (const g of layout.mergeGroups) {
+    const members = g.members.map((m) => byKey.get(key(m)));
+    if (members.some((l) => l === undefined)) return "対象取引に無い明細はマージできません。";
+    const ls = members as LayoutLine[];
+    if (ls.length < 2) return MERGE_NEEDS_TWO;
+    if (ls.some((l) => !canMerge(ls[0], l))) return MERGE_SAME_ITEM;
+    for (const l of ls) {
+      if (seen.has(key(l))) return "同じ明細を2つのマージに入れることはできません。";
+      seen.add(key(l));
+    }
+    if ((g.memo?.length ?? 0) > MEMO_MAX) return `メモは ${MEMO_MAX} 文字以内で入力してください。`;
+  }
+  for (const s of layout.lineSpecs) {
+    if (!byKey.has(key(s))) return "対象取引に無い明細の規格表示は変えられません。";
+    if (seen.has(key(s))) return "マージした明細の規格表示は変えられません。";
+  }
+  return null;
+}
+
+// jsonb から読んだ値はキーの並びが変わるので、zod で形の順にそろえてから比べる
+export const sameLayout = (a: PrintLayout, b: PrintLayout): boolean =>
+  JSON.stringify(printLayout.parse(a)) === JSON.stringify(printLayout.parse(b));
 
 /** 外した伝票のメンバーと重なるメンバーを落とし、2 つ未満のグループを消して並びを振り直す。規格表示はマージ済みの行と外した伝票の行を落とし、同じ行は最後の 1 つ */
 export function pruneLayout(layout: PrintLayout, documentIds: readonly string[]): PrintLayout {
@@ -19,7 +162,7 @@ export function pruneLayout(layout: PrintLayout, documentIds: readonly string[])
 
   const merged = new Set(mergeGroups.flatMap((g) => g.members.map(key)));
   // C# の GroupBy(...).Select(g => g.Last()): 同じ行は最後の値、並びは初出の順（Map の set は位置を保つ）
-  const last = new Map<string, PrintLayout["lineSpecs"][number]>();
+  const last = new Map<string, LineSpec>();
   for (const s of layout.lineSpecs) if (allowed.has(s.documentId) && !merged.has(key(s))) last.set(key(s), s);
   return { mergeGroups, lineSpecs: [...last.values()] };
 }

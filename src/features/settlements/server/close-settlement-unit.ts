@@ -101,6 +101,8 @@ export async function readSourceDocuments(db: Db, side: Side, where: SQL | undef
   const docIds = docs.map((d) => d.id);
 
   const common = {
+    itemId: items.id,
+    specId: specs.id,
     itemName: items.name,
     specName: visibleSpecName,
     usesSpecs: itemCategories.usesSpecs,
@@ -116,6 +118,7 @@ export async function readSourceDocuments(db: Db, side: Side, where: SQL | undef
             documentId: salesLines.documentId,
             lineId: salesLines.id,
             lineNo: salesLines.lineNo,
+            sourcePartnerId: salesLines.sourcePartnerId,
             quantity: salesLines.quantity,
             grossQuantity: sql<string | null>`NULL`,
             unitPrice: salesLines.unitPrice,
@@ -139,6 +142,7 @@ export async function readSourceDocuments(db: Db, side: Side, where: SQL | undef
             documentId: purchaseLines.documentId,
             lineId: purchaseLines.id,
             lineNo: purchaseLines.lineNo,
+            sourcePartnerId: purchaseLines.partnerId,
             quantity: purchaseLines.quantity,
             grossQuantity: purchaseLines.grossQuantity,
             unitPrice: purchaseLines.unitPrice,

@@ -10,11 +10,14 @@ import {
   cashAllocations,
   cashEntries,
   items,
+  purchaseDocuments,
   purchaseLines,
   roundingRules,
+  salesDocuments,
   salesLines,
   settlementUnitVersions,
   settlementUnits,
+  specs,
 } from "@/platform/db/schema";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 import { insertSale, lineForm, purchaseForm, seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
@@ -24,7 +27,7 @@ import { withRollback } from "@/testing/with-rollback";
 
 import { settlementVersionSnapshot } from "../rules/version-snapshot";
 import { readPartnerBalance, writeSettlementState } from "./cash-state";
-import { closeSettlementUnit } from "./close-settlement-unit";
+import { closeSettlementUnit, readSourceDocuments } from "./close-settlement-unit";
 import { saveSettlementUnit } from "./save-settlement-unit";
 import { lockSettlementScope } from "./settlement-scope";
 import { setDeliveryStatus } from "./set-delivery-status";
@@ -207,6 +210,26 @@ describe("closeSettlementUnit", () => {
         amountExcludingTax: 2500,
         memo: "まとめ",
       });
+    });
+  });
+
+  test("readSourceDocuments は明細の品目・規格・仕入先の id を返す（請求は販売の仕入先、支払は仕入の取引先）", async () => {
+    await withRollback(async (db) => {
+      const s = await setup(db);
+      const [{ itemId }] = await db.select({ itemId: specs.itemId }).from(specs).where(eq(specs.id, s.c.specId));
+      const customerId = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      const [lineId] = await insertSale(
+        db,
+        { documentNumber: `S-${crypto.randomUUID().slice(0, 8)}`, salesDate: "2093-01-10", customerId },
+        [{ specId: s.c.specId, sourcePartnerId: s.partnerId, quantity: "1" }],
+      );
+      const [sale] = await db.select({ id: salesLines.documentId }).from(salesLines).where(eq(salesLines.id, lineId));
+      const [sold] = await readSourceDocuments(db, "receivable", eq(salesDocuments.id, sale.id));
+      expect(sold.lines[0]).toMatchObject({ lineId, itemId, specId: s.c.specId, sourcePartnerId: s.partnerId });
+
+      const p = await seedPurchase(db, s.c, { partnerId: s.partnerId });
+      const [bought] = await readSourceDocuments(db, "payable", eq(purchaseDocuments.id, p.id));
+      expect(bought.lines[0]).toMatchObject({ itemId, specId: s.c.specId, sourcePartnerId: s.partnerId });
     });
   });
 

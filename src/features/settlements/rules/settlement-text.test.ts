@@ -43,6 +43,9 @@ const taxCategories: TaxCategoryRates[] = [
 const line = (over: Partial<SourceLine> = {}): SourceLine => ({
   lineId: "00000000-0000-4000-8000-000000000011",
   lineNo: 1,
+  itemId: "00000000-0000-4000-8000-0000000000f1",
+  specId: "00000000-0000-4000-8000-0000000000f2",
+  sourcePartnerId: null,
   itemName: "紅はるか",
   specName: "2L",
   usesSpecs: true,

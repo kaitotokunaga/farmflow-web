@@ -4,7 +4,8 @@ import type { DateOnly } from "@/core/primitives";
 
 import type { CloseResult } from "./settlement-close";
 import type { AdjustmentLine } from "./settlement-input";
-import { printLayout, type PrintLayout } from "./version-snapshot";
+import { sameLayout } from "./print-layout";
+import type { PrintLayout } from "./version-snapshot";
 
 export type DeliveryStatus = "undelivered" | "delivered" | "needs_redelivery";
 
@@ -82,7 +83,3 @@ export function printContentChanged(before: PrintContent | null, after: PrintCon
     sameLayout(before.printLayout, after.printLayout)
   );
 }
-
-// jsonb から読んだ値はキーの並びが変わるので、zod で形の順にそろえてから比べる
-const sameLayout = (a: PrintLayout, b: PrintLayout): boolean =>
-  JSON.stringify(printLayout.parse(a)) === JSON.stringify(printLayout.parse(b));

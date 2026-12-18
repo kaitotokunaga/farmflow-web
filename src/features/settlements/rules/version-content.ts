@@ -20,6 +20,10 @@ import {
 export type SourceLine = {
   lineId: string;
   lineNo: number;
+  itemId: string;
+  specId: string;
+  /** 請求は販売の明細の仕入先、支払は仕入の明細の取引先 */
+  sourcePartnerId: string | null;
   itemName: string;
   /** 画面に出す規格だけ（規格を使わない区分・裏の規格は null） */
   specName: string | null;

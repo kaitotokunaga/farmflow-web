@@ -1,6 +1,6 @@
 // 責務: 請求書／支払明細書向けの明細マージ（正本は変えない）。WinUI 版 SettlementPrintMergeService（FarmFlow.Domain/Services/SettlementPrintMergeService.cs）
 import { Decimal } from "@/core/decimal";
-import { RoundingMethod, UnitPriceTaxMode } from "../enums/domain-enums";
+import { RoundingMethod } from "../enums/domain-enums";
 import type { ItemCategory } from "../entities/masters";
 import type { SettlementPrintLineSpec, SettlementPrintMergeGroup } from "../entities/inventory-and-settlements";
 import type { DateOnly, NewId } from "@/core/primitives";
@@ -14,16 +14,6 @@ import { DEFAULT_DATE_ONLY } from "@/core/date-only";
 export function unitPriceFromTotals(quantity: Decimal, amount: number): number {
   if (quantity.isZero()) return 0;
   return roundQuotient(Decimal.fromInt(amount), quantity, RoundingMethod.RoundHalfUp);
-}
-
-/** 同一単価税区分かつ同じ品目だけマージ可。規格が違ってもよい。品目なしは不可。 */
-export function canMergeSameItem(
-  itemIdA: string,
-  taxModeA: UnitPriceTaxMode,
-  itemIdB: string,
-  taxModeB: UnitPriceTaxMode,
-): boolean {
-  return itemIdA !== EMPTY_GUID && itemIdA === itemIdB && taxModeA === taxModeB;
 }
 
 /** 空なら default(DateOnly) ＝ "0001-01-01"。 */

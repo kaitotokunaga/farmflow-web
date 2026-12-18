@@ -1,11 +1,30 @@
 import { describe, expect, it } from "vitest";
 
-import { pruneLayout } from "./print-layout";
+import {
+  addMergeGroup,
+  canCheck,
+  canMerge,
+  layoutViolation,
+  MERGE_NEEDS_TWO,
+  MERGE_SAME_ITEM,
+  normalizeLayout,
+  pruneLayout,
+  removeMergeGroup,
+  setLineShowSpec,
+  showsSpec,
+  type LayoutLine,
+} from "./print-layout";
 import type { PrintLayout } from "./version-snapshot";
 
 let seq = 0;
 const newId = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
-const member = (documentId: string, lineId: string) => ({ documentId, lineId, specId: newId(), sourcePartnerId: null });
+type Member = PrintLayout["mergeGroups"][number]["members"][number];
+const member = (documentId: string, lineId: string): Member => ({
+  documentId,
+  lineId,
+  specId: newId(),
+  sourcePartnerId: null,
+});
 const group = (members: ReturnType<typeof member>[], over: Partial<PrintLayout["mergeGroups"][number]> = {}) => ({
   id: newId(),
   sortOrder: 0,
@@ -69,5 +88,268 @@ describe("pruneLayout", () => {
       ],
     };
     expect(pruneLayout(layout, [doc]).lineSpecs).toEqual([{ documentId: doc, lineId: kept, showSpec: true }]);
+  });
+});
+
+const ITEM = "00000000-0000-4000-8000-0000000000a1";
+const lineOf = (over: Partial<LayoutLine> = {}): LayoutLine => ({
+  documentId: newId(),
+  lineId: newId(),
+  itemId: ITEM,
+  specId: newId(),
+  sourcePartnerId: null,
+  unitPriceTaxMode: "exclusive",
+  date: "2026-08-05",
+  defaultShowSpec: true,
+  ...over,
+});
+const EMPTY: PrintLayout = { mergeGroups: [], lineSpecs: [] };
+
+describe("canMerge・canCheck", () => {
+  // legacy SettlementPrintMergeTests.Merge_requires_same_item_and_tax_mode_spec_may_differ（品目なし = Guid.Empty は null）
+  it("同じ品目かつ同じ単価税区分ならマージでき、規格は違ってよい。品目なしは不可", () => {
+    const other = newId();
+    const a = { itemId: ITEM, unitPriceTaxMode: "exclusive" as const };
+    expect(canMerge(a, { itemId: ITEM, unitPriceTaxMode: "exclusive" })).toBe(true);
+    expect(canMerge(a, { itemId: other, unitPriceTaxMode: "exclusive" })).toBe(false);
+    expect(canMerge(a, { itemId: ITEM, unitPriceTaxMode: "inclusive" })).toBe(false);
+    expect(
+      canMerge({ itemId: null, unitPriceTaxMode: "exclusive" }, { itemId: null, unitPriceTaxMode: "exclusive" }),
+    ).toBe(false);
+  });
+
+  it("チェックが無ければ品目のある行、あれば 1 件目とマージできる行だけ", () => {
+    const anchor = lineOf();
+    expect(canCheck(lineOf(), null)).toBe(true);
+    expect(canCheck(lineOf({ itemId: null }), null)).toBe(false);
+    expect(canCheck(lineOf({ specId: newId() }), anchor)).toBe(true);
+    expect(canCheck(lineOf({ itemId: newId() }), anchor)).toBe(false);
+    expect(canCheck(lineOf({ unitPriceTaxMode: "inclusive" }), anchor)).toBe(false);
+  });
+});
+
+describe("addMergeGroup・removeMergeGroup", () => {
+  it("2 件未満・条件違いは文を返す", () => {
+    expect(addMergeGroup(EMPTY, [lineOf()], newId())).toEqual({ ok: false, message: MERGE_NEEDS_TWO });
+    expect(MERGE_NEEDS_TWO).toBe("マージするには明細を2件以上選んでください。");
+    expect(addMergeGroup(EMPTY, [lineOf(), lineOf({ unitPriceTaxMode: "inclusive" })], newId())).toEqual({
+      ok: false,
+      message: MERGE_SAME_ITEM,
+    });
+    expect(MERGE_SAME_ITEM).toBe("同じ単価税区分かつ同じ品目の明細だけマージできます。規格が違っても構いません。");
+  });
+
+  it("新しいグループは 一番新しい日付・1 件目の品目と仕入先と規格表示の既定・並びは今の数。メンバーの規格表示の上書きは消す", () => {
+    const partner = newId();
+    const a = lineOf({ date: "2026-08-05", sourcePartnerId: partner, defaultShowSpec: false });
+    const b = lineOf({ date: "2026-08-20" });
+    const c = lineOf({ date: "2026-08-10" });
+    const keep = lineOf();
+    const existing = group([member(newId(), newId()), member(newId(), newId())]);
+    const layout: PrintLayout = {
+      mergeGroups: [existing],
+      lineSpecs: [
+        { documentId: a.documentId, lineId: a.lineId, showSpec: true },
+        { documentId: keep.documentId, lineId: keep.lineId, showSpec: false },
+      ],
+    };
+    const id = newId();
+    const r = addMergeGroup(layout, [a, b, c], id);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.layout.mergeGroups).toHaveLength(2);
+    expect(r.layout.mergeGroups[1]).toEqual({
+      id,
+      sortOrder: 1,
+      displayDate: "2026-08-20",
+      displayItemId: ITEM,
+      displayPartnerId: partner,
+      memo: null,
+      showSpec: false,
+      members: [a, b, c].map((l) => ({
+        documentId: l.documentId,
+        lineId: l.lineId,
+        specId: l.specId,
+        sourcePartnerId: l.sourcePartnerId,
+      })),
+    });
+    expect(r.layout.lineSpecs).toEqual([{ documentId: keep.documentId, lineId: keep.lineId, showSpec: false }]);
+  });
+
+  it("解除するとグループが消える", () => {
+    const g1 = group([member(newId(), newId()), member(newId(), newId())]);
+    const g2 = group([member(newId(), newId()), member(newId(), newId())]);
+    expect(removeMergeGroup({ mergeGroups: [g1, g2], lineSpecs: [] }, g1.id).mergeGroups).toEqual([g2]);
+  });
+});
+
+describe("setLineShowSpec・showsSpec", () => {
+  it("既定と違えば上書きを置き、既定と同じなら消す。上書きが無ければ既定", () => {
+    const line = lineOf({ defaultShowSpec: true });
+    expect(showsSpec(EMPTY, line)).toBe(true);
+    const off = setLineShowSpec(EMPTY, line, false);
+    expect(off.lineSpecs).toEqual([{ documentId: line.documentId, lineId: line.lineId, showSpec: false }]);
+    expect(showsSpec(off, line)).toBe(false);
+    expect(setLineShowSpec(off, line, true).lineSpecs).toEqual([]);
+  });
+
+  it("既にある上書きは位置を保って置き換える（同じ行を 2 つ持たない）", () => {
+    const line = lineOf({ defaultShowSpec: true });
+    const other = lineOf();
+    const layout: PrintLayout = {
+      mergeGroups: [],
+      lineSpecs: [
+        { documentId: line.documentId, lineId: line.lineId, showSpec: true },
+        { documentId: other.documentId, lineId: other.lineId, showSpec: false },
+      ],
+    };
+    expect(setLineShowSpec(layout, line, false).lineSpecs).toEqual([
+      { documentId: line.documentId, lineId: line.lineId, showSpec: false },
+      { documentId: other.documentId, lineId: other.lineId, showSpec: false },
+    ]);
+  });
+});
+
+describe("normalizeLayout", () => {
+  it("メンバーの specId・sourcePartnerId を明細から入れ直し（画面の値を信じない）、メモを trim、空なら null", () => {
+    const partner = newId();
+    const a = lineOf({ sourcePartnerId: partner });
+    const b = lineOf();
+    const layout: PrintLayout = {
+      mergeGroups: [
+        group(
+          [
+            { documentId: a.documentId, lineId: a.lineId, specId: newId(), sourcePartnerId: null },
+            { documentId: b.documentId, lineId: b.lineId, specId: newId(), sourcePartnerId: newId() },
+          ],
+          { memo: "  まとめ  ", sortOrder: 5 },
+        ),
+        group(
+          [
+            { documentId: a.documentId, lineId: newId(), specId: newId(), sourcePartnerId: null },
+            { documentId: b.documentId, lineId: newId(), specId: newId(), sourcePartnerId: null },
+          ],
+          { memo: "   " },
+        ),
+      ],
+      lineSpecs: [],
+    };
+    const n = normalizeLayout(layout, [a, b]);
+    // 2 つ目のグループは明細に無いメンバーを落として 2 件未満になり消える
+    expect(n.mergeGroups).toHaveLength(1);
+    expect(n.mergeGroups[0]).toMatchObject({ sortOrder: 0, memo: "まとめ" });
+    expect(n.mergeGroups[0].members).toEqual([
+      { documentId: a.documentId, lineId: a.lineId, specId: a.specId, sourcePartnerId: partner },
+      { documentId: b.documentId, lineId: b.lineId, specId: b.specId, sourcePartnerId: null },
+    ]);
+  });
+
+  it("空白だけのメモは null", () => {
+    const a = lineOf();
+    const b = lineOf();
+    const layout: PrintLayout = {
+      mergeGroups: [group([member(a.documentId, a.lineId), member(b.documentId, b.lineId)], { memo: " \n " })],
+      lineSpecs: [],
+    };
+    expect(normalizeLayout(layout, [a, b]).mergeGroups[0].memo).toBeNull();
+  });
+
+  it("規格表示は既定と違うものだけを明細の順に残し、明細に無い行は落とす。2 度かけても同じ", () => {
+    const a = lineOf({ defaultShowSpec: true });
+    const b = lineOf({ defaultShowSpec: false });
+    const c = lineOf({ defaultShowSpec: true });
+    const layout: PrintLayout = {
+      mergeGroups: [],
+      lineSpecs: [
+        { documentId: c.documentId, lineId: c.lineId, showSpec: false },
+        { documentId: a.documentId, lineId: a.lineId, showSpec: true },
+        { documentId: newId(), lineId: newId(), showSpec: false },
+        { documentId: b.documentId, lineId: b.lineId, showSpec: true },
+      ],
+    };
+    const n = normalizeLayout(layout, [a, b, c]);
+    expect(n.lineSpecs).toEqual([
+      { documentId: b.documentId, lineId: b.lineId, showSpec: true },
+      { documentId: c.documentId, lineId: c.lineId, showSpec: false },
+    ]);
+    expect(normalizeLayout(n, [a, b, c])).toEqual(n);
+  });
+});
+
+describe("layoutViolation", () => {
+  const two = () => [lineOf(), lineOf()];
+  const groupOf = (ls: readonly LayoutLine[], over: Partial<PrintLayout["mergeGroups"][number]> = {}) =>
+    group(
+      ls.map((l) => ({ documentId: l.documentId, lineId: l.lineId, specId: l.specId, sourcePartnerId: null })),
+      over,
+    );
+
+  it("正しい調整は null", () => {
+    const ls = two();
+    const free = lineOf();
+    expect(
+      layoutViolation(
+        {
+          mergeGroups: [groupOf(ls, { memo: "あ".repeat(2000) })],
+          lineSpecs: [{ documentId: free.documentId, lineId: free.lineId, showSpec: false }],
+        },
+        [...ls, free],
+      ),
+    ).toBeNull();
+  });
+
+  it("対象取引に無い明細のメンバー", () => {
+    const ls = two();
+    expect(layoutViolation({ mergeGroups: [groupOf([ls[0], lineOf()])], lineSpecs: [] }, ls)).toBe(
+      "対象取引に無い明細はマージできません。",
+    );
+  });
+
+  it("メンバー 1 件のグループ", () => {
+    const ls = two();
+    expect(layoutViolation({ mergeGroups: [groupOf([ls[0]])], lineSpecs: [] }, ls)).toBe(MERGE_NEEDS_TWO);
+  });
+
+  it("品目・単価税区分の混在、品目なし", () => {
+    const a = lineOf();
+    const otherItem = lineOf({ itemId: newId() });
+    const inclusive = lineOf({ unitPriceTaxMode: "inclusive" });
+    const noItem = [lineOf({ itemId: null }), lineOf({ itemId: null })];
+    const all = [a, otherItem, inclusive, ...noItem];
+    expect(layoutViolation({ mergeGroups: [groupOf([a, otherItem])], lineSpecs: [] }, all)).toBe(MERGE_SAME_ITEM);
+    expect(layoutViolation({ mergeGroups: [groupOf([a, inclusive])], lineSpecs: [] }, all)).toBe(MERGE_SAME_ITEM);
+    expect(layoutViolation({ mergeGroups: [groupOf(noItem)], lineSpecs: [] }, all)).toBe(MERGE_SAME_ITEM);
+  });
+
+  it("同じ明細が 2 つのグループ（同じグループに 2 度も）", () => {
+    const [a, b, c] = [lineOf(), lineOf(), lineOf()];
+    const message = "同じ明細を2つのマージに入れることはできません。";
+    expect(layoutViolation({ mergeGroups: [groupOf([a, b]), groupOf([b, c])], lineSpecs: [] }, [a, b, c])).toBe(
+      message,
+    );
+    expect(layoutViolation({ mergeGroups: [groupOf([a, a])], lineSpecs: [] }, [a, b, c])).toBe(message);
+  });
+
+  it("メモ 2001 字", () => {
+    const ls = two();
+    expect(layoutViolation({ mergeGroups: [groupOf(ls, { memo: "あ".repeat(2001) })], lineSpecs: [] }, ls)).toBe(
+      "メモは 2000 文字以内で入力してください。",
+    );
+  });
+
+  it("マージ済みの行・対象取引に無い行の規格表示", () => {
+    const ls = two();
+    expect(
+      layoutViolation(
+        {
+          mergeGroups: [groupOf(ls)],
+          lineSpecs: [{ documentId: ls[0].documentId, lineId: ls[0].lineId, showSpec: false }],
+        },
+        ls,
+      ),
+    ).toBe("マージした明細の規格表示は変えられません。");
+    expect(
+      layoutViolation({ mergeGroups: [], lineSpecs: [{ documentId: newId(), lineId: newId(), showSpec: false }] }, ls),
+    ).toBe("対象取引に無い明細の規格表示は変えられません。");
   });
 });
