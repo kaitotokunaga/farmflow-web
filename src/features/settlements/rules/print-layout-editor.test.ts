@@ -143,4 +143,15 @@ describe("editorRows", () => {
     });
     expect(merge.members.map((m) => m.line)).toEqual([a, b]);
   });
+
+  it("明細が消えてメンバーが 1 件しか見つからなくても、マージ行 + 内訳 1 行で出す（WinUI と同じ）", () => {
+    const a = lineOf({ quantity: "3.0000", amount: 900 });
+    const g = groupOf([a, lineOf({ documentId: a.documentId })]);
+    const rows = editorRows([a], { mergeGroups: [g], lineSpecs: [] });
+    expect(rows).toHaveLength(1);
+    const merge = rows[0];
+    if (merge.kind !== "merge") throw new Error("merge row expected");
+    expect(merge).toMatchObject({ group: g, quantityText: "3kg", unitPriceText: "300", amountText: "900" });
+    expect(merge.members.map((m) => m.line)).toEqual([a]);
+  });
 });

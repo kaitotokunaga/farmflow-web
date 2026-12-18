@@ -97,41 +97,53 @@ export function setLineShowSpec(layout: PrintLayout, line: LayoutLine, showSpec:
 }
 
 /**
- * 保存の形: 明細に無いメンバーを落とし、メンバーの specId・sourcePartnerId を明細から入れ直す。メモは trim して空なら null。
- * 規格表示は既定と違うものだけを明細の順に残す。最後に pruneLayout（2 件未満のグループを消し、並びを振り直す）
+ * 保存の形: 明細のあるメンバーは specId・sourcePartnerId を明細から入れ直す。明細が消えたメンバーも、伝票が対象取引にあれば残す
+ * （WinUI の Prune は伝票の id でしか落とさない）。メモは trim して空なら null。規格表示は既定と違うものだけを明細の順に残す。
+ * 最後に pruneLayout（対象取引に無い伝票のメンバーを落とし、2 件未満のグループを消し、並びを振り直す）
  */
-export function normalizeLayout(layout: PrintLayout, lines: readonly LayoutLine[]): PrintLayout {
+export function normalizeLayout(
+  layout: PrintLayout,
+  lines: readonly LayoutLine[],
+  documentIds: readonly string[],
+): PrintLayout {
   const byKey = new Map(lines.map((l) => [key(l), l]));
   const mergeGroups = layout.mergeGroups.map((g) => ({
     ...g,
     memo: isNullOrWhiteSpace(g.memo) ? null : g.memo.trim(),
-    members: g.members.flatMap((m) => {
+    members: g.members.map((m) => {
       const l = byKey.get(key(m));
       return l
-        ? [{ documentId: l.documentId, lineId: l.lineId, specId: l.specId, sourcePartnerId: l.sourcePartnerId }]
-        : [];
+        ? { documentId: l.documentId, lineId: l.lineId, specId: l.specId, sourcePartnerId: l.sourcePartnerId }
+        : m;
     }),
   }));
   const lineSpecs = lines.flatMap((l): LineSpec[] => {
     const show = showsSpec(layout, l);
     return show === l.defaultShowSpec ? [] : [{ documentId: l.documentId, lineId: l.lineId, showSpec: show }];
   });
-  return pruneLayout({ mergeGroups, lineSpecs }, [...new Set(lines.map((l) => l.documentId))]);
+  return pruneLayout({ mergeGroups, lineSpecs }, documentIds);
 }
 
-/** 保存の検証（表示品目・表示仕入先の実在の確認はサーバー）。違反の文を返す。無ければ null */
-export function layoutViolation(layout: PrintLayout, lines: readonly LayoutLine[]): string | null {
+/**
+ * 保存の検証（表示品目・表示仕入先の実在の確認はサーバー）。違反の文を返す。無ければ null。
+ * 伝票が対象取引にあって明細が消えたメンバーは通す（数には入れ、品目・税区分は明細のあるメンバーだけで見る）
+ */
+export function layoutViolation(
+  layout: PrintLayout,
+  lines: readonly LayoutLine[],
+  documentIds: readonly string[],
+): string | null {
   const byKey = new Map(lines.map((l) => [key(l), l]));
+  const docs = new Set(documentIds);
   const seen = new Set<string>();
   for (const g of layout.mergeGroups) {
-    const members = g.members.map((m) => byKey.get(key(m)));
-    if (members.some((l) => l === undefined)) return "対象取引に無い明細はマージできません。";
-    const ls = members as LayoutLine[];
-    if (ls.length < 2) return MERGE_NEEDS_TWO;
+    if (g.members.some((m) => !docs.has(m.documentId))) return "対象取引に無い明細はマージできません。";
+    if (g.members.length < 2) return MERGE_NEEDS_TWO;
+    const ls = g.members.map((m) => byKey.get(key(m))).filter((l) => l !== undefined);
     if (ls.some((l) => !canMerge(ls[0], l))) return MERGE_SAME_ITEM;
-    for (const l of ls) {
-      if (seen.has(key(l))) return "同じ明細を2つのマージに入れることはできません。";
-      seen.add(key(l));
+    for (const m of g.members) {
+      if (seen.has(key(m))) return "同じ明細を2つのマージに入れることはできません。";
+      seen.add(key(m));
     }
     if ((g.memo?.length ?? 0) > MEMO_MAX) return `メモは ${MEMO_MAX} 文字以内で入力してください。`;
   }

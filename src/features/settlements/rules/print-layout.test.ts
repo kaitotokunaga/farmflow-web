@@ -103,6 +103,7 @@ const lineOf = (over: Partial<LayoutLine> = {}): LayoutLine => ({
   defaultShowSpec: true,
   ...over,
 });
+const docsOf = (ls: readonly LayoutLine[]) => [...new Set(ls.map((l) => l.documentId))];
 const EMPTY: PrintLayout = { mergeGroups: [], lineSpecs: [] };
 
 describe("canMerge・canCheck", () => {
@@ -211,6 +212,9 @@ describe("setLineShowSpec・showsSpec", () => {
 });
 
 describe("normalizeLayout", () => {
+  const normalize = (layout: PrintLayout, ls: readonly LayoutLine[], docs = docsOf(ls)) =>
+    normalizeLayout(layout, ls, docs);
+
   it("メンバーの specId・sourcePartnerId を明細から入れ直し（画面の値を信じない）、メモを trim、空なら null", () => {
     const partner = newId();
     const a = lineOf({ sourcePartnerId: partner });
@@ -227,15 +231,15 @@ describe("normalizeLayout", () => {
         group(
           [
             { documentId: a.documentId, lineId: newId(), specId: newId(), sourcePartnerId: null },
-            { documentId: b.documentId, lineId: newId(), specId: newId(), sourcePartnerId: null },
+            { documentId: newId(), lineId: newId(), specId: newId(), sourcePartnerId: null },
           ],
           { memo: "   " },
         ),
       ],
       lineSpecs: [],
     };
-    const n = normalizeLayout(layout, [a, b]);
-    // 2 つ目のグループは明細に無いメンバーを落として 2 件未満になり消える
+    const n = normalize(layout, [a, b]);
+    // 2 つ目のグループは対象取引に無い伝票のメンバーを落として 2 件未満になり消える
     expect(n.mergeGroups).toHaveLength(1);
     expect(n.mergeGroups[0]).toMatchObject({ sortOrder: 0, memo: "まとめ" });
     expect(n.mergeGroups[0].members).toEqual([
@@ -251,7 +255,7 @@ describe("normalizeLayout", () => {
       mergeGroups: [group([member(a.documentId, a.lineId), member(b.documentId, b.lineId)], { memo: " \n " })],
       lineSpecs: [],
     };
-    expect(normalizeLayout(layout, [a, b]).mergeGroups[0].memo).toBeNull();
+    expect(normalize(layout, [a, b]).mergeGroups[0].memo).toBeNull();
   });
 
   it("規格表示は既定と違うものだけを明細の順に残し、明細に無い行は落とす。2 度かけても同じ", () => {
@@ -267,16 +271,30 @@ describe("normalizeLayout", () => {
         { documentId: b.documentId, lineId: b.lineId, showSpec: true },
       ],
     };
-    const n = normalizeLayout(layout, [a, b, c]);
+    const n = normalize(layout, [a, b, c]);
     expect(n.lineSpecs).toEqual([
       { documentId: b.documentId, lineId: b.lineId, showSpec: true },
       { documentId: c.documentId, lineId: c.lineId, showSpec: false },
     ]);
-    expect(normalizeLayout(n, [a, b, c])).toEqual(n);
+    expect(normalize(n, [a, b, c])).toEqual(n);
+  });
+  it("明細が消えたメンバーも、伝票が対象取引にあれば残す（WinUI の Prune と同じ）", () => {
+    const a = lineOf();
+    const ghost = member(a.documentId, newId());
+    const layout: PrintLayout = { mergeGroups: [group([member(a.documentId, a.lineId), ghost])], lineSpecs: [] };
+    const n = normalize(layout, [a]);
+    expect(n.mergeGroups).toHaveLength(1);
+    expect(n.mergeGroups[0].members).toEqual([
+      { documentId: a.documentId, lineId: a.lineId, specId: a.specId, sourcePartnerId: null },
+      ghost,
+    ]);
   });
 });
 
 describe("layoutViolation", () => {
+  const violation = (layout: PrintLayout, ls: readonly LayoutLine[], docs = docsOf(ls)) =>
+    layoutViolation(layout, ls, docs);
+
   const two = () => [lineOf(), lineOf()];
   const groupOf = (ls: readonly LayoutLine[], over: Partial<PrintLayout["mergeGroups"][number]> = {}) =>
     group(
@@ -288,7 +306,7 @@ describe("layoutViolation", () => {
     const ls = two();
     const free = lineOf();
     expect(
-      layoutViolation(
+      violation(
         {
           mergeGroups: [groupOf(ls, { memo: "あ".repeat(2000) })],
           lineSpecs: [{ documentId: free.documentId, lineId: free.lineId, showSpec: false }],
@@ -300,14 +318,14 @@ describe("layoutViolation", () => {
 
   it("対象取引に無い明細のメンバー", () => {
     const ls = two();
-    expect(layoutViolation({ mergeGroups: [groupOf([ls[0], lineOf()])], lineSpecs: [] }, ls)).toBe(
+    expect(violation({ mergeGroups: [groupOf([ls[0], lineOf()])], lineSpecs: [] }, ls)).toBe(
       "対象取引に無い明細はマージできません。",
     );
   });
 
   it("メンバー 1 件のグループ", () => {
     const ls = two();
-    expect(layoutViolation({ mergeGroups: [groupOf([ls[0]])], lineSpecs: [] }, ls)).toBe(MERGE_NEEDS_TWO);
+    expect(violation({ mergeGroups: [groupOf([ls[0]])], lineSpecs: [] }, ls)).toBe(MERGE_NEEDS_TWO);
   });
 
   it("品目・単価税区分の混在、品目なし", () => {
@@ -316,23 +334,23 @@ describe("layoutViolation", () => {
     const inclusive = lineOf({ unitPriceTaxMode: "inclusive" });
     const noItem = [lineOf({ itemId: null }), lineOf({ itemId: null })];
     const all = [a, otherItem, inclusive, ...noItem];
-    expect(layoutViolation({ mergeGroups: [groupOf([a, otherItem])], lineSpecs: [] }, all)).toBe(MERGE_SAME_ITEM);
-    expect(layoutViolation({ mergeGroups: [groupOf([a, inclusive])], lineSpecs: [] }, all)).toBe(MERGE_SAME_ITEM);
-    expect(layoutViolation({ mergeGroups: [groupOf(noItem)], lineSpecs: [] }, all)).toBe(MERGE_SAME_ITEM);
+    expect(violation({ mergeGroups: [groupOf([a, otherItem])], lineSpecs: [] }, all)).toBe(MERGE_SAME_ITEM);
+    expect(violation({ mergeGroups: [groupOf([a, inclusive])], lineSpecs: [] }, all)).toBe(MERGE_SAME_ITEM);
+    expect(violation({ mergeGroups: [groupOf(noItem)], lineSpecs: [] }, all)).toBe(MERGE_SAME_ITEM);
   });
 
   it("同じ明細が 2 つのグループ（同じグループに 2 度も）", () => {
     const [a, b, c] = [lineOf(), lineOf(), lineOf()];
     const message = "同じ明細を2つのマージに入れることはできません。";
-    expect(layoutViolation({ mergeGroups: [groupOf([a, b]), groupOf([b, c])], lineSpecs: [] }, [a, b, c])).toBe(
+    expect(violation({ mergeGroups: [groupOf([a, b]), groupOf([b, c])], lineSpecs: [] }, [a, b, c])).toBe(
       message,
     );
-    expect(layoutViolation({ mergeGroups: [groupOf([a, a])], lineSpecs: [] }, [a, b, c])).toBe(message);
+    expect(violation({ mergeGroups: [groupOf([a, a])], lineSpecs: [] }, [a, b, c])).toBe(message);
   });
 
   it("メモ 2001 字", () => {
     const ls = two();
-    expect(layoutViolation({ mergeGroups: [groupOf(ls, { memo: "あ".repeat(2001) })], lineSpecs: [] }, ls)).toBe(
+    expect(violation({ mergeGroups: [groupOf(ls, { memo: "あ".repeat(2001) })], lineSpecs: [] }, ls)).toBe(
       "メモは 2000 文字以内で入力してください。",
     );
   });
@@ -340,7 +358,7 @@ describe("layoutViolation", () => {
   it("マージ済みの行・対象取引に無い行の規格表示", () => {
     const ls = two();
     expect(
-      layoutViolation(
+      violation(
         {
           mergeGroups: [groupOf(ls)],
           lineSpecs: [{ documentId: ls[0].documentId, lineId: ls[0].lineId, showSpec: false }],
@@ -349,7 +367,22 @@ describe("layoutViolation", () => {
       ),
     ).toBe("マージした明細の規格表示は変えられません。");
     expect(
-      layoutViolation({ mergeGroups: [], lineSpecs: [{ documentId: newId(), lineId: newId(), showSpec: false }] }, ls),
+      violation({ mergeGroups: [], lineSpecs: [{ documentId: newId(), lineId: newId(), showSpec: false }] }, ls),
     ).toBe("対象取引に無い明細の規格表示は変えられません。");
+  });
+  it("伝票が対象取引にあって明細が消えたメンバーは通す（数に入れ、品目は明細のあるメンバーだけで見る）", () => {
+    const a = lineOf();
+    const withGhost = group([
+      { documentId: a.documentId, lineId: a.lineId, specId: a.specId, sourcePartnerId: null },
+      member(a.documentId, newId()),
+    ]);
+    expect(violation({ mergeGroups: [withGhost], lineSpecs: [] }, [a])).toBeNull();
+    // 別の伝票の id のメンバーは今までどおり拒否
+    const foreign = group([member(a.documentId, a.lineId), member(newId(), newId())]);
+    expect(violation({ mergeGroups: [foreign], lineSpecs: [] }, [a])).toBe("対象取引に無い明細はマージできません。");
+    // 明細が全部消えた伝票も documentIds にあれば通す
+    const gone = newId();
+    const allGone = group([member(gone, newId()), member(gone, newId())]);
+    expect(violation({ mergeGroups: [allGone], lineSpecs: [] }, [a], [a.documentId, gone])).toBeNull();
   });
 });
