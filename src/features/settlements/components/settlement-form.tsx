@@ -38,6 +38,7 @@ import {
 } from "../rules/cash";
 import { CARRYOVER_COPY, carryoverBandText, carryoverSummaryLines, cashCarryoverApplied } from "../rules/carryover";
 import { CancelOffsetInput, OFFSET_COPY } from "../rules/offsets";
+import { printWeightUnconfirmed } from "../rules/print-text";
 import { closeSettlement } from "../rules/settlement-close";
 import {
   CANNOT_UNINVOICE,
@@ -83,7 +84,9 @@ import { SettlementSummary } from "./settlement-summary";
 
 /** 送る前の入力（数量は文字列）。検証と変換はサーバーでもう一度する */
 type RawSaveInput = z.input<typeof SaveSettlementUnitInput>;
-type Dialog = "renumber" | "statusReset" | "save" | "delete" | "cancel" | "delivery" | null;
+const printLabel = (side: "receivable" | "payable") => (side === "receivable" ? "請求書を印刷" : "支払明細書を印刷");
+
+type Dialog = "renumber" | "statusReset" | "save" | "delete" | "cancel" | "delivery" | "print" | null;
 type Amount = { sign: "add" | "subtract"; amount: number };
 
 const SEALS = Object.keys(SEAL_LABEL) as (keyof typeof SEAL_LABEL)[];
@@ -482,6 +485,36 @@ function SettlementFormBody({
             <Button type="button" variant="outline" disabled={pending || dirty} onClick={startDelivery}>
               {deliveryCopy.confirmLabel}
             </Button>
+            {dirty && (
+              <span id="print-save-first" className="text-sm text-muted-foreground">
+                保存してから印刷できます
+              </span>
+            )}
+            {/* 印刷は保存済みの版から。清算重量未確定の支払は帳票を開かず知らせる（WinUI Print_Click） */}
+            {dirty || (side === "payable" && unit.amountUnconfirmed) ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending || dirty}
+                aria-describedby={dirty ? "print-save-first" : undefined}
+                onClick={() => setDialog("print")}
+              >
+                {printLabel(side)}
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                render={
+                  <a
+                    href={`/${side === "receivable" ? "invoices" : "payments"}/${unit.id}/print`}
+                    target="_blank"
+                    rel="noopener"
+                  />
+                }
+              >
+                {printLabel(side)}
+              </Button>
+            )}
           </>
         )}
         {/* 新規・クローズ扱いでは押せない（要精算中は押せる）。直しかけでも押せる */}
@@ -821,6 +854,15 @@ function SettlementFormBody({
         open={dialog === "delivery"}
         {...deliveryCopy}
         onConfirm={runDelivery}
+        onCancel={() => setDialog(null)}
+      />
+      <ConfirmDialog
+        open={dialog === "print"}
+        {...printWeightUnconfirmed}
+        confirmLabel="閉じる"
+        cancelLabel="閉じる"
+        confirm="hidden"
+        onConfirm={() => setDialog(null)}
         onCancel={() => setDialog(null)}
       />
       <ConfirmDialog

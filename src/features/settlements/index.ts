@@ -1,4 +1,4 @@
-// 責務: settlements 機能の公開面（他の機能・app が使うものだけ: 入力の検証・版のスナップショットの形・締め直し・保存・削除・交付・詳細と一覧と入出金の内容の読み取り・締め待ちと自動作成・入金／出金の登録と未充当の充当・返金・取消・修正、相殺の選択と取消・繰越の取込・仕入と販売の相殺の超過の確認、精算の表の読み取りと精算、画面）。画面の部品は rules/ を直接 import する
+// 責務: settlements 機能の公開面（他の機能・app が使うものだけ: 入力の検証・版のスナップショットの形・締め直し・保存・削除・交付・詳細と一覧と入出金の内容の読み取り・締め待ちと自動作成・入金／出金の登録と未充当の充当・返金・取消・修正、相殺の選択と取消・繰越の取込・仕入と販売の相殺の超過の確認、精算の表の読み取りと精算、帳票の読み取りと紙面、画面）。画面の部品は rules/ を直接 import する
 export { settlementVersionSnapshot } from "./rules/version-snapshot";
 export {
   DeleteSettlementUnitInput,
@@ -20,6 +20,9 @@ export { saveSettlementUnit } from "./server/save-settlement-unit";
 export { voidSettlementUnit } from "./server/void-settlement-unit";
 export { setDeliveryStatus } from "./server/set-delivery-status";
 export { getPrintDocument, type PrintDocumentResult } from "./server/print-document";
+export { printWeightUnconfirmed } from "./rules/print-text";
+export { PrintSheet } from "./components/print-sheet";
+export { PrintToolbar } from "./components/print-toolbar";
 export { parseSettlementListFilter, toSettlementListQuery } from "./rules/settlement-list";
 export {
   countSettlementUnitsByStatus,

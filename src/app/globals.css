@@ -144,3 +144,370 @@
     @apply font-sans;
   }
 }
+
+/* ---- 帳票（請求書・支払明細書）。.print-sheet の下だけに効く。画面のテーマのトークンは使わない（印刷 A 設計 §6.3・仮決定 7）----
+   寸法は WinUI の紙（SettlementPrintLayout.cs の XAML）の DIP を mm・pt に直した値（1 DIP = 1/96 in = 0.2646mm = 0.75pt）。罫線の 1px も 1 DIP */
+@page {
+  size: A4;
+  margin: 12.7mm; /* 48 DIP */
+}
+
+.print-sheet {
+  --print-primary: #87435c; /* タイトル・金額のラベル・強調 */
+  --print-table-header: #ab5d7b; /* 表の見出し */
+  --print-soft: #edcfd6; /* 淡色（マージの内訳の行。帳票には出さない） */
+  --print-accent: #a66775; /* 罫線・左の線 */
+  --print-paper: #fff;
+  --print-ink: #000;
+  --print-radius: 1.59mm; /* 6 DIP */
+  display: block;
+  box-sizing: border-box;
+  width: 210mm;
+  min-height: 297mm;
+  margin: 0 auto;
+  padding: 12.7mm;
+  background: var(--print-paper);
+  color: var(--print-ink);
+  /* WinUI の紙は Yu Gothic UI。Web フォントは足さず、同じ系統の OS のフォントを並べる */
+  font-family:
+    "Yu Gothic UI", "Yu Gothic", YuGothic, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", Meiryo,
+    sans-serif;
+  font-size: 8.25pt; /* 11 DIP */
+  line-height: 1.33;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+.print-sheet * {
+  border-color: var(--print-accent);
+}
+.print-sheet h1,
+.print-sheet h2,
+.print-sheet p,
+.print-sheet dl,
+.print-sheet dd {
+  margin: 0;
+}
+/* 塊（見出し・表・税と合計・備考）の間は 8 DIP（XAML の StackPanel の Spacing） */
+.print-sheet .ps-body > * + * {
+  margin-top: 2.12mm;
+}
+.print-sheet .ps-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4.23mm; /* 16 */
+  break-inside: avoid;
+}
+.print-sheet .ps-doc-header {
+  display: flex;
+  align-items: center;
+  gap: 4.23mm;
+}
+.print-sheet .ps-logo {
+  max-height: 12.7mm; /* 48 */
+  max-width: 31.75mm; /* 120 */
+  object-fit: contain;
+}
+.print-sheet .ps-title {
+  color: var(--print-primary);
+  font-size: 19.5pt; /* 26 */
+  font-weight: 700;
+  letter-spacing: 0.45em; /* CharacterSpacing 450 */
+}
+.print-sheet .ps-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 6.35mm; /* 24 */
+}
+.print-sheet .ps-left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4.23mm;
+}
+.print-sheet .ps-partner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.53mm; /* 2 */
+}
+.print-sheet .ps-partner-name {
+  font-size: 15pt; /* 20 */
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+/* 導入文〜振込は紙の内寸の半分の幅（XAML leadTableWidth = width * 0.5） */
+.print-sheet .ps-lead {
+  display: flex;
+  flex-direction: column;
+  gap: 2.12mm;
+  width: 92.3mm;
+}
+.print-sheet .ps-intro {
+  font-size: 9pt; /* 12 */
+}
+.print-sheet .ps-note {
+  font-size: 7.5pt; /* 10 */
+}
+.print-sheet .ps-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3.18mm; /* 12 */
+  min-width: 42.33mm; /* 160 */
+}
+.print-sheet .ps-meta {
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 2.12mm;
+  row-gap: 0.53mm;
+}
+.print-sheet .ps-meta-row {
+  display: contents;
+}
+.print-sheet .ps-company-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 2.12mm;
+}
+.print-sheet .ps-company {
+  display: flex;
+  flex-direction: column;
+  gap: 0.53mm;
+}
+.print-sheet .ps-company-name {
+  font-size: 9.75pt; /* 13 */
+  font-weight: 600;
+}
+
+/* 表: 罫線はセルの右と下、1 列目の左と 1 行目の上。外の四隅のセルだけ丸める（XAML RoundGridCorners・RoundStackedRowCorners） */
+.print-sheet .ps-table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.print-sheet .ps-table th,
+.print-sheet .ps-table td {
+  box-sizing: border-box; /* 列の幅は XAML と同じく余白と罫線を含む */
+  border-style: solid;
+  border-width: 0 1px 1px 0;
+  padding: 1.06mm 1.59mm; /* 4 6 */
+  background: var(--print-paper);
+  vertical-align: middle;
+}
+.print-sheet .ps-table tr > :first-child {
+  border-left-width: 1px;
+}
+.print-sheet .ps-table > :first-child > tr:first-child > * {
+  border-top-width: 1px;
+}
+.print-sheet .ps-table th {
+  background: var(--print-table-header);
+  color: var(--print-paper);
+  font-size: 7.5pt; /* 10 */
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap; /* XAML の見出しは折り返さない */
+}
+.print-sheet .ps-table > :first-child > tr:first-child > :first-child {
+  border-top-left-radius: var(--print-radius);
+}
+.print-sheet .ps-table > :first-child > tr:first-child > :last-child {
+  border-top-right-radius: var(--print-radius);
+}
+.print-sheet .ps-table > :last-child > tr:last-child > :first-child {
+  border-bottom-left-radius: var(--print-radius);
+}
+.print-sheet .ps-table > :last-child > tr:last-child > :last-child {
+  border-bottom-right-radius: var(--print-radius);
+}
+.print-sheet .ps-num {
+  text-align: right;
+  white-space: nowrap;
+}
+.print-sheet .ps-final {
+  font-weight: 700;
+}
+
+/* 繰越・振込（見出し 32:68、繰越は 40:60） */
+.print-sheet .ps-kv {
+  width: 100%;
+  table-layout: fixed;
+}
+.print-sheet .ps-kv th {
+  width: 32%;
+}
+.print-sheet .ps-kv--wide th {
+  width: 40%;
+}
+
+/* ご請求金額（ラベル 42:値 58。値の地は白、文字だけ濃色） */
+.print-sheet .ps-amount {
+  display: grid;
+  grid-template-columns: 42fr 58fr;
+}
+.print-sheet .ps-amount-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2.12mm 1.59mm 2.12mm 2.12mm; /* 8 8 6 8 */
+  border: 1px solid var(--print-accent);
+  border-right-width: 0;
+  border-radius: var(--print-radius) 0 0 var(--print-radius);
+  background: var(--print-primary);
+  color: var(--print-paper);
+  font-weight: 600;
+  text-align: center;
+}
+.print-sheet .ps-amount-value {
+  padding: 1.59mm 2.65mm 1.59mm 2.12mm; /* 8 6 10 6 */
+  border: 1px solid var(--print-accent);
+  border-left-width: 0;
+  border-radius: 0 var(--print-radius) var(--print-radius) 0;
+  color: var(--print-primary);
+  font-size: 15pt; /* 20 */
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* 明細の表。列の幅は XAML の固定幅（日付 84・内容 92・数量 40・単位 32・単価 66・税率 36・金額 84・備考 92） */
+.print-sheet .ps-items {
+  width: 100%;
+}
+/* 請求書は内容を 92 に固定し、仕入先を文字に合わせる（8 字が下限・余りは使わない。XAML SupplierColumnWidth） */
+.print-sheet .ps-items--fit {
+  width: auto;
+  max-width: 100%;
+}
+.print-sheet .ps-section-title + .ps-items,
+.print-sheet .ps-items-section > div + .ps-items {
+  margin-top: 2.12mm;
+}
+.print-sheet .ps-items tbody tr {
+  break-inside: avoid;
+}
+.print-sheet .ps-items td {
+  white-space: nowrap;
+}
+.print-sheet .ps-items .ps-c-date,
+.print-sheet .ps-items .ps-c-deliveryDate {
+  width: 22.23mm;
+  text-align: center;
+}
+.print-sheet .ps-items td.ps-c-supplier,
+.print-sheet .ps-items td.ps-c-name,
+.print-sheet .ps-items td.ps-c-remarks {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.print-sheet .ps-items th.ps-c-supplier {
+  min-width: 26.46mm; /* 100 DIP（8 字 + 余白 12） */
+}
+.print-sheet .ps-items--fit .ps-c-name {
+  width: 24.34mm;
+}
+.print-sheet .ps-items .ps-c-quantity {
+  width: 10.58mm;
+}
+.print-sheet .ps-items .ps-c-unit {
+  width: 8.47mm;
+}
+.print-sheet .ps-items td.ps-c-unit {
+  text-align: center;
+}
+.print-sheet .ps-items .ps-c-unitPrice {
+  width: 17.46mm;
+}
+.print-sheet .ps-items .ps-c-taxRate {
+  width: 9.53mm;
+}
+.print-sheet .ps-items .ps-c-amount {
+  width: 22.23mm;
+}
+.print-sheet .ps-items .ps-c-remarks {
+  width: 24.34mm;
+}
+.print-sheet .ps-items td.ps-c-quantity,
+.print-sheet .ps-items td.ps-c-unitPrice,
+.print-sheet .ps-items td.ps-c-taxRate,
+.print-sheet .ps-items td.ps-c-amount {
+  text-align: right;
+}
+.print-sheet .ps-section-title {
+  margin-top: 2.12mm;
+  padding-left: 2.12mm;
+  border-left: 5px solid var(--print-accent);
+  font-size: 8.25pt;
+  font-weight: 600;
+  break-after: avoid;
+}
+.print-sheet .ps-empty {
+  padding: 2.12mm;
+  border: 1px solid var(--print-accent);
+  border-radius: var(--print-radius);
+}
+.print-sheet .ps-reduced {
+  padding-top: 0.53mm;
+  font-size: 7.5pt;
+}
+
+/* 税ごと計算（内寸の 48%・3 列等分・上に 16）と合計（96 + 92）。明細を出し切って収まらなければ、この塊だけ次のページへ */
+.print-sheet .ps-below {
+  display: grid;
+  grid-template-columns: 48% 1fr 49.74mm;
+  align-items: start;
+  break-inside: avoid;
+}
+.print-sheet .ps-tax {
+  width: 100%;
+  margin-top: 4.23mm;
+  table-layout: fixed;
+}
+.print-sheet .ps-tax th,
+.print-sheet .ps-tax td {
+  padding: 1.32mm 2.12mm; /* 5 8 */
+  white-space: nowrap;
+}
+.print-sheet .ps-totals-col {
+  grid-column: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 1.59mm; /* 6 */
+}
+.print-sheet .ps-totals {
+  width: 100%;
+  table-layout: fixed;
+}
+.print-sheet .ps-totals th {
+  width: 25.4mm; /* 96 */
+}
+.print-sheet .ps-memo {
+  display: flex;
+  flex-direction: column;
+  gap: 1.06mm; /* 4 */
+  break-inside: avoid;
+}
+.print-sheet .ps-memo .ps-section-title {
+  margin-top: 0;
+}
+.print-sheet .ps-memo-body {
+  min-height: 14.82mm; /* 56 */
+  padding: 2.12mm;
+  border: 1px solid var(--print-accent);
+  border-radius: var(--print-radius);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media print {
+  /* ルートの body は flex。flex の中では改ページの指定が効かないことがあるので、帳票のページだけ block に戻す */
+  body:has(.print-sheet) {
+    display: block;
+  }
+  .print-sheet {
+    width: auto;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+}
