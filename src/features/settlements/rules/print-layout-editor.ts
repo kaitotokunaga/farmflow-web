@@ -6,8 +6,9 @@ import { roundQuotient } from "@/core/money-rounding";
 import type { DateOnly } from "@/core/primitives";
 import { isNullOrWhiteSpace } from "@/core/strings";
 
-import { showsSpec, type LayoutLine } from "./print-layout";
+import { layoutLinesOf, showsSpec, type LayoutLine } from "./print-layout";
 import { formatQuantity } from "./print-text";
+import { sortDocuments, type SourceDocument } from "./version-content";
 import type { PrintLayout } from "./version-snapshot";
 
 /** ダイアログの 1 明細。数量・金額は帳票の明細行と同じ値 */
@@ -20,6 +21,22 @@ export type EditorLine = LayoutLine & {
   unitName: string;
   amount: number;
 };
+
+/** 対象取引の伝票から。伝票は sortDocuments の順、明細は行番号の順。数量・金額は buildVersionContent の明細行と同じ値 */
+export const editorLinesOf = (documents: readonly SourceDocument[]): EditorLine[] =>
+  sortDocuments(documents).flatMap((d) => {
+    const lines = [...d.lines].sort((a, b) => a.lineNo - b.lineNo);
+    return layoutLinesOf([{ ...d, lines }]).map((l, i) => ({
+      ...l,
+      documentNumber: d.documentNumber,
+      supplierName: lines[i].supplierName,
+      itemName: lines[i].itemName,
+      specName: lines[i].specName,
+      quantity: lines[i].quantity ?? lines[i].grossQuantity ?? "0",
+      unitName: lines[i].unitName,
+      amount: lines[i].lineAmount ?? 0,
+    }));
+  });
 
 type Group = PrintLayout["mergeGroups"][number];
 type ReadCells = {

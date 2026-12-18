@@ -12,6 +12,7 @@ import {
   importCarryoversAction,
   listSettlementCandidatesAction,
   postCashAction,
+  savePrintLayoutAction,
   saveSettlementUnitAction,
   selectOffsetsAction,
   setDeliveryStatusAction,
@@ -34,6 +35,7 @@ export default async function NewInvoicePage() {
       selectOffsets={selectOffsetsAction}
       cancelOffset={cancelOffsetAction}
       importCarryovers={importCarryoversAction}
+      savePrintLayout={savePrintLayoutAction}
     />
   );
 }

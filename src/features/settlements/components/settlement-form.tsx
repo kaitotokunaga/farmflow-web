@@ -80,6 +80,7 @@ import { CashEntryDialog, type PostCash } from "./cash-entry-dialog";
 import { DocumentLinesTable, DocumentPickerDialog, type ListCandidates } from "./document-picker-dialog";
 import { OffsetCard } from "./offset-card";
 import { OffsetSelectDialog, type SelectOffsets } from "./offset-select-dialog";
+import { PrintLayoutDialog, type SavePrintLayout } from "./print-layout-dialog";
 import { SettlementSummary } from "./settlement-summary";
 
 /** 送る前の入力（数量は文字列）。検証と変換はサーバーでもう一度する */
@@ -109,6 +110,7 @@ type Props = {
   selectOffsets: SelectOffsets;
   cancelOffset: (input: z.input<typeof CancelOffsetInput>) => Promise<ActionResult<{ version: number }>>;
   importCarryovers: ImportCarryovers;
+  savePrintLayout: SavePrintLayout;
   /** 一覧の条件（検証済み）。戻る・削除のあとに一覧へ渡して条件を残す */
   listQuery?: string;
 };
@@ -156,6 +158,7 @@ function SettlementFormBody({
   selectOffsets,
   cancelOffset,
   importCarryovers,
+  savePrintLayout,
   listQuery = "",
   notify,
 }: Props & { notify: Notify }) {
@@ -447,6 +450,13 @@ function SettlementFormBody({
   // 繰越の取込は先の版が上がって画面を作り直すので、直しかけの間は押させない。清算重量未確定の支払でも押せる（仮決定 38）
   const carryoverCandidates = unit?.carryoverCandidates ?? [];
   const [carryoverOpen, setCarryoverOpen] = useState(false);
+  // 印刷内容調整は請求の保存済みの対象取引だけを扱う（印刷 B 設計 §3.1）
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  const layoutNote = dirty
+    ? "保存してから印刷内容調整できます"
+    : data.documents.length === 0
+      ? "先に「選択」で対象取引を選んでください。"
+      : null;
 
   /** 未確定の支払は画面が先に止める（サーバーの文言に頼らない）。判定は保存済みの所属（WinUI と同じ。下書きの対象取引ではない） */
   function blockedByWeight(action: "出金" | "充当") {
@@ -687,6 +697,26 @@ function SettlementFormBody({
       <section aria-label="対象取引" className="flex flex-col gap-2 rounded-xl border bg-card p-4">
         <div className="flex items-center">
           <h3 className="flex-1 font-semibold">対象取引</h3>
+          {side === "receivable" && unit && (
+            <>
+              {layoutNote && (
+                <span id="print-layout-note" className="mr-2 text-sm text-muted-foreground">
+                  {layoutNote}
+                </span>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mr-2"
+                disabled={pending || layoutNote !== null}
+                aria-describedby={layoutNote ? "print-layout-note" : undefined}
+                onClick={() => setLayoutOpen(true)}
+              >
+                印刷内容調整
+              </Button>
+            </>
+          )}
           <Button type="button" variant="outline" size="sm" onClick={openPicker}>
             選択
           </Button>
@@ -792,6 +822,17 @@ function SettlementFormBody({
           existing={unit.offsets}
           select={selectOffsets}
           onClose={() => setOffsetOpen(false)}
+        />
+      )}
+      {unit?.printLayoutOptions && layoutOpen && (
+        <PrintLayoutDialog
+          unitId={unit.id}
+          version={unit.version}
+          documents={data.documents}
+          printLayout={unit.printLayout}
+          options={unit.printLayoutOptions}
+          save={savePrintLayout}
+          onClose={() => setLayoutOpen(false)}
         />
       )}
       {unit && carryoverOpen && (

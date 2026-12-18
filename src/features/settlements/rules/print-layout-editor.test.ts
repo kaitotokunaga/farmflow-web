@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { editorRows, type EditorLine } from "./print-layout-editor";
+import { editorLinesOf, editorRows, type EditorLine } from "./print-layout-editor";
+import type { SourceDocument, SourceLine } from "./version-content";
 import type { PrintLayout } from "./version-snapshot";
 
 let seq = 0;
@@ -153,5 +154,58 @@ describe("editorRows", () => {
     if (merge.kind !== "merge") throw new Error("merge row expected");
     expect(merge).toMatchObject({ group: g, quantityText: "3kg", unitPriceText: "300", amountText: "900" });
     expect(merge.members.map((m) => m.line)).toEqual([a]);
+  });
+});
+
+describe("editorLinesOf", () => {
+  it("伝票は日付 → 番号の順、明細は行番号の順。数量は清算重量 → 総重量 → 0、金額は空なら 0（帳票の明細行と同じ値）", () => {
+    const src = (lineId: string, lineNo: number, over: Partial<SourceLine> = {}) =>
+      ({
+        lineId,
+        lineNo,
+        itemId: "i",
+        specId: "s",
+        sourcePartnerId: "p",
+        itemName: "紅はるか",
+        specName: "2L",
+        usesSpecs: true,
+        printSpecOnDocuments: true,
+        supplierName: "山田農園",
+        quantity: "2.0000",
+        grossQuantity: null,
+        unitName: "kg",
+        lineAmount: 2000,
+        unitPriceTaxMode: "exclusive",
+        ...over,
+      }) as SourceLine;
+    const docs = [
+      { id: "d2", documentNumber: "S-002", date: "2093-01-10", lines: [src("c", 1)] },
+      {
+        id: "d1",
+        documentNumber: "S-001",
+        date: "2093-01-09",
+        lines: [src("b", 2, { quantity: null, grossQuantity: "3.0000", lineAmount: null }), src("a", 1)],
+      },
+    ] as SourceDocument[];
+    const ls = editorLinesOf(docs);
+    expect(ls.map((l) => l.lineId)).toEqual(["a", "b", "c"]);
+    expect(ls[0]).toEqual({
+      documentId: "d1",
+      lineId: "a",
+      itemId: "i",
+      specId: "s",
+      sourcePartnerId: "p",
+      unitPriceTaxMode: "exclusive",
+      date: "2093-01-09",
+      defaultShowSpec: true,
+      documentNumber: "S-001",
+      supplierName: "山田農園",
+      itemName: "紅はるか",
+      specName: "2L",
+      quantity: "2.0000",
+      unitName: "kg",
+      amount: 2000,
+    });
+    expect([ls[1].quantity, ls[1].amount]).toEqual(["3.0000", 0]);
   });
 });

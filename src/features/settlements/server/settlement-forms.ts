@@ -237,13 +237,15 @@ async function readOffsetView(db: Db, unit: UnitRow) {
   };
 }
 
-type Choice = { id: string; name: string };
+/** extra: 基本の一覧に無く、保存済みのグループの今の値だから足したもの（画面はその値を持つ行にだけ出す） */
+type Choice = { id: string; name: string; extra: boolean };
 export type PrintLayoutOptions = { items: Choice[]; suppliers: Choice[] };
 
 /**
  * 印刷内容調整の選択肢（印刷 B 設計 §3.4。WinUI SettlementPrintMergeEditor の BuildItemBox・BuildPartnerBox）。
  * 品目は休止していないものを 並び順 → 名前、仕入先は自組織でない仕入先（休止中も含む）を 作成日の新しい順 → 名前。
- * 保存済みのグループの表示品目・表示仕入先が一覧に無ければ先頭に足す（WinUI はグループごとに足す。画面で新しく作ったグループの分は明細の名前で出す）
+ * 保存済みのグループの表示品目・表示仕入先が一覧に無ければ extra として先頭に足す（WinUI はその行にだけ足す。画面が行ごとに選ぶ。
+ * 画面で新しく作ったグループの分は明細の名前で出す）
  */
 async function readPrintLayoutOptions(db: Db, layout: PrintLayout): Promise<PrintLayoutOptions> {
   const [itemRows, supplierRows] = await Promise.all([
@@ -258,11 +260,16 @@ async function readPrintLayoutOptions(db: Db, layout: PrintLayout): Promise<Prin
       .where(and(eq(partners.isSupplier, true), eq(partners.isSystemCompany, false)))
       .orderBy(desc(partners.createdAt), asc(partners.name), asc(partners.id)),
   ]);
-  const withSaved = async (rows: Choice[], table: typeof items | typeof partners, saved: (string | null)[]) => {
+  const withSaved = async (
+    base: { id: string; name: string }[],
+    table: typeof items | typeof partners,
+    saved: (string | null)[],
+  ): Promise<Choice[]> => {
+    const rows = base.map((r) => ({ ...r, extra: false }));
     const missing = [...new Set(saved.filter((id): id is string => id !== null && !rows.some((r) => r.id === id)))];
     if (missing.length === 0) return rows;
-    const extra = await db.select({ id: table.id, name: table.name }).from(table).where(inArray(table.id, missing));
-    return [...missing.flatMap((id) => extra.filter((e) => e.id === id)), ...rows];
+    const found = await db.select({ id: table.id, name: table.name }).from(table).where(inArray(table.id, missing));
+    return [...missing.flatMap((id) => found.filter((e) => e.id === id).map((e) => ({ ...e, extra: true }))), ...rows];
   };
   return {
     items: await withSaved(

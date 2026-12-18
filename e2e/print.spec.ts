@@ -2,6 +2,7 @@
 //       印刷の媒体で帯が消え PDF は 1 ページ、明細の多い請求は 2 ページ以上で各ページに表の見出しとページ番号、
 //       請求の id で支払明細書は 404、未保存の変更では押せない、
 //       清算重量未確定の支払は知らせだけで帳票を開かず、URL を直接開いても帳票でなく同じ文言、スマホの幅でも紙は縮まない）
+//       と、印刷内容調整（印刷 B。マージ → 帳票の明細が 1 行 → 解除で戻る、規格表示を切ると帳票に規格が出ない、支払には無い）
 import { inflateSync } from "node:zlib";
 
 import { expect, test, type Page } from "@playwright/test";
@@ -75,6 +76,99 @@ async function createLongSales(page: Page, s: Seed, n: number) {
   return page.getByLabel("販売番号").inputValue();
 }
 
+/** 区分の「帳票印刷時に規格を印字する」を入にする（規格を利用する区分の既定は切） */
+async function printSpecOn(page: Page, category: string) {
+  await page.goto("/settings/item-categories");
+  await page.getByRole("main").getByRole("link", { name: category }).click();
+  await expect(page).toHaveURL(/\/settings\/item-categories\/[0-9a-f-]{36}$/);
+  await page.getByRole("checkbox", { name: "帳票印刷時に規格を印字する" }).click();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("区分を保存しました。").first()).toBeVisible();
+}
+
+/** 1・2 行目は外税で数量 2・3、3 行目は内税で数量 1（どれも単価 1,000・同じ品目）の販売を作り、販売番号を返す */
+async function createMergeSales(page: Page, s: Seed) {
+  await page.goto("/sales/new");
+  await page.getByLabel("得意先").selectOption({ label: s.customer });
+  for (const [i, quantity] of ["2", "3", "1"].entries()) {
+    if (i > 0) await page.getByRole("button", { name: "＋ 明細を追加" }).click();
+    const card = line(page, i + 1);
+    await card.getByLabel("区分", { exact: true }).selectOption({ label: s.category });
+    await card.getByLabel("品目").selectOption({ label: s.spec });
+    await card.getByLabel("仕入先").selectOption({ label: s.supplier });
+    await card.getByLabel(/^数量/).fill(quantity);
+    await card.getByLabel("単価(円)").fill("1000");
+    if (i === 2) await card.getByRole("button", { name: "内税", exact: true }).click();
+  }
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
+  await confirmShortage(page);
+  return page.getByLabel("販売番号").inputValue();
+}
+
+test("印刷内容調整: 2 件未満の警告 → 合わない行はチェックできない → マージで帳票の明細が 1 行・数量は合計 → 解除で戻る → 規格表示を切ると帳票に規格が出ない", async ({
+  page,
+}) => {
+  test.setTimeout(420_000);
+  await logIn(page);
+  const s = await seed(page);
+  await printSpecOn(page, s.category);
+  const n = await createMergeSales(page, s);
+  const invoice = await createInvoice(page, s.customer, n);
+  const dialog = page.getByRole("dialog", { name: "印刷内容調整" });
+  const printRows = page.locator("table.ps-items tbody tr");
+  const open = async () => {
+    await page.goto(invoice.url);
+    await page.getByRole("button", { name: "印刷内容調整" }).click();
+    await expect(dialog).toBeVisible();
+  };
+  const done = async () => {
+    await dialog.getByRole("button", { name: "完了" }).click();
+    await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+  };
+
+  await open();
+  await expect(dialog).toContainText("この表が請求書／支払明細書の明細です。");
+  await test.step("1 行だけで［選択した行をマージ］は 2 件以上の警告。内税の行はチェックできなくなる", async () => {
+    await dialog.getByRole("checkbox", { name: `${n} の 1 行目を選ぶ` }).click();
+    await expect(dialog.getByRole("checkbox", { name: `${n} の 3 行目を選ぶ` })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "選択した行をマージ" }).click();
+    await expect(dialog.getByRole("alert")).toHaveText("マージするには明細を2件以上選んでください。");
+  });
+
+  await test.step("2 行でマージ → マージ行と内訳 2 行 →［完了］→ 帳票の明細は 2 行（マージ行は数量 5）", async () => {
+    await dialog.getByRole("checkbox", { name: `${n} の 2 行目を選ぶ` }).click();
+    await expect(dialog.getByRole("alert")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "選択した行をマージ" }).click();
+    await expect(dialog.getByRole("button", { name: "マージ 1 を解除" })).toBeVisible();
+    await expect(dialog.getByText("└", { exact: true })).toHaveCount(2);
+    await expect(dialog.getByRole("checkbox", { name: `${n} の 3 行目を選ぶ` })).toBeVisible();
+    await done();
+    await page.goto(`${invoice.url}/print`);
+    await expect(printRows).toHaveCount(2);
+    await expect(page.locator("td.ps-c-quantity").getByText("5", { exact: true })).toHaveCount(1);
+  });
+
+  await test.step("［解除］→［完了］→ 帳票の明細は 3 行に戻る", async () => {
+    await open();
+    await dialog.getByRole("button", { name: "マージ 1 を解除" }).click();
+    await done();
+    await page.goto(`${invoice.url}/print`);
+    await expect(printRows).toHaveCount(3);
+  });
+
+  await test.step("1 行目の規格表示を切 →［完了］→ 帳票で規格が出るのは 2 行", async () => {
+    await expect(page.locator("td.ps-c-name").filter({ hasText: "：規格1" })).toHaveCount(3);
+    await open();
+    const spec = dialog.getByRole("switch", { name: `${n} の 1 行目の規格表示` });
+    await expect(spec).toBeChecked();
+    await spec.click();
+    await done();
+    await page.goto(`${invoice.url}/print`);
+    await expect(page.locator("td.ps-c-name").filter({ hasText: "：規格1" })).toHaveCount(2);
+  });
+});
+
 test("請求書: ［請求書を印刷］で新しいタブに帳票 → 題・宛名・金額・<title>・表の見た目 → 印刷では帯が消えて 1 ページ・ページ番号なし → 未保存の変更では押せない", async ({
   page,
   context,
@@ -127,6 +221,9 @@ test("請求書: ［請求書を印刷］で新しいタブに帳票 → 題・�
     const button = page.getByRole("button", { name: "請求書を印刷" });
     await expect(button).toBeDisabled();
     await expect(button).toHaveAccessibleDescription("保存してから印刷できます");
+    const adjust = page.getByRole("button", { name: "印刷内容調整" });
+    await expect(adjust).toBeDisabled();
+    await expect(adjust).toHaveAccessibleDescription("保存してから印刷内容調整できます");
   });
 });
 
@@ -180,6 +277,8 @@ test("清算重量未確定の支払: ［支払明細書を印刷］は知らせ
   await createUnit(page, "/payments", s.supplier, [p.number]);
   await page.getByRole("dialog", { name: "対象取引の選択" }).getByRole("button", { name: "反映" }).click();
   await saveUnit(page, "/payments");
+  // 印刷内容調整は請求だけ
+  await expect(page.getByRole("button", { name: "印刷内容調整" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "支払明細書を印刷" }).click();
   const notice = page.getByRole("alertdialog", { name: "清算重量未確定" });

@@ -20,6 +20,7 @@ import {
   importCarryoversAction,
   listSettlementCandidatesAction,
   postCashAction,
+  savePrintLayoutAction,
   saveSettlementUnitAction,
   selectOffsetsAction,
   setDeliveryStatusAction,
@@ -52,6 +53,7 @@ export default async function PaymentDetailPage({ params, searchParams }: PagePr
         selectOffsets={selectOffsetsAction}
         cancelOffset={cancelOffsetAction}
         importCarryovers={importCarryoversAction}
+        savePrintLayout={savePrintLayoutAction}
         listQuery={listQuery}
       />
       <EditPresence

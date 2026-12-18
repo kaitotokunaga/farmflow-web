@@ -759,7 +759,8 @@ describe("getSettlementForm の印刷内容調整の選択肢（印刷 B 設計 
 
       const o = (await getSettlementForm("receivable", r.id, db))!.unit!.printLayoutOptions!;
       const ids = (xs: { id: string }[]) => xs.map((x) => x.id);
-      expect(o.items[0]).toEqual({ id: suspended, name: "選択肢T-休" });
+      expect(o.items[0]).toEqual({ id: suspended, name: "選択肢T-休", extra: true });
+      expect(o.items.slice(1).every((i) => !i.extra)).toBe(true);
       const itemIds = ids(o.items);
       expect(itemIds.indexOf(first)).toBeLessThan(itemIds.indexOf(second));
       expect(itemIds.filter((id) => id === suspended)).toHaveLength(1);
