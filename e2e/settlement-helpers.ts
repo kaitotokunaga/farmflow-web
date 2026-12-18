@@ -17,7 +17,10 @@ export async function createPartner(page: Page, name: string, customer: boolean)
   await dialog.getByRole("button", { name: "保存" }).click();
   await expect(page).toHaveURL(new RegExp(`/settings/partners/${UUID}$`), { timeout: 30_000 });
   if (customer) {
-    await page.getByRole("checkbox", { name: "得意先に使用する" }).click();
+    const asCustomer = page.getByRole("checkbox", { name: "得意先に使用する" });
+    // 切り替わりの一瞬、前の画面と新しい画面のフォームが並んで 2 つ見つかることがある
+    await expect(asCustomer).toHaveCount(1);
+    await asCustomer.click();
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await expect(page.getByText("取引先を保存しました。").first()).toBeVisible();
   }
