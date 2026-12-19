@@ -88,6 +88,7 @@ test("受注: ［＋受注］で入力 → 一覧と不足の表 → 数量未�
   const memo1 = unique("E2E受注メモ1");
   const memo2 = unique("E2E受注メモ2");
   const list = page.getByRole("table", { name: "受注" });
+  const completedMessage = page.getByText("この受注はもう販売になっています。");
 
   await test.step("1. 入れた受注が一覧に、その規格が不足の表に（在庫が無いので不足も同じ数と ⚠）", async () => {
     await page.goto("/");
@@ -133,6 +134,11 @@ test("受注: ［＋受注］で入力 → 一覧と不足の表 → 数量未�
     await expect(shortage.or(saved)).toBeVisible({ timeout: 30_000 });
     if (await shortage.isVisible()) await shortage.getByRole("button", { name: "保存する" }).click();
     await expect(page).toHaveURL(/\/sales\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+    // 保存の後の読み直しで受注ボードへ戻されない（済みにした受注の画面を読み直さない）
+    await expect(page.getByLabel("販売番号")).toHaveValue(/^S-\d{6}-\d{3}$/);
+    await page.waitForLoadState("networkidle");
+    expect(page.url()).toMatch(/\/sales\/[0-9a-f-]{36}$/);
+    await expect(completedMessage).toHaveCount(0);
 
     await page.goto("/orders");
     await expect(list.getByRole("row").filter({ hasText: memo2 })).toBeVisible();
@@ -158,6 +164,10 @@ test("受注: ［＋受注］で入力 → 一覧と不足の表 → 数量未�
     await page.getByRole("alertdialog", { name: "削除の確認" }).getByRole("button", { name: "削除する" }).click();
     await expect(page).toHaveURL(/\/orders$/, { timeout: 30_000 });
     await expect(list.getByRole("row").filter({ hasText: memo2 })).toHaveCount(0);
+    // 削除の後の読み直しで「もう販売になっています」に変わらない
+    await page.waitForLoadState("networkidle");
+    expect(page.url()).toMatch(/\/orders$/);
+    await expect(completedMessage).toHaveCount(0);
   });
 });
 

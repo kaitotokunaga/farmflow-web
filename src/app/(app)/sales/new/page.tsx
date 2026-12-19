@@ -20,7 +20,7 @@ export default async function NewSalesPage({ searchParams }: PageProps<"/sales/n
   if (orderId) {
     const order = await getSalesOrder(orderId.data);
     // 済み・削除済み、区分の停止は受注ボードへ戻して文言を出す（仕入の下書きと同じ。設計 §4.4）
-    const state = orderOpenState(order, data.categories);
+    const state = orderOpenState(order, data);
     if (!order || state !== "open") redirect(`/orders?${state}=1`);
     // 今選べる値だけ入れる（ADR 017）。単価は販売日（今日）の単価表
     prefill = orderPrefill(order, data, today);

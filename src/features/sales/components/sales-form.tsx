@@ -81,7 +81,7 @@ export function SalesForm(props: Omit<Parameters<typeof SalesFormBody>[0], "noti
   return (
     <>
       <SalesFormBody
-        key={doc ? `${doc.id}:${doc.version}` : "new"}
+        key={doc ? `${doc.id}:${doc.version}` : `new:${props.prefill?.orderId ?? ""}`}
         {...props}
         notify={(overpay, then) => setNotice({ overpay, then })}
       />
@@ -144,6 +144,8 @@ function SalesFormBody({
 }) {
   const router = useRouter();
   const listHref = listQuery ? `/sales?${listQuery}` : "/sales";
+  // 受注から開いた新規のキャンセルは受注ボードへ
+  const cancelHref = prefill ? "/orders" : listHref;
   const doc = data.document;
   const readOnlyMessage = doc?.voided ? SALES_VOIDED_MESSAGE : null;
   const readOnly = readOnlyMessage !== null;
@@ -753,7 +755,7 @@ function SalesFormBody({
         prompt="一覧へ戻りますか？"
         confirmLabel="一覧へ戻る"
         cancelLabel="編集を続ける"
-        onConfirm={() => router.push(listHref)}
+        onConfirm={() => router.push(cancelHref)}
         onCancel={() => setDialog(null)}
       />
     </div>

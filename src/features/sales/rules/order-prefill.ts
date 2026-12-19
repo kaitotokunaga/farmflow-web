@@ -14,13 +14,23 @@ export const categoryDefaultTax = (
   fallback: string,
 ) => categories.find((c) => c.id === categoryId)?.defaultTaxCategoryId || fallback;
 
+/**
+ * 受注の区分は、規格が今選べればその規格の今の区分（品目は区分を移せる。ボードと一覧も品目の今の区分で読む）。
+ * 規格が選べなければ受注に残した区分
+ */
+export const orderCategoryId = (
+  order: { categoryId: string; specId: string },
+  specs: readonly { id: string; categoryId: string }[],
+) => specs.find((s) => s.id === order.specId)?.categoryId ?? order.categoryId;
+
 /** 受注を開けるか。無い・済みは completed、区分が販売の新規に出ない（停止など）は suspended（仕入の下書きと同じ） */
 export function orderOpenState(
-  order: { completedSalesDocumentId: string | null; categoryId: string } | null,
-  categories: readonly { id: string }[],
+  order: { completedSalesDocumentId: string | null; categoryId: string; specId: string } | null,
+  data: { categories: readonly { id: string }[]; specs: readonly { id: string; categoryId: string }[] },
 ): "open" | "completed" | "suspended" {
   if (!order || order.completedSalesDocumentId !== null) return "completed";
-  return categories.some((c) => c.id === order.categoryId) ? "open" : "suspended";
+  const categoryId = orderCategoryId(order, data.specs);
+  return data.categories.some((c) => c.id === categoryId) ? "open" : "suspended";
 }
 
 // 文言は仕入の下書きの dropUnselectable に合わせる（ADR 017）
@@ -35,7 +45,7 @@ export function orderPrefill(
   data: {
     customers: readonly { id: string }[];
     categories: readonly { id: string; defaultTaxCategoryId: string }[];
-    specs: readonly { id: string }[];
+    specs: readonly { id: string; categoryId: string }[];
     taxCategories: readonly { id: string }[];
     prices: readonly RevisionPrice[];
   },
@@ -46,17 +56,18 @@ export function orderPrefill(
   if (!customerOk) messages.push(reselect("得意先"));
   const specOk = data.specs.some((s) => s.id === order.specId);
   if (!specOk) messages.push(reselect("規格"));
+  const categoryId = orderCategoryId(order, data.specs);
   return {
     orderId: order.id,
     customerId: customerOk ? order.partnerId : "",
     memo: order.memo,
     line: {
-      categoryId: order.categoryId,
+      categoryId,
       specId: specOk ? order.specId : "",
       quantity: order.quantity,
       unitPrice: specOk ? salesSpecUnitPrice(data.prices, order.specId, salesDate) : "",
       // 新しい明細の既定（先頭の税率区分）を区分の既定で上書きする（画面で区分を選んだときと同じ）
-      taxCategoryId: categoryDefaultTax(data.categories, order.categoryId, data.taxCategories[0]?.id ?? ""),
+      taxCategoryId: categoryDefaultTax(data.categories, categoryId, data.taxCategories[0]?.id ?? ""),
     },
     messages,
   };
@@ -66,7 +77,7 @@ export type OrderPrefill = ReturnType<typeof orderPrefill>;
 
 /**
  * 受注の直しの初期値。今選べない得意先・区分・規格は空にして知らせる（仕入の下書きのクイックの続きの dropUnselectable と同じ）。
- * 区分の停止も直しでは戻さず空にする（直しの画面から削除できるように）。区分を空にしたら規格も空
+ * 区分の停止も直しでは戻さず空にする（直しの画面から削除できるように）。区分を空にしたら規格も空。区分は規格の今の区分
  */
 export function dropUnselectableOrder<V extends { partnerId: string; categoryId: string; specId: string }>(
   order: V,
@@ -77,7 +88,8 @@ export function dropUnselectableOrder<V extends { partnerId: string; categoryId:
   },
 ): { values: V; messages: string[] } {
   const messages: string[] = [];
-  let { partnerId, categoryId, specId } = order;
+  let { partnerId, specId } = order;
+  let categoryId = orderCategoryId(order, options.specs);
   if (!options.customers.some((c) => c.id === partnerId)) {
     partnerId = "";
     messages.push(reselect("得意先"));

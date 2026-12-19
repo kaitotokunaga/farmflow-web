@@ -1,5 +1,8 @@
 // 責務: 受注ボードの不足の表。開いている受注を規格ごとに足し、在庫の残りと比べる。設計 2026-12-20-sales-orders §4.3
-import { Decimal } from "@/core/decimal";
+import { Decimal, formatN1 } from "@/core/decimal";
+
+/** 在庫の画面の数（formatN1）と同じ丸め。不足は見えている数どうしで引く（足し引きが画面で合い、「0.0 ⚠」が出ない） */
+const shown = (x: Decimal) => Decimal.parse(x.formatMaxFraction(1));
 
 /** 開いている受注 1 件 */
 export type OrderDemand = {
@@ -17,7 +20,7 @@ export type BoardRow = {
   ordered: Decimal;
   /** 在庫管理 OFF は null。在庫の行が無ければ 0 */
   onHand: Decimal | null;
-  /** 受注残 − 今ある が 0 より大きいときだけ */
+  /** 表示の丸めをした 受注残 − 今ある が 0 より大きいときだけ（その丸めた差） */
   shortage: Decimal | null;
 };
 
@@ -46,7 +49,7 @@ export function buildOrderBoard(
       });
   }
   const rows = [...bySpec.values()].map((r) => {
-    const short = r.onHand === null ? null : r.ordered.sub(r.onHand);
+    const short = r.onHand === null ? null : shown(r.ordered).sub(shown(r.onHand));
     return { ...r, shortage: short !== null && short.sign() > 0 ? short : null };
   });
   // sort は安定なので、同じ組の中は入力の順のまま
@@ -54,7 +57,7 @@ export function buildOrderBoard(
   return { rows, undecided };
 }
 
-const amount = (x: Decimal | null, unitName: string) => (x === null ? "—" : `${x.formatMaxFraction(1)}${unitName}`);
+const amount = (x: Decimal | null, unitName: string) => (x === null ? "—" : `${formatN1(x)}${unitName}`);
 
 export function boardRowText(row: BoardRow): { ordered: string; onHand: string; shortage: string } {
   return {

@@ -14,7 +14,7 @@ const order = {
 const data = {
   customers: [{ id: "c1" }],
   categories: [{ id: "k1", defaultTaxCategoryId: "t-reduced" }],
-  specs: [{ id: "s1" }],
+  specs: [{ id: "s1", categoryId: "k1" }],
   taxCategories: [{ id: "t-standard" }, { id: "t-reduced" }],
   prices: [
     { specId: "s1", effectiveFrom: "2026-01-01", purchaseUnitPrice: 80, salesUnitPrice: 120 },
@@ -25,10 +25,10 @@ const TODAY = "2026-12-20";
 
 describe("orderOpenState", () => {
   it("無い・済みは completed、区分が販売の新規で選べなければ suspended、ほかは open", () => {
-    expect(orderOpenState(null, data.categories)).toBe("completed");
-    expect(orderOpenState({ ...order, completedSalesDocumentId: "d1" }, data.categories)).toBe("completed");
-    expect(orderOpenState({ ...order, categoryId: "k2" }, data.categories)).toBe("suspended");
-    expect(orderOpenState(order, data.categories)).toBe("open");
+    expect(orderOpenState(null, data)).toBe("completed");
+    expect(orderOpenState({ ...order, completedSalesDocumentId: "d1" }, data)).toBe("completed");
+    expect(orderOpenState({ ...order, categoryId: "k2" }, { ...data, specs: [] })).toBe("suspended");
+    expect(orderOpenState(order, data)).toBe("open");
   });
 });
 
@@ -91,8 +91,41 @@ describe("dropUnselectableOrder", () => {
   });
 
   it("区分が停止なら区分と規格を空にして、区分だけ知らせる", () => {
-    const r = dropUnselectableOrder(order, { ...options, categories: [] });
+    const r = dropUnselectableOrder(order, { ...options, categories: [], specs: [] });
     expect(r.values).toEqual({ ...order, categoryId: "", specId: "" });
     expect(r.messages).toEqual(["停止された区分です。選び直してください。"]);
+  });
+});
+
+describe("品目が別の区分に移った受注（区分は規格の今の区分）", () => {
+  // 受注は k1 のまま、規格 s1 の品目は k2 に移った
+  const moved = {
+    ...data,
+    categories: [...data.categories, { id: "k2", defaultTaxCategoryId: "t-standard" }],
+    specs: [{ id: "s1", categoryId: "k2" }],
+  };
+
+  it("開けるかは今の区分で決める（元の区分が停止でも、今の区分が選べれば開く）", () => {
+    expect(orderOpenState(order, { ...moved, categories: [{ id: "k2" }] })).toBe("open");
+    // 今の区分が選べなければ、規格も選べない（停止した区分の規格は出ない）ので元の区分で見る
+    expect(orderOpenState({ ...order, categoryId: "k9" }, { ...data, specs: [] })).toBe("suspended");
+  });
+
+  it("販売の初期値は今の区分と、その区分の既定の税", () => {
+    const r = orderPrefill(order, moved, TODAY);
+    expect(r.line.categoryId).toBe("k2");
+    expect(r.line.specId).toBe("s1");
+    expect(r.line.taxCategoryId).toBe("t-standard");
+    expect(r.messages).toEqual([]);
+  });
+
+  it("直しの初期値も今の区分（規格は残る）", () => {
+    const r = dropUnselectableOrder(order, {
+      customers: [{ id: "c1" }],
+      categories: [{ id: "k1" }, { id: "k2" }],
+      specs: [{ id: "s1", categoryId: "k2" }],
+    });
+    expect(r.values).toEqual({ ...order, categoryId: "k2" });
+    expect(r.messages).toEqual([]);
   });
 });

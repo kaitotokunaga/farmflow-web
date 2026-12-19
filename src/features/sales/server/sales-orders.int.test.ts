@@ -227,9 +227,9 @@ describe("sales orders", () => {
       expect(board.undecided).toBe(undecidedBefore + 1);
       const row = board.rows.find((r) => r.specId === split.specId)!;
       expect(boardRowText(row)).toEqual({
-        ordered: expect.stringMatching(/^800単位T-/),
-        onHand: expect.stringMatching(/^500単位T-/),
-        shortage: expect.stringMatching(/^300単位T-/),
+        ordered: expect.stringMatching(/^800\.0単位T-/),
+        onHand: expect.stringMatching(/^500\.0単位T-/),
+        shortage: expect.stringMatching(/^300\.0単位T-/),
       });
       const offRow = board.rows.find((r) => r.specId === off.specId)!;
       expect(boardRowText(offRow)).toMatchObject({ onHand: "—", shortage: "—" });

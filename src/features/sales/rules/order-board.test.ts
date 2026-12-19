@@ -56,9 +56,19 @@ describe("buildOrderBoard", () => {
   });
 });
 
-describe("boardRowText", () => {
-  it("数は小数 1 桁までと単位", () => {
+describe("表示の数（在庫の画面と同じ N1）と、見えている数で引く不足", () => {
+  it("800 − 12.25 は 800.0 − 12.3 = 787.7（見えている数で足し引きが合う）", () => {
     const [row] = buildOrderBoard([demand("A", "800")], stock({ A: "12.25" })).rows;
-    expect(boardRowText(row)).toEqual({ ordered: "800kg", onHand: "12.3kg", shortage: "787.8kg" });
+    expect(keys(row.shortage)).toBe("787.7");
+    expect(boardRowText(row)).toEqual({ ordered: "800.0kg", onHand: "12.3kg", shortage: "787.7kg" });
+  });
+  it("丸めると同じ数になる差（10.04 と 10）は不足にしない（「0.0kg ⚠」を出さない）", () => {
+    const [row] = buildOrderBoard([demand("A", "10.04")], stock({ A: "10" })).rows;
+    expect(row.shortage).toBeNull();
+    expect(boardRowText(row)).toEqual({ ordered: "10.0kg", onHand: "10.0kg", shortage: "—" });
+  });
+  it("3 桁ごとの区切り", () => {
+    const [row] = buildOrderBoard([demand("A", "1500")], stock({})).rows;
+    expect(boardRowText(row)).toEqual({ ordered: "1,500.0kg", onHand: "0.0kg", shortage: "1,500.0kg" });
   });
 });
