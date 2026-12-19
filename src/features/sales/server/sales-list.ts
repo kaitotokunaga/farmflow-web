@@ -174,7 +174,8 @@ const lineFields = {
   lineAmount: salesLines.lineAmount,
 };
 
-const title = (l: { usesSpecs: boolean; isBase: boolean; itemName: string; specName: string }) =>
+/** 販売の明細の「品目：規格」（規格を使わない区分・裏の規格は品目だけ）。受注も同じ書き方 */
+export const specTitle = (l: { usesSpecs: boolean; isBase: boolean; itemName: string; specName: string }) =>
   itemSpecLabel(l.itemName, l.usesSpecs && !l.isBase && l.specName !== BASE_SPEC_NAME ? l.specName : null);
 
 const offset = (page: number) => (page - 1) * PAGE_SIZE;
@@ -301,7 +302,7 @@ export async function listSalesDocuments(
       customerName: d.customerName,
       customerDetail: partnerDetail(d),
       details: ls.map((l) => ({
-        title: documentDetailTitle(supplier.get(l.id)!, title(l)),
+        title: documentDetailTitle(supplier.get(l.id)!, specTitle(l)),
         caption: caption.get(l.id)!,
       })),
       totalLines: totalLines(documentTotals(ls)),
@@ -360,7 +361,7 @@ export async function listSalesLines(filter: SalesListFilter, db: Db = getDb()):
     salesDate: l.salesDate,
     customerName: l.customerName,
     supplier: supplierNames(supplier.get(l.id)!),
-    title: title(l),
+    title: specTitle(l),
     caption: caption.get(l.id)!,
     unitPrice: unitPriceLabel(Decimal.parse(l.unitPrice)),
     surcharge: surchargeCaption({ name: l.surchargeName, unitPrice: l.surchargeUnitPrice }),

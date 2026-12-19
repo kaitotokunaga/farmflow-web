@@ -135,12 +135,30 @@ const dec = (s: string) => Decimal.parse(s).toKey();
 // 規則「規格を使う区分は裏の規格を出さず、使わない区分は裏の規格だけ」（仕入の visibleSpec と同じ）
 const visibleSpec = sql`${specs.isBase} <> ${itemCategories.usesSpecs}`;
 
+// 販売の新規で選べるもの（受注の入力も同じ集合）。規格は items・item_categories との結合が要る
+export const selectableSalesCategory = and(
+  eq(itemCategories.isSuspended, false),
+  eq(itemCategories.allowsSettlementAdjustment, false),
+)!;
+export const selectableCustomer = and(
+  eq(partners.isCustomer, true),
+  eq(partners.isSuspended, false),
+  eq(partners.isSystemCompany, false),
+)!;
+export const selectableSalesSpec = and(
+  selectableSalesCategory,
+  eq(items.isSuspended, false),
+  eq(specs.isSuspended, false),
+  visibleSpec,
+)!;
+export const salesSpecOrder = [asc(items.sortOrder), asc(items.name), asc(specs.sortOrder), asc(specs.name)];
+
 /** 利用停止と「調整項目として利用する」の区分を除く（仕入と同じ絞り）。並び順 → 名称 */
 export async function listSalesCategories(db: Db = getDb()): Promise<{ id: string; name: string }[]> {
   return db
     .select({ id: itemCategories.id, name: itemCategories.name })
     .from(itemCategories)
-    .where(and(eq(itemCategories.isSuspended, false), eq(itemCategories.allowsSettlementAdjustment, false)))
+    .where(selectableSalesCategory)
     .orderBy(asc(itemCategories.sortOrder), asc(itemCategories.name));
 }
 
@@ -249,7 +267,6 @@ export async function getSalesForm(id: string | null, db: Db = getDb()): Promise
   const inLineCategories = (col: Parameters<typeof inArray>[0]) =>
     lineCategoryIds.length === 0 ? undefined : inArray(col, lineCategoryIds);
 
-  const selectable = and(eq(itemCategories.isSuspended, false), eq(itemCategories.allowsSettlementAdjustment, false));
   const categories = await db
     .select({
       id: itemCategories.id,
@@ -262,19 +279,14 @@ export async function getSalesForm(id: string | null, db: Db = getDb()): Promise
       defaultTaxCategoryId: itemCategories.defaultTaxCategoryId,
     })
     .from(itemCategories)
-    .where(or(selectable, inLineCategories(itemCategories.id)))
+    .where(or(selectableSalesCategory, inLineCategories(itemCategories.id)))
     .orderBy(asc(itemCategories.sortOrder), asc(itemCategories.name));
   const categoryIds = categories.map((c) => c.id);
 
   const customers = await db
     .select({ id: partners.id, name: partners.name, version: partners.version })
     .from(partners)
-    .where(
-      or(
-        and(eq(partners.isCustomer, true), eq(partners.isSuspended, false), eq(partners.isSystemCompany, false)),
-        document ? eq(partners.id, document.customerId) : undefined,
-      ),
-    )
+    .where(or(selectableCustomer, document ? eq(partners.id, document.customerId) : undefined))
     .orderBy(asc(partners.name));
   const sourceIds = lines.flatMap((l) => (l.sourcePartnerId ? [l.sourcePartnerId] : []));
   const suppliers = await db
@@ -302,13 +314,8 @@ export async function getSalesForm(id: string | null, db: Db = getDb()): Promise
     .innerJoin(items, eq(items.id, specs.itemId))
     .innerJoin(units, eq(units.id, items.unitId))
     .innerJoin(itemCategories, eq(itemCategories.id, items.categoryId))
-    .where(
-      or(
-        and(selectable, eq(items.isSuspended, false), eq(specs.isSuspended, false), visibleSpec),
-        lineSpecIds.length === 0 ? undefined : inArray(specs.id, lineSpecIds),
-      ),
-    )
-    .orderBy(asc(items.sortOrder), asc(items.name), asc(specs.sortOrder), asc(specs.name));
+    .where(or(selectableSalesSpec, lineSpecIds.length === 0 ? undefined : inArray(specs.id, lineSpecIds)))
+    .orderBy(...salesSpecOrder);
   const specIds = specRows.map((s) => s.id);
 
   const lineTypeIds = lines.flatMap((l) => l.auxiliaries.map((a) => a.typeId));

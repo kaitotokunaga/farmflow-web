@@ -1,4 +1,4 @@
-// 責務: 販売の伝票 4 表（設計 §4.3）。仕入と同じ形
+// 責務: 販売の伝票 4 表（設計 §4.3）と受注。仕入と同じ形
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -15,7 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { roundingMethod, shippingStatus, unitPriceTaxMode, versionChange } from "./enums";
-import { auxiliaryQuantityTypes, partners, specs, surchargeTypes, taxCategories } from "./masters";
+import { auxiliaryQuantityTypes, itemCategories, partners, specs, surchargeTypes, taxCategories } from "./masters";
 import { purchaseLines } from "./purchases";
 import { settlementUnits } from "./settlements";
 import { auditColumns, fk } from "./system";
@@ -130,6 +130,39 @@ export const salesLineAllocations = pgTable(
     unique("sales_line_allocations_sales_line_id_purchase_line_id_key").on(t.salesLineId, t.purchaseLineId),
     index("sales_line_allocations_purchase_line_id_idx").on(t.purchaseLineId),
     check("sales_line_allocations_quantity_check", sql`${t.quantity} > 0`),
+  ],
+);
+
+/** 受注（販売の下書き。設計 2026-12-20-sales-orders §4.6）。在庫・売掛には入らず、単価も版も持たない。品目は規格から決まる */
+export const salesOrders = pgTable(
+  "sales_orders",
+  {
+    id: id(),
+    partnerId: uuid("partner_id").notNull(),
+    categoryId: uuid("category_id").notNull(),
+    specId: uuid("spec_id").notNull(),
+    quantity: qty("quantity"),
+    dueDate: date("due_date"),
+    memo: text("memo"),
+    completedSalesDocumentId: uuid("completed_sales_document_id"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    ...auditColumns(),
+  },
+  (t) => [
+    fk("sales_orders", t.partnerId, partners.id),
+    fk("sales_orders", t.categoryId, itemCategories.id),
+    fk("sales_orders", t.specId, specs.id),
+    fk("sales_orders", t.completedSalesDocumentId, salesDocuments.id),
+    check("sales_orders_completed_check", sql`(${t.completedSalesDocumentId} IS NULL) = (${t.completedAt} IS NULL)`),
+    check("sales_orders_quantity_check", sql`${t.quantity} > 0`),
+    // ボード・一覧・件数は開いている受注だけ
+    index("sales_orders_open_idx")
+      .on(t.dueDate, t.createdAt)
+      .where(sql`${t.completedSalesDocumentId} IS NULL`),
+    index("sales_orders_partner_id_idx").on(t.partnerId),
+    index("sales_orders_category_id_idx").on(t.categoryId),
+    index("sales_orders_spec_id_idx").on(t.specId),
+    index("sales_orders_completed_sales_document_id_idx").on(t.completedSalesDocumentId),
   ],
 );
 
