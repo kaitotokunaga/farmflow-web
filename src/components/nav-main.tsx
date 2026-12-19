@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BanknoteIcon,
+  ClipboardListIcon,
   HandCoinsIcon,
   HouseIcon,
   Settings2Icon,
@@ -25,14 +26,22 @@ import {
   SidebarMenuSubItem,
 } from "@/components/ui/sidebar";
 
-export type NavIcon = "home" | "purchase" | "sales" | "inventory" | "money" | "partners" | "settings";
+export type NavIcon = "home" | "purchase" | "orders" | "sales" | "inventory" | "money" | "partners" | "settings";
 export type NavChild = { href: string; label: string; /** 件数（下書きの未完了など）。0 は出さない */ count?: number };
-export type NavItem = { href?: string; label: string; icon: NavIcon; children?: NavChild[] };
+export type NavItem = {
+  href?: string;
+  label: string;
+  icon: NavIcon;
+  children?: NavChild[];
+  /** 件数（開いている受注など）。0 は出さない */
+  count?: number;
+};
 
 // アイコンはクライアント側で引く（Server Component からコンポーネントを props で渡せないため）
 const ICONS: Record<NavIcon, LucideIcon> = {
   home: HouseIcon,
   purchase: ShoppingCartIcon,
+  orders: ClipboardListIcon,
   sales: HandCoinsIcon,
   inventory: WarehouseIcon,
   money: BanknoteIcon,
@@ -67,6 +76,9 @@ export function NavMain({ items }: { items: readonly NavItem[] }) {
               <>
                 <Icon />
                 <span>{item.label}</span>
+                {!!item.count && (
+                  <span className="ml-auto text-xs text-muted-foreground tabular-nums">{item.count}</span>
+                )}
               </>
             );
             return (

@@ -20,8 +20,12 @@ const SETTINGS: NavItem = {
   ],
 };
 
-/** 仕入は区分ごとに子を持つ（区分は DB から読む）。下書きには未完了の件数を添える */
-export function buildNavItems(categories: readonly { id: string; name: string }[], openDrafts = 0): NavItem[] {
+/** 仕入は区分ごとに子を持つ（区分は DB から読む）。下書きには未完了の件数、受注には開いている件数を添える */
+export function buildNavItems(
+  categories: readonly { id: string; name: string }[],
+  openDrafts = 0,
+  openOrders = 0,
+): NavItem[] {
   return [
     HOME,
     {
@@ -34,6 +38,7 @@ export function buildNavItems(categories: readonly { id: string; name: string }[
         { href: "/harvests", label: "収穫" },
       ],
     },
+    { href: "/orders", label: "受注", icon: "orders", count: openOrders },
     { href: "/sales", label: "販売", icon: "sales" },
     { href: "/inventory", label: "在庫", icon: "inventory" },
     {

@@ -34,3 +34,5 @@ export {
 } from "./server/sales-orders";
 export { SalesList } from "./components/sales-list";
 export { SalesForm } from "./components/sales-form";
+export { OrderForm } from "./components/order-form";
+export { OrderBoard } from "./components/order-board";

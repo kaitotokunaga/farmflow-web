@@ -1,4 +1,4 @@
-// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降・E2E の仕入先の仕入・E2E の品目の収穫・E2E の区分の下書き・E2E の取引先と品目の販売・E2E の取引先の入出金と充当・相殺・繰越・請求／支払・E2E の規格と仕入先の在庫の調整）を開発用 DB から消す（ADR 012 / F-021）
+// 責務: E2E の後片付け。E2E が作ったデータ（名前が `E2E` で始まる・端数処理の世代・単価の改定は 2099 年以降・E2E の仕入先の仕入・E2E の品目の収穫・E2E の区分の下書き・E2E の取引先・区分・品目の受注・E2E の取引先と品目の販売・E2E の取引先の入出金と充当・相殺・繰越・請求／支払・E2E の規格と仕入先の在庫の調整）を開発用 DB から消す（ADR 012 / F-021）
 // 向け先は preview と同じ Hyperdrive の手元の接続。手元（localhost）の、旧データ（postgres）でない DB だけに流す
 import postgres from "postgres";
 
@@ -33,6 +33,9 @@ export default async function globalTeardown() {
       const sales = tx`select id from sales_documents where customer_id in (select id from partners where name like 'E2E%')
         or id in (select document_id from sales_lines where source_partner_id in (select id from partners where name like 'E2E%')
           or spec_id in (select id from specs where item_id in (${items})))`;
+      // 受注は得意先・区分・規格・済みにした販売を指す（どれも restrict）ので、販売・取引先・規格より先に消す
+      await tx`delete from sales_orders where category_id in (${categories}) or spec_id in (select id from specs where item_id in (${items}))
+        or partner_id in (select id from partners where name like 'E2E%') or completed_sales_document_id in (${sales})`;
       await tx`alter table sales_document_versions disable trigger guard_append_only`;
       await tx`delete from sales_document_versions where document_id in (${sales})`;
       await tx`alter table sales_document_versions enable trigger guard_append_only`;

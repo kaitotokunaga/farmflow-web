@@ -1,0 +1,188 @@
+// 責務: 受注の主な流れ（ヘッダの［＋受注］で入力 → 受注ボードの一覧と不足の表 → 数量未定 → 販売にする → 済みは開けない → 直す → 削除 / スマホの幅で入力とボード）
+import { expect, test, type Page } from "@playwright/test";
+
+import { logIn, requireE2eUser } from "./log-in";
+
+test.beforeAll(requireE2eUser);
+
+const unique = (p: string) => `${p}-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+const SHOT_DIR = process.env.ORDERS_SHOT_DIR ?? "test-results";
+const PHONE = { width: 390, height: 844 };
+
+/** 在庫管理を使う標準の区分（品目に「規格1」ができる）・品目・得意先。どれも E2E で始まる名前（後片付けが消す） */
+async function seed(page: Page) {
+  const category = unique("E2E受注区分");
+  const item = unique("E2E受注品目");
+  const customer = unique("E2E受注得意先");
+
+  await page.getByRole("link", { name: "区分", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/item-categories$/);
+  await page.getByRole("button", { name: "新規" }).click();
+  const cDialog = page.getByRole("dialog", { name: "区分を追加" });
+  await cDialog.getByLabel("名称").fill(category);
+  await cDialog.getByRole("button", { name: "保存" }).click();
+  await expect(page).toHaveURL(/\/settings\/item-categories\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  await page.getByRole("checkbox", { name: "在庫管理を利用する" }).check();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("区分を保存しました。").first()).toBeVisible();
+
+  await page.getByRole("link", { name: "品目", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/items(\?|$)/);
+  await page.getByRole("button", { name: "新規" }).click();
+  const iDialog = page.getByRole("dialog", { name: "品目を追加" });
+  await iDialog.getByLabel("名称").fill(item);
+  await iDialog.getByLabel("区分").selectOption({ label: category });
+  await iDialog.getByRole("button", { name: "保存" }).click();
+  await expect(page).toHaveURL(/\/settings\/items\/[0-9a-f-]{36}/, { timeout: 30_000 });
+
+  await page.locator(`a[href="/settings/partners"]`).click();
+  await expect(page).toHaveURL(/\/settings\/partners$/);
+  await page.getByRole("button", { name: "新規" }).click();
+  const pDialog = page.getByRole("dialog", { name: "取引先を追加" });
+  await pDialog.getByLabel("名称").fill(customer);
+  await pDialog.getByRole("button", { name: "保存" }).click();
+  await expect(page).toHaveURL(/\/settings\/partners\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+  await page.getByRole("checkbox", { name: "得意先に使用する" }).click();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByText("取引先を保存しました。").first()).toBeVisible();
+
+  return { category, spec: `${item}：規格1`, customer };
+}
+
+/** ヘッダの［＋受注］から受注を入れて保存し、受注ボードに戻る */
+async function addOrder(
+  page: Page,
+  s: { category: string; spec: string; customer: string },
+  o: { quantity: string; dueDate: string; memo: string },
+) {
+  await page.getByRole("link", { name: "＋受注" }).click();
+  await expect(page).toHaveURL(/\/orders\/new$/);
+  await page.getByLabel("得意先").selectOption({ label: s.customer });
+  await page.getByLabel("区分").selectOption({ label: s.category });
+  await page.getByLabel("品目：規格").selectOption({ label: s.spec });
+  await page.getByLabel("数量").fill(o.quantity);
+  await page.getByLabel("予定日").fill(o.dueDate);
+  await page.getByLabel("メモ").fill(o.memo);
+  await page.getByRole("button", { name: "保存" }).click();
+  await expect(page).toHaveURL(/\/orders$/, { timeout: 30_000 });
+}
+
+const noHorizontalOverflow = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
+
+/** 不足の表の「数量未定の受注 n 件」の n（出ていなければ 0） */
+async function undecidedCount(page: Page) {
+  const text = await page
+    .getByText(/^数量未定の受注 \d+ 件$/)
+    .textContent({ timeout: 2_000 })
+    .catch(() => null);
+  return text ? Number(/(\d+)/.exec(text)![1]) : 0;
+}
+
+test("受注: ［＋受注］で入力 → 一覧と不足の表 → 数量未定 → 販売にする → 済みは開けない → 直す → 削除", async ({
+  page,
+}) => {
+  test.setTimeout(300_000);
+  await logIn(page);
+  const s = await seed(page);
+  const memo1 = unique("E2E受注メモ1");
+  const memo2 = unique("E2E受注メモ2");
+  const list = page.getByRole("table", { name: "受注" });
+
+  await test.step("1. 入れた受注が一覧に、その規格が不足の表に（在庫が無いので不足も同じ数と ⚠）", async () => {
+    await page.goto("/");
+    await addOrder(page, s, { quantity: "3", dueDate: "2099-12-30", memo: memo1 });
+    const row = list.getByRole("row").filter({ hasText: memo1 });
+    await expect(row).toContainText(s.customer);
+    await expect(row).toContainText(s.spec);
+    await expect(row).toContainText("2099-12-30");
+    await expect(row.getByRole("cell").nth(3)).toHaveText(/^3/);
+    const boardRow = page.getByRole("table", { name: "不足" }).getByRole("row").filter({ hasText: s.spec });
+    await expect(boardRow.getByRole("cell").nth(1)).toHaveText(/^3\D/);
+    await expect(boardRow.getByRole("cell").nth(2)).toHaveText(/^0\D/);
+    await expect(boardRow.getByRole("cell").nth(3)).toHaveText(/^3\D.*⚠$/);
+  });
+
+  await test.step("6. サイドバーの「受注」に件数、ヘッダの名前は「受注」", async () => {
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("受注");
+    await expect(page.getByRole("link", { name: /^受注\s*\d+$/ })).toBeVisible();
+  });
+
+  await test.step("2. 数量を空で保存 → 一覧に「数量未定」、表の下に「数量未定の受注 n 件」", async () => {
+    const before = await undecidedCount(page);
+    await addOrder(page, s, { quantity: "", dueDate: "2099-12-31", memo: memo2 });
+    await expect(list.getByRole("row").filter({ hasText: memo2 })).toContainText("数量未定");
+    await expect(page.getByText(`数量未定の受注 ${before + 1} 件`)).toBeVisible();
+    await page.screenshot({ path: `${SHOT_DIR}/orders-board.png`, fullPage: true });
+  });
+
+  await test.step("3. ［販売にする］→ 販売の新規に中身 → 保存で一覧から消える → 同じ URL は受注ボードへ戻す", async () => {
+    await list.getByRole("row").filter({ hasText: memo1 }).getByRole("link", { name: "販売にする" }).click();
+    await expect(page).toHaveURL(/\/sales\/new\?order=[0-9a-f-]{36}$/);
+    const orderUrl = page.url();
+    await expect(page.getByLabel("得意先").locator("option:checked")).toHaveText(s.customer);
+    const card = page.getByRole("group", { name: "明細 No.01" });
+    await expect(card.getByLabel("品目").locator("option:checked")).toHaveText(s.spec);
+    await expect(card.getByLabel(/^数量/)).toHaveValue("3");
+    await card.getByLabel("単価(円)").fill("100");
+
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
+    const shortage = page.getByRole("alertdialog", { name: "在庫不足の確認" });
+    const saved = page.getByText("販売を保存しました。").first();
+    await expect(shortage.or(saved)).toBeVisible({ timeout: 30_000 });
+    if (await shortage.isVisible()) await shortage.getByRole("button", { name: "保存する" }).click();
+    await expect(page).toHaveURL(/\/sales\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+
+    await page.goto("/orders");
+    await expect(list.getByRole("row").filter({ hasText: memo2 })).toBeVisible();
+    await expect(list.getByRole("row").filter({ hasText: memo1 })).toHaveCount(0);
+    await page.goto(orderUrl);
+    await expect(page).toHaveURL(/\/orders\?completed=1$/);
+    await expect(page.getByText("この受注はもう販売になっています。")).toBeVisible();
+  });
+
+  await test.step("4. 直しで数量を替える → 一覧の数が替わる → ［削除］で一覧から消える", async () => {
+    await list.getByRole("row").filter({ hasText: memo2 }).getByRole("link", { name: "直す" }).click();
+    await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+    await expect(page.getByLabel("メモ")).toHaveValue(memo2);
+    await page.getByLabel("数量").fill("5");
+    await page.getByRole("button", { name: "保存" }).click();
+    await expect(page).toHaveURL(/\/orders$/, { timeout: 30_000 });
+    await expect(list.getByRole("row").filter({ hasText: memo2 }).getByRole("cell").nth(3)).toHaveText(/^5/);
+
+    await list.getByRole("row").filter({ hasText: memo2 }).getByRole("link", { name: "直す" }).click();
+    await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
+    await page.getByRole("button", { name: "削除" }).click();
+    // 取り返しのつかない操作なので約 3 秒は押せない（押せるようになるまで click が待つ）
+    await page.getByRole("alertdialog", { name: "削除の確認" }).getByRole("button", { name: "削除する" }).click();
+    await expect(page).toHaveURL(/\/orders$/, { timeout: 30_000 });
+    await expect(list.getByRole("row").filter({ hasText: memo2 })).toHaveCount(0);
+  });
+});
+
+test("受注: スマホの幅で入力して、ボードは横にはみ出さず一覧はカード", async ({ page }) => {
+  test.setTimeout(180_000);
+  await logIn(page);
+  const s = await seed(page);
+  const memo = unique("E2E受注スマホ");
+
+  await page.setViewportSize(PHONE);
+  await page.goto("/");
+  await page.getByRole("link", { name: "＋受注" }).click();
+  await expect(page).toHaveURL(/\/orders\/new$/);
+  expect(await noHorizontalOverflow(page)).toBe(true);
+  await page.goto("/");
+  await addOrder(page, s, { quantity: "2.5", dueDate: "2099-12-30", memo });
+
+  const card = page.getByRole("list", { name: "受注" }).getByRole("listitem").filter({ hasText: memo });
+  await expect(card).toContainText(s.customer);
+  await expect(card).toContainText(s.spec);
+  await expect(card).toContainText(/2\.5/);
+  await expect(card.getByRole("link", { name: "販売にする" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "不足" }).getByRole("row").filter({ hasText: s.spec })).toContainText(
+    "⚠",
+  );
+  expect(await noHorizontalOverflow(page)).toBe(true);
+  await page.screenshot({ path: `${SHOT_DIR}/orders-board-390.png`, fullPage: true });
+});
