@@ -46,6 +46,42 @@ test("メニューから開いて保存すると、ダンプがダウンロー�
   await expect(first).toContainText(`出力先 ${fileName}`);
 });
 
+// 画面の側だけを確かめる（サーバーの失敗は結合テスト）。応答を page.route ですり替える
+const brokenResponses = [
+  {
+    title: "途中で切れた JSON",
+    status: 200,
+    contentType: "application/json; charset=utf-8",
+    body: '{"formatVersion":2,"tables":{"units":[',
+  },
+  { title: "500", status: 500, contentType: "text/plain", body: "error" },
+  { title: "JSON でない Content-Type", status: 200, contentType: "text/html", body: "<html></html>" },
+];
+
+for (const r of brokenResponses) {
+  test(`応答が${r.title}なら、保存せず「失敗しました。」が出て覆いが外れる`, async ({ page }) => {
+    await logIn(page);
+    await page.getByRole("link", { name: "バックアップ" }).click();
+    await expect(page).toHaveURL(/\/settings\/backup$/);
+    await page.route("**/settings/backup/download", (route) =>
+      route.fulfill({
+        status: r.status,
+        contentType: r.contentType,
+        headers: { "content-disposition": 'attachment; filename="farmflow-20261219-000000.dump"' },
+        body: r.body,
+      }),
+    );
+    let downloaded = false;
+    page.on("download", () => (downloaded = true));
+
+    await page.getByRole("button", { name: "バックアップを保存" }).click();
+    await expect(page.getByText("失敗しました。")).toBeVisible();
+    await expect(page.getByRole("status", { name: "バックアップしています…" })).toBeHidden();
+    await expect(page.getByRole("button", { name: "バックアップを保存" })).toBeEnabled();
+    expect(downloaded).toBe(false);
+  });
+}
+
 test("ログインしていない POST は /login へ送られ、ファイルを返さない", async ({ baseURL }) => {
   const anonymous = await request.newContext({ baseURL, maxRedirects: 0 });
   const res = await anonymous.post("/settings/backup/download");

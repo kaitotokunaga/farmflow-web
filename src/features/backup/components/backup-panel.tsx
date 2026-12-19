@@ -9,6 +9,7 @@ import { BusyOverlay } from "@/components/form/busy-overlay";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
+import { isCompleteDump } from "../rules/complete-dump";
 import { historyRow } from "../rules/history-row";
 import type { BackupHistoryItem } from "../server/history";
 
@@ -19,14 +20,16 @@ async function download(): Promise<string | "login" | null> {
   if (res.type === "opaqueredirect" || res.status === 401) return "login";
   const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1];
   if (res.status !== 200 || !res.headers.get("content-type")?.startsWith("application/json") || !name) return null;
-  // 途中で切れた流れはここで失敗になる
   const blob = await res.blob();
+  // 途中で失敗したダンプは JSON を閉じずに終わるので、読めなければ保存しない
+  if (!isCompleteDump(await blob.text())) return null;
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  // すぐ解放すると、ブラウザによっては保存が始まる前に消える
+  setTimeout(() => URL.revokeObjectURL(url), 40_000);
   return name;
 }
 

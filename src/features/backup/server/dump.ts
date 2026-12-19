@@ -1,4 +1,4 @@
-// 責務: 業務データ一式の JSON を流しながら作り、結果を backup_history に残す（設計 §3・§4）
+// 責務: 業務データ一式の JSON を流しながら作り、結果を backup_history に残す（設計 §3・§4）。途中の失敗は JSON を閉じずに流れを終える
 import "server-only";
 
 import { getTableName, is, sql } from "drizzle-orm";
@@ -42,7 +42,7 @@ export function createDump(
   const writer = writable.getWriter();
   const encoder = new TextEncoder();
 
-  // 1 つ書くごとに受け手が読むのを待つ（背圧）。書けないのは受け手が切ったときだけ
+  // 1 つ書くごとに受け手が読むのを待つ（Node では受け手を待つ。OpenNext の経路では desiredSize を見ずに enqueue されるので待たれない）。書けないのは受け手が切ったときだけ
   const write = async (s: string) => {
     try {
       await writer.write(encoder.encode(s));
@@ -75,9 +75,12 @@ export function createDump(
             // スナップショットの中では ctid は動かないので、続きから読める
             let after = "(0,0)";
             for (let first = true; ; first = false) {
+              // 先に 500 行の ctid に絞ってから JSON にする（絞る前の行まで row_to_json させない）
+              const table = sql.identifier(name);
               const rows = await tx.execute<{ ctid: string; row: string }>(
-                sql`select t.ctid::text as ctid, row_to_json(t)::text as row from ${sql.identifier(name)} t
-                    where t.ctid > ${after}::tid order by t.ctid limit ${PAGE}`,
+                sql`select t.ctid::text as ctid, row_to_json(t)::text as row from ${table} t
+                    where t.ctid in (select s.ctid from ${table} s where s.ctid > ${after}::tid order by s.ctid limit ${PAGE})
+                    order by t.ctid`,
               );
               if (rows.length === 0) break;
               await write((first ? "" : ",") + rows.map((r) => r.row).join(","));
@@ -96,10 +99,12 @@ export function createDump(
     } catch (e) {
       if (e instanceof Cancelled) return;
       await record({ status: "failed", errorMessage: errorMessage(e) }).catch(() => {});
-      await writer.abort(e).catch(() => {});
+      // abort は OpenNext の .pipe() で先へ伝わらないおそれがある（本文が開いたまま残る）。
+      // 閉じの }} を書かずに綺麗に終え、受け手は「JSON として読めない」で失敗と分かる
+      await writer.close().catch(() => {});
     }
   };
-  // 受け手が読むたびに進む。終わり・失敗は流れ（body）で受け手に届く
+  // 受け手が読むたびに進む。失敗は閉じていない JSON として受け手に届く
   void run();
 
   return { fileName, body: readable };

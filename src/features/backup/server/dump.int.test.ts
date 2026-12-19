@@ -9,7 +9,7 @@ import { backupHistory, consumptionTaxRates, itemCategories, items, taxCategorie
 import { latestSchemaVersion } from "@/platform/db/schema-version";
 import { testDatabaseUrl } from "@/testing/test-database";
 
-import { createDump } from "./dump";
+import { createDump, dumpTableNames } from "./dump";
 
 let db: ReturnType<typeof createDb>;
 const userId = randomUUID();
@@ -21,21 +21,24 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await db.delete(items).where(like(items.name, `${tag}%`));
-  await db.delete(itemCategories).where(like(itemCategories.name, `${tag}%`));
-  const taxIds = (
-    await db
-      .select({ id: taxCategories.id })
-      .from(taxCategories)
-      .where(like(taxCategories.name, `${tag}%`))
-  ).map((r) => r.id);
-  if (taxIds.length) {
-    await db.delete(consumptionTaxRates).where(inArray(consumptionTaxRates.taxCategoryId, taxIds));
-    await db.delete(taxCategories).where(inArray(taxCategories.id, taxIds));
+  try {
+    await db.delete(items).where(like(items.name, `${tag}%`));
+    await db.delete(itemCategories).where(like(itemCategories.name, `${tag}%`));
+    const taxIds = (
+      await db
+        .select({ id: taxCategories.id })
+        .from(taxCategories)
+        .where(like(taxCategories.name, `${tag}%`))
+    ).map((r) => r.id);
+    if (taxIds.length) {
+      await db.delete(consumptionTaxRates).where(inArray(consumptionTaxRates.taxCategoryId, taxIds));
+      await db.delete(taxCategories).where(inArray(taxCategories.id, taxIds));
+    }
+    await db.delete(units).where(like(units.name, `${tag}%`));
+    await db.delete(backupHistory).where(eq(backupHistory.createdBy, userId));
+  } finally {
+    await db.$client.end();
   }
-  await db.delete(units).where(like(units.name, `${tag}%`));
-  await db.delete(backupHistory).where(eq(backupHistory.createdBy, userId));
-  await db.$client.end();
 });
 
 async function history() {
@@ -109,9 +112,32 @@ it("受け手が途中で切ると、読みを止めて履歴を残さない", a
   expect(await history()).toHaveLength(0);
 });
 
-it("読みの途中で失敗すると、流れが失敗で終わり、履歴に失敗と文が残る", async () => {
+it("ちょうど 500 行の表は 500 行、空の表は空の配列で出る", async () => {
+  const [{ n }] = await db.execute<{ n: number }>(sql`select count(*)::int as n from units`);
+  expect(n).toBeLessThanOrEqual(500);
+  if (n < 500) await db.insert(units).values(Array.from({ length: 500 - n }, (_, i) => ({ name: `${tag}-${i}` })));
+  // テスト用 DB で空の表を 1 つ選ぶ（表を作らずに空の表の読みを確かめる）
+  let empty: string | undefined;
+  for (const name of dumpTableNames()) {
+    const [{ c }] = await db.execute<{ c: number }>(sql`select count(*)::int as c from ${sql.identifier(name)}`);
+    if (c === 0) {
+      empty = name;
+      break;
+    }
+  }
+  expect(empty).toBeDefined();
+
+  const { body } = createDump(db, { userId, now }, ["units", empty!]);
+  const dump = JSON.parse(await new Response(body).text()) as { tables: Record<string, { id: string }[]> };
+  expect(dump.tables.units).toHaveLength(500);
+  expect(new Set(dump.tables.units.map((r) => r.id)).size).toBe(500);
+  expect(dump.tables[empty!]).toEqual([]);
+});
+
+it("読みの途中で失敗すると、閉じていない JSON で流れが終わり、履歴に失敗と文が残る", async () => {
   const { body } = createDump(db, { userId, now }, ["units", "no_such_table"]);
-  await expect(new Response(body).text()).rejects.toThrow();
+  const text = await new Response(body).text();
+  expect(() => JSON.parse(text)).toThrow();
 
   const rows = await history();
   expect(rows).toHaveLength(1);
