@@ -95,7 +95,7 @@ test("受注: ［＋受注］で入力 → 一覧と不足の表 → 数量未�
     const row = list.getByRole("row").filter({ hasText: memo1 });
     await expect(row).toContainText(s.customer);
     await expect(row).toContainText(s.spec);
-    await expect(row).toContainText("2099-12-30");
+    await expect(row).toContainText("2099/12/30");
     await expect(row.getByRole("cell").nth(3)).toHaveText(/^3/);
     const boardRow = page.getByRole("table", { name: "不足" }).getByRole("row").filter({ hasText: s.spec });
     await expect(boardRow.getByRole("cell").nth(1)).toHaveText(/^3\D/);

@@ -63,3 +63,32 @@ export function orderPrefill(
 }
 
 export type OrderPrefill = ReturnType<typeof orderPrefill>;
+
+/**
+ * 受注の直しの初期値。今選べない得意先・区分・規格は空にして知らせる（仕入の下書きのクイックの続きの dropUnselectable と同じ）。
+ * 区分の停止も直しでは戻さず空にする（直しの画面から削除できるように）。区分を空にしたら規格も空
+ */
+export function dropUnselectableOrder<V extends { partnerId: string; categoryId: string; specId: string }>(
+  order: V,
+  options: {
+    customers: readonly { id: string }[];
+    categories: readonly { id: string }[];
+    specs: readonly { id: string; categoryId: string }[];
+  },
+): { values: V; messages: string[] } {
+  const messages: string[] = [];
+  let { partnerId, categoryId, specId } = order;
+  if (!options.customers.some((c) => c.id === partnerId)) {
+    partnerId = "";
+    messages.push(reselect("得意先"));
+  }
+  if (!options.categories.some((c) => c.id === categoryId)) {
+    categoryId = "";
+    specId = "";
+    messages.push(reselect("区分"));
+  } else if (!options.specs.some((s) => s.id === specId && s.categoryId === categoryId)) {
+    specId = "";
+    messages.push(reselect("規格"));
+  }
+  return { values: { ...order, partnerId, categoryId, specId }, messages };
+}

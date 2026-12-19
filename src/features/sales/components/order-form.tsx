@@ -36,11 +36,14 @@ const BIG_SELECT = "[&>select]:h-11 [&>select]:text-base";
 export function OrderForm({
   options,
   initial,
+  notices = [],
   save,
   remove,
 }: {
   options: Awaited<ReturnType<typeof getOrderFormOptions>>;
   initial: OrderFormValues;
+  /** 停止された値を外したときの文言（ADR 017） */
+  notices?: string[];
   save: (input: z.input<typeof SaveSalesOrderInput>) => Promise<ActionResult<{ id: string }>>;
   remove: (input: { id: string }) => Promise<ActionResult<void>>;
 }) {
@@ -81,6 +84,11 @@ export function OrderForm({
     <div className="mx-auto flex w-full max-w-md flex-col gap-4">
       <BusyOverlay show={pending} />
       <h2 className="text-base font-semibold">{v.id ? "受注の直し" : "受注の入力"}</h2>
+      {notices.map((m) => (
+        <p key={m} role="status" className="rounded-lg border bg-notice px-4 py-2 text-sm text-notice-foreground">
+          {m}
+        </p>
+      ))}
       <FormMessage message={errors.message} />
 
       <Field id="order-partner" label="得意先" errors={errors.fields.partnerId}>

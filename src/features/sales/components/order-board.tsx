@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { formatDateSlash } from "@/core/date-only";
 
 import { boardRowText, type BoardRow } from "../rules/order-board";
 import type { OpenOrderRow } from "../server/sales-orders";
@@ -45,35 +46,38 @@ export function OrderBoard({
         </div>
       ) : (
         <>
+          {/* 開いている受注があれば、表（数量のある受注）か数量未定の件数のどちらかは出る。全部数量未定なら表は出さない */}
           <h2 className="text-base font-semibold">不足</h2>
-          <div className="rounded-xl border">
-            <Table aria-label="不足">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>品目：規格</TableHead>
-                  <TableHead className="text-right">受注残</TableHead>
-                  <TableHead className="text-right">今ある</TableHead>
-                  <TableHead className="text-right">不足</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {board.rows.map((r) => {
-                  const t = boardRowText(r);
-                  return (
-                    <TableRow key={r.specId}>
-                      {/* スマホの幅で横にはみ出さないよう、名前は折り返す */}
-                      <TableCell className="whitespace-normal break-all">{r.label}</TableCell>
-                      <TableCell className="text-right tabular-nums">{t.ordered}</TableCell>
-                      <TableCell className="text-right tabular-nums">{t.onHand}</TableCell>
-                      <TableCell className={r.shortage ? "text-right font-semibold tabular-nums" : "text-right"}>
-                        {r.shortage ? `${t.shortage} ⚠` : t.shortage}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          </div>
+          {board.rows.length > 0 && (
+            <div className="rounded-xl border">
+              <Table aria-label="不足">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>品目：規格</TableHead>
+                    <TableHead className="text-right">受注残</TableHead>
+                    <TableHead className="text-right">今ある</TableHead>
+                    <TableHead className="text-right">不足</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {board.rows.map((r) => {
+                    const t = boardRowText(r);
+                    return (
+                      <TableRow key={r.specId}>
+                        {/* スマホの幅で横にはみ出さないよう、名前は折り返す */}
+                        <TableCell className="whitespace-normal break-all">{r.label}</TableCell>
+                        <TableCell className="text-right tabular-nums">{t.ordered}</TableCell>
+                        <TableCell className="text-right tabular-nums">{t.onHand}</TableCell>
+                        <TableCell className={r.shortage ? "text-right font-semibold tabular-nums" : "text-right"}>
+                          {r.shortage ? `${t.shortage} ⚠` : t.shortage}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+          )}
           {board.undecided > 0 && <p className="text-sm text-muted-foreground">数量未定の受注 {board.undecided} 件</p>}
 
           <h2 className="text-base font-semibold">受注の一覧</h2>
@@ -82,7 +86,7 @@ export function OrderBoard({
             {orders.map((o) => (
               <li key={o.id} className="flex flex-col gap-1 rounded-xl border bg-card p-3 text-sm">
                 <div className="flex justify-between gap-2 text-muted-foreground">
-                  <span className="tabular-nums">{o.dueDate ?? "予定日なし"}</span>
+                  <span className="tabular-nums">{o.dueDate ? formatDateSlash(o.dueDate) : ""}</span>
                   <span className="truncate">{o.createdByName}</span>
                 </div>
                 <div className="font-medium break-all">{o.partnerName}</div>
@@ -109,7 +113,7 @@ export function OrderBoard({
               <TableBody>
                 {orders.map((o) => (
                   <TableRow key={o.id}>
-                    <TableCell className="tabular-nums">{o.dueDate ?? ""}</TableCell>
+                    <TableCell className="tabular-nums">{o.dueDate ? formatDateSlash(o.dueDate) : ""}</TableCell>
                     <TableCell className="whitespace-normal">{o.partnerName}</TableCell>
                     <TableCell className="whitespace-normal">{o.label}</TableCell>
                     <TableCell className="text-right tabular-nums">{o.quantityText}</TableCell>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { orderOpenState, orderPrefill } from "./order-prefill";
+import { dropUnselectableOrder, orderOpenState, orderPrefill } from "./order-prefill";
 
 const order = {
   id: "o1",
@@ -67,5 +67,32 @@ describe("orderPrefill", () => {
 
   it("単価表が無ければ単価は 0（画面で規格を選んだときと同じ）", () => {
     expect(orderPrefill(order, { ...data, prices: [] }, TODAY).line.unitPrice).toBe("0");
+  });
+});
+
+describe("dropUnselectableOrder", () => {
+  const options = {
+    customers: [{ id: "c1" }],
+    categories: [{ id: "k1" }],
+    specs: [{ id: "s1", categoryId: "k1" }],
+  };
+
+  it("どれも選べればそのまま", () => {
+    expect(dropUnselectableOrder(order, options)).toEqual({ values: order, messages: [] });
+  });
+
+  it("得意先・規格が停止なら空にして知らせる（ほかの値は残す）", () => {
+    const r = dropUnselectableOrder(order, { ...options, customers: [], specs: [] });
+    expect(r.values).toEqual({ ...order, partnerId: "", specId: "" });
+    expect(r.messages).toEqual([
+      "停止された得意先です。選び直してください。",
+      "停止された規格です。選び直してください。",
+    ]);
+  });
+
+  it("区分が停止なら区分と規格を空にして、区分だけ知らせる", () => {
+    const r = dropUnselectableOrder(order, { ...options, categories: [] });
+    expect(r.values).toEqual({ ...order, categoryId: "", specId: "" });
+    expect(r.messages).toEqual(["停止された区分です。選び直してください。"]);
   });
 });
