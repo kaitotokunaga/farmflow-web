@@ -50,9 +50,9 @@
   0. `db` はトランザクションの中身ではなく、接続そのもの（`getDb()`・`createDb()` の戻り値）を受ける。Drizzle は入れ子のトランザクションで分離レベルの指定を無視するため
   1. 1 つのトランザクション（`db.transaction(fn, { isolationLevel: "repeatable read", accessMode: "read only" })`）で全部の表を読む（途中の書き込みで表どうしがずれない）
   2. 表ごとに 500 行ずつ読む（`ctid` の続きから。スナップショットの中では `ctid` は動かない）。カーソルは使わない（Hyperdrive で使えるかを当てにしない）
-  3. 書き込みは背圧に従う（受け手が遅いときにメモリへ溜めない）。応答を返したあとに切られる処理（どこからも待たれない Promise）に頼らない。workerd で最後まで流れることを、最初のタスクで preview の E2E で確かめる
+  3. 書き込みは背圧に従う（受け手が遅いときにメモリへ溜めない）。応答を返したあとに切られる処理（どこからも待たれない Promise）に頼らない。workerd で最後まで流れることを、最初のタスクで preview の E2E で確かめる。実装の結果: 背圧が効くのは Node の中だけ。OpenNext の workerd 向けの出口は受け手の空きを見ずに積むので、本番の経路では受け手が遅いとダンプ全体が Worker のメモリ（上限 128MB）に溜まる。データが小さいうちは実害が無い（F-067）
   4. 全部の表を読み終えたら、読み取りのトランザクションの外で履歴に「成功」を 1 行入れ、それから JSON を閉じて流れを終える。履歴を入れられなければ流れを失敗で終える（完全なファイル ⇔ 履歴に成功がある）
-  5. 途中で失敗したら、履歴に「失敗」を 1 行入れ（`error_message` に例外の文）、流れを失敗で終える。履歴の書き込みも失敗したら、黙って流れを失敗で終える
+  5. 途中で失敗したら、履歴に「失敗」を 1 行入れ（`error_message` に Postgres の文。Drizzle の文は SQL の全文を含むので使わない）、JSON を閉じずに流れを終える（実装の結果。OpenNext は応答を素の `.pipe()` で workerd につなぐので、流れの失敗は先へ伝わらないおそれがある。綺麗な終わりは伝わる。欠けは画面が §5 で拾う）。履歴の書き込みも失敗したら、黙って同じように終える
   6. 受け手が途中で切った（中断）ときは、読み取りを止める。履歴は残さない
 - 履歴の列: `started_at` = 始めた時刻、`finished_at` = 終えた時刻、`status`、`file_name`、`error_message`、`schema_version`（§3 と同じ値）、`created_by` = 実行した人（`runInTransaction(db, userId, …)` を通す。トリガー `set_created_by` が `app.user_id` から入れる）
 - `server/history.ts`: `listBackupHistory(db)` → 新しい順（`started_at` の降順）に全件
@@ -65,7 +65,7 @@
 - 1 行目でセッションを検証する。`requireUser()` は未ログインでログイン画面へ送る（HTML が `.dump` として保存されうる）ので使わず、送らずに `null` を返す `findUser()` を `platform/auth` に足し、未ログインは 401 を返す。実際には `src/proxy.ts` が先に 307 でログイン画面へ送るので、401 は二重の守り
 - POST にする理由: 履歴を書くので、リンクの先読みや他サイトからの GET で動かさない
 - ヘッダ: `Content-Type: application/json; charset=utf-8`、`Content-Disposition: attachment; filename="<ファイル名>"`、`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`
-- `getDb()` は 1 回だけ呼んで渡す（`client.ts` の決まり）
+- `getDb()` は 1 回だけ呼んで渡す（`client.ts` の決まり）。`src/app` は `platform/db` を import できないので、機能の server に `startDump(input)`（`getDb()` を 1 回呼んで `createDump` に渡す）を置き、入口はこれを呼ぶ
 
 ## 5. 画面
 
@@ -84,8 +84,9 @@
 ```
 
 - ［バックアップを保存］: 処理中の覆い「バックアップしています…」を出し、POST して最後まで受け切る。受け切れたらファイルとして保存し（名前は `Content-Disposition` から）、「保存しました。」とファイル名を知らせ、履歴を読み直す
-- 失敗（200 以外・`Content-Type` が JSON でない・途中で切れた）: ファイルは保存せず、「失敗しました。」を知らせ、履歴を読み直す。エラーの文は知らせには出さず、履歴の 2 行目に出る（WinUI は知らせにも出す。流れの途中の失敗は画面が文を受け取れない）
-- ログインが切れていた: fetch は `redirect: "manual"` にし、送られた（`opaqueredirect`）か 401 ならログイン画面へ移る
+- 受け切った中身は、保存する前に完全な JSON かを確かめる（全文を `JSON.parse` にかける。ブラウザのメモリを一時的にファイルの 2〜3 倍使う）
+- 失敗（200 以外・`Content-Type` が JSON でない・途中で切れた・完全な JSON でない）: ファイルは保存せず、「失敗しました。」を知らせ、履歴を読み直す。エラーの文は知らせには出さず、履歴の 2 行目に出る（WinUI は知らせにも出す。流れの途中の失敗は画面が文を受け取れない）
+- ログインが切れていた: fetch は `redirect: "manual"` にし、送られた（`opaqueredirect`）か 401 ならログイン画面へ移る（`router.push("/login")`）
 - 履歴が無いとき: 「まだ履歴はありません。」
 
 ## 6. WinUI と同じにする文言
