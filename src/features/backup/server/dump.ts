@@ -1,0 +1,111 @@
+// 責務: 業務データ一式の JSON を流しながら作り、結果を backup_history に残す（設計 §3・§4）
+import "server-only";
+
+import { getTableName, is, sql } from "drizzle-orm";
+import { PgTable } from "drizzle-orm/pg-core";
+
+import { getDb, type Db } from "@/platform/db/client";
+import * as schema from "@/platform/db/schema";
+import { backupHistory } from "@/platform/db/schema";
+import { latestSchemaVersion } from "@/platform/db/schema-version";
+import { runInTransaction } from "@/platform/tx/run-in-transaction";
+
+import { dumpFileName } from "../rules/dump-file-name";
+
+const PAGE = 500;
+
+/** public の表の名前。スキーマの export のうち表であるもの（enum・ビューを除く） */
+export function dumpTableNames(): string[] {
+  return Object.values(schema)
+    .filter((x) => is(x, PgTable))
+    .map((t) => getTableName(t));
+}
+
+/** 受け手が流れを切った印。履歴を残さずに止める */
+class Cancelled extends Error {}
+
+/** Drizzle の DrizzleQueryError は SQL の全文を持つので、Postgres の文（cause）を残す */
+function errorMessage(e: unknown): string {
+  if (!(e instanceof Error)) return String(e);
+  return e.cause instanceof Error ? e.cause.message : e.message;
+}
+
+/** db は接続そのもの（トランザクションの中身を渡さない。入れ子では分離レベルが効かない） */
+export function createDump(
+  db: Db,
+  input: { userId: string; now: Date },
+  tableNames: string[] = dumpTableNames(),
+): { fileName: string; body: ReadableStream<Uint8Array> } {
+  const fileName = dumpFileName(input.now);
+  const schemaVersion = latestSchemaVersion();
+  const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+  const writer = writable.getWriter();
+  const encoder = new TextEncoder();
+
+  // 1 つ書くごとに受け手が読むのを待つ（背圧）。書けないのは受け手が切ったときだけ
+  const write = async (s: string) => {
+    try {
+      await writer.write(encoder.encode(s));
+    } catch {
+      throw new Cancelled();
+    }
+  };
+
+  const record = (values: { status: "succeeded" | "failed"; errorMessage?: string }) =>
+    runInTransaction(db, input.userId, (tx) =>
+      tx.insert(backupHistory).values({
+        startedAt: input.now,
+        finishedAt: new Date(),
+        fileName,
+        schemaVersion,
+        ...values,
+      }),
+    );
+
+  const run = async () => {
+    try {
+      await write(
+        `{"formatVersion":2,"schemaVersion":${JSON.stringify(schemaVersion)},"dumpedAt":${JSON.stringify(input.now.toISOString())},"tables":{`,
+      );
+      await db.transaction(
+        async (tx) => {
+          await tx.execute(sql`set local time zone 'UTC'`);
+          for (const [i, name] of tableNames.entries()) {
+            await write(`${i === 0 ? "" : ","}${JSON.stringify(name)}:[`);
+            // スナップショットの中では ctid は動かないので、続きから読める
+            let after = "(0,0)";
+            for (let first = true; ; first = false) {
+              const rows = await tx.execute<{ ctid: string; row: string }>(
+                sql`select t.ctid::text as ctid, row_to_json(t)::text as row from ${sql.identifier(name)} t
+                    where t.ctid > ${after}::tid order by t.ctid limit ${PAGE}`,
+              );
+              if (rows.length === 0) break;
+              await write((first ? "" : ",") + rows.map((r) => r.row).join(","));
+              after = rows[rows.length - 1].ctid;
+              if (rows.length < PAGE) break;
+            }
+            await write("]");
+          }
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
+      // 完全なファイル ⇔ 履歴に成功。入れられなければ下の catch で失敗にする
+      await record({ status: "succeeded" });
+      await write("}}");
+      await writer.close().catch(() => {});
+    } catch (e) {
+      if (e instanceof Cancelled) return;
+      await record({ status: "failed", errorMessage: errorMessage(e) }).catch(() => {});
+      await writer.abort(e).catch(() => {});
+    }
+  };
+  // 受け手が読むたびに進む。終わり・失敗は流れ（body）で受け手に届く
+  void run();
+
+  return { fileName, body: readable };
+}
+
+/** Route Handler 向け。app は platform/db を import できない（A2）ので、ここで getDb() を 1 回だけ呼んで渡す */
+export function startDump(input: { userId: string; now: Date }) {
+  return createDump(getDb(), input);
+}

@@ -1,0 +1,120 @@
+// withRollback は使えない（入れ子では分離レベルが効かず、別の接続から未コミットの行が見えない。設計 §7）。コミットして自分で消す
+import { randomUUID } from "node:crypto";
+
+import { eq, inArray, like, sql } from "drizzle-orm";
+import { afterEach, beforeEach, expect, it } from "vitest";
+
+import { createDb } from "@/platform/db/client";
+import { backupHistory, consumptionTaxRates, itemCategories, items, taxCategories, units } from "@/platform/db/schema";
+import { latestSchemaVersion } from "@/platform/db/schema-version";
+import { testDatabaseUrl } from "@/testing/test-database";
+
+import { createDump } from "./dump";
+
+let db: ReturnType<typeof createDb>;
+const userId = randomUUID();
+const tag = `ダンプ-${randomUUID()}`;
+const now = new Date("2026-12-19T03:04:05.678Z");
+
+beforeEach(() => {
+  db = createDb(testDatabaseUrl());
+});
+
+afterEach(async () => {
+  await db.delete(items).where(like(items.name, `${tag}%`));
+  await db.delete(itemCategories).where(like(itemCategories.name, `${tag}%`));
+  const taxIds = (
+    await db
+      .select({ id: taxCategories.id })
+      .from(taxCategories)
+      .where(like(taxCategories.name, `${tag}%`))
+  ).map((r) => r.id);
+  if (taxIds.length) {
+    await db.delete(consumptionTaxRates).where(inArray(consumptionTaxRates.taxCategoryId, taxIds));
+    await db.delete(taxCategories).where(inArray(taxCategories.id, taxIds));
+  }
+  await db.delete(units).where(like(units.name, `${tag}%`));
+  await db.delete(backupHistory).where(eq(backupHistory.createdBy, userId));
+  await db.$client.end();
+});
+
+async function history() {
+  return db.select().from(backupHistory).where(eq(backupHistory.createdBy, userId));
+}
+
+it("JSON として読め、形・表の一覧・数値の桁・500 行を超える表・成功の履歴がそろう", async () => {
+  const [tax] = await db
+    .insert(taxCategories)
+    .values({ name: `${tag}-税` })
+    .returning();
+  await db
+    .insert(consumptionTaxRates)
+    .values({ taxCategoryId: tax.id, ratePercent: "1.50", effectiveFrom: "2026-01-01" });
+  const [category] = await db
+    .insert(itemCategories)
+    .values({ name: `${tag}-区分`, defaultTaxCategoryId: tax.id })
+    .returning();
+  const manyUnits = await db
+    .insert(units)
+    .values(Array.from({ length: 1201 }, (_, i) => ({ name: `${tag}-${i}` })))
+    .returning({ id: units.id });
+  const big = "12345678901234.5678";
+  await db
+    .insert(items)
+    .values({ categoryId: category.id, name: `${tag}-品目`, unitId: manyUnits[0].id, stockLow: big, stockMax: big });
+
+  const { fileName, body } = createDump(db, { userId, now });
+  const text = await new Response(body).text();
+
+  expect(text).toContain(":1.50");
+  expect(text).toContain(big);
+  const dump = JSON.parse(text) as {
+    formatVersion: number;
+    schemaVersion: string;
+    dumpedAt: string;
+    tables: Record<string, { id: string }[]>;
+  };
+  expect(dump.formatVersion).toBe(2);
+  expect(dump.schemaVersion).toBe(latestSchemaVersion());
+  expect(dump.dumpedAt).toBe(now.toISOString());
+
+  const pgTables = await db.execute<{ tablename: string }>(
+    sql`select tablename from pg_tables where schemaname = 'public'`,
+  );
+  expect(Object.keys(dump.tables).sort()).toEqual(pgTables.map((r) => r.tablename).sort());
+
+  const dumpedUnitIds = dump.tables.units.map((r) => r.id);
+  expect(new Set(dumpedUnitIds).size).toBe(dumpedUnitIds.length);
+  expect(manyUnits.every((u) => dumpedUnitIds.includes(u.id))).toBe(true);
+
+  const rows = await history();
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({
+    status: "succeeded",
+    fileName,
+    createdBy: userId,
+    schemaVersion: latestSchemaVersion(),
+  });
+  expect(rows[0].finishedAt).not.toBeNull();
+});
+
+it("受け手が途中で切ると、読みを止めて履歴を残さない", async () => {
+  const { body } = createDump(db, { userId, now });
+  const reader = body.getReader();
+  await reader.read();
+  await reader.cancel();
+  // 書き手が切られたことに気づいてトランザクションを閉じるまで待つ
+  await new Promise((r) => setTimeout(r, 1000));
+
+  expect(await history()).toHaveLength(0);
+});
+
+it("読みの途中で失敗すると、流れが失敗で終わり、履歴に失敗と文が残る", async () => {
+  const { body } = createDump(db, { userId, now }, ["units", "no_such_table"]);
+  await expect(new Response(body).text()).rejects.toThrow();
+
+  const rows = await history();
+  expect(rows).toHaveLength(1);
+  expect(rows[0].status).toBe("failed");
+  expect(rows[0].errorMessage).toBeTruthy();
+});
