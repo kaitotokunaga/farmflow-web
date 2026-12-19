@@ -16,6 +16,7 @@ const SETTINGS: NavItem = {
     { href: "/settings/units", label: "単位" },
     { href: "/settings/tax-categories", label: "消費税" },
     { href: "/settings/rounding", label: "端数処理" },
+    { href: "/settings/backup", label: "バックアップ" },
   ],
 };
 
