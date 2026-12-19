@@ -10,15 +10,15 @@ import { deleteSalesAction, listAllocationCandidatesAction, saveSalesAction, set
 
 export default async function NewSalesPage({ searchParams }: PageProps<"/sales/new">) {
   await requireUser();
-  const { order: orderId } = await searchParams;
+  const { order: orderParam } = await searchParams;
+  const orderId = orderParam === undefined ? null : Id.safeParse(orderParam);
+  if (orderId && !orderId.success) notFound();
   const data = await getSalesForm(null);
   if (!data) notFound();
   const today = todayJst(new Date());
   let prefill = null;
-  if (orderId !== undefined) {
-    const parsed = Id.safeParse(orderId);
-    if (!parsed.success) notFound();
-    const order = await getSalesOrder(parsed.data);
+  if (orderId) {
+    const order = await getSalesOrder(orderId.data);
     // 済み・削除済み、区分の停止は受注ボードへ戻して文言を出す（仕入の下書きと同じ。設計 §4.4）
     const state = orderOpenState(order, data.categories);
     if (!order || state !== "open") redirect(`/orders?${state}=1`);

@@ -16,7 +16,7 @@ import {
   specs,
   units,
 } from "@/platform/db/schema";
-import { seedCategory, seedPartner, USER } from "@/testing/purchase-fixtures";
+import { REDUCED, seedPartner, seedSpec, seedUnit, USER } from "@/testing/purchase-fixtures";
 import { salesForm, salesLine } from "@/testing/sales-fixtures";
 import { testDatabaseUrl } from "@/testing/test-database";
 
@@ -31,7 +31,8 @@ const seed = createDb(url);
 const a = createDb(url);
 const b = createDb(url);
 const holder = createDb(url);
-let created: { categoryId: string; unitId: string; specId: string; customerId: string } | null = null;
+// 作ったそばから控える（種まきが途中で落ちても、できた分を消す）
+const created: { categoryId?: string; unitId?: string; customerId?: string } = {};
 
 const settle = <T>(p: Promise<T>) =>
   p.then(
@@ -53,27 +54,32 @@ async function waitForWaiters(n: number) {
 
 afterAll(async () => {
   try {
-    if (!created) return;
-    const c = created;
+    const { categoryId, unitId, customerId } = created;
+    // 種が入れる行: 区分・単位・品目・規格（seedSpec）・得意先、テストが入れる受注・販売（明細・版）・番号。税率区分は種まき済みのもの
     await seed.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL session_replication_role = replica`);
-      await tx.delete(salesOrders).where(eq(salesOrders.partnerId, c.customerId));
-      const salesIds = (
-        await tx
-          .select({ id: salesDocuments.id })
-          .from(salesDocuments)
-          .where(eq(salesDocuments.customerId, c.customerId))
-      ).map((r) => r.id);
-      if (salesIds.length > 0) {
-        await tx.delete(salesLines).where(inArray(salesLines.documentId, salesIds));
-        await tx.delete(salesDocumentVersions).where(inArray(salesDocumentVersions.documentId, salesIds));
-        await tx.delete(salesDocuments).where(inArray(salesDocuments.id, salesIds));
+      if (categoryId) await tx.delete(salesOrders).where(eq(salesOrders.categoryId, categoryId));
+      if (customerId) {
+        const salesIds = (
+          await tx
+            .select({ id: salesDocuments.id })
+            .from(salesDocuments)
+            .where(eq(salesDocuments.customerId, customerId))
+        ).map((r) => r.id);
+        if (salesIds.length > 0) {
+          await tx.delete(salesLines).where(inArray(salesLines.documentId, salesIds));
+          await tx.delete(salesDocumentVersions).where(inArray(salesDocumentVersions.documentId, salesIds));
+          await tx.delete(salesDocuments).where(inArray(salesDocuments.id, salesIds));
+        }
+        await tx.delete(partners).where(eq(partners.id, customerId));
       }
-      await tx.delete(specs).where(eq(specs.id, c.specId));
-      await tx.delete(items).where(eq(items.categoryId, c.categoryId));
-      await tx.delete(units).where(eq(units.id, c.unitId));
-      await tx.delete(itemCategories).where(eq(itemCategories.id, c.categoryId));
-      await tx.delete(partners).where(eq(partners.id, c.customerId));
+      if (categoryId) {
+        const itemIds = tx.select({ id: items.id }).from(items).where(eq(items.categoryId, categoryId));
+        await tx.delete(specs).where(inArray(specs.itemId, itemIds));
+        await tx.delete(items).where(eq(items.categoryId, categoryId));
+        await tx.delete(itemCategories).where(eq(itemCategories.id, categoryId));
+      }
+      if (unitId) await tx.delete(units).where(eq(units.id, unitId));
       await tx.delete(numberSequences).where(eq(numberSequences.period, "208801"));
     });
   } finally {
@@ -83,9 +89,19 @@ afterAll(async () => {
 
 describe("同じ受注から販売にする保存が同時に走る", () => {
   it("販売は 1 件だけでき、もう片方は ORDER_COMPLETED_MESSAGE で止まる", async () => {
-    const c = await seedCategory(seed);
-    const customerId = await seedPartner(seed, { isSupplier: false, isCustomer: true });
-    created = { ...c, customerId };
+    // seedCategory と同じ種を、1 行ずつ控えながら入れる
+    const [category] = await seed
+      .insert(itemCategories)
+      .values({
+        name: `区分T-${crypto.randomUUID().slice(0, 8)}`,
+        defaultTaxCategoryId: REDUCED,
+        tracksInventory: true,
+      })
+      .returning({ id: itemCategories.id });
+    created.categoryId = category.id;
+    created.unitId = await seedUnit(seed);
+    const c = { categoryId: category.id, specId: await seedSpec(seed, category.id, created.unitId) };
+    const customerId = (created.customerId = await seedPartner(seed, { isSupplier: false, isCustomer: true }));
     const [order] = await seed
       .insert(salesOrders)
       .values({ partnerId: customerId, categoryId: c.categoryId, specId: c.specId, quantity: "5" })
@@ -112,7 +128,8 @@ describe("同じ受注から販売にする保存が同時に走る", () => {
       locked();
       await released;
     });
-    await isLocked;
+    // 押さえる前に落ちたら、待ち続けずにその誤りを出す
+    await Promise.race([isLocked, hold]);
     const run = (db: Db) => settle(save(db));
     const pending: ReturnType<typeof run>[] = [];
     try {
