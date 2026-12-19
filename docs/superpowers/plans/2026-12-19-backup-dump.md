@@ -15,7 +15,7 @@
 - ファイルの形は設計書 §3 の文字どおり: `{"formatVersion":2,"schemaVersion":"<最後の tag>","dumpedAt":"<UTC の ISO>","tables":{"<表の名前>":[…]}}`。字下げなし。表と列の名前は DB のまま
 - 行は `row_to_json(t)::text` を文字のままつなぐ。サーバーで行を `JSON.parse` しない・JS の数値に通さない
 - 表の一覧は `src/platform/db/schema` の export から導く（`is(x, PgTable)`・`getTableName`）。手で列挙しない。表の名前は `sql.identifier` で渡す
-- 読み取りは `db.transaction(fn, { isolationLevel: "repeatable read", accessMode: "read only" })`、先頭で `set local timezone 'UTC'`。`db` は接続そのもの（トランザクションの中身を渡さない）
+- 読み取りは `db.transaction(fn, { isolationLevel: "repeatable read", accessMode: "read only" })`、先頭で `set local time zone 'UTC'`。`db` は接続そのもの（トランザクションの中身を渡さない）
 - 1 回に読むのは 500 行（`where t.ctid > $1::tid order by t.ctid limit 500`、初回は `'(0,0)'`）。カーソルは使わない
 - 履歴は読み取りのトランザクションの外で、`runInTransaction(db, userId, …)` を通して入れる。成功の行を入れてから JSON を閉じる
 - ファイル名は `farmflow-YYYYMMDD-HHmmss.dump`（日本時間）

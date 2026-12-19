@@ -34,7 +34,7 @@
 - `dumpedAt`: 実行を始めた時刻（UTC の ISO 8601）
 - `tables`: キーは表の名前（DB の名前のまま、snake_case）。値は行の配列。行のキーは列の名前（DB の名前のまま）
 - 対象は `public` の表すべて（数は決め打ちしない）。`src/platform/db/schema` の export のうち表であるもの（enum・ビューを除く）から導き、手で列挙しない。ビューは入れない
-- 時刻（`timestamptz`）は UTC で書き出す（読み取りのトランザクションの先頭で `set local timezone 'UTC'`）
+- 時刻（`timestamptz`）は UTC で書き出す（読み取りのトランザクションの先頭で `set local time zone 'UTC'`）
 - `numeric` は JSON の数値として桁どおりに入る。読む側が `JSON.parse` すると JS の数値に丸まるので、復元の道具は文字として読む
 - 入らないもの: ログインのユーザー（Supabase Auth）、ロゴ・印鑑の画像（Storage）
 - 行は Postgres に JSON の文字にさせる（`row_to_json(t)::text`）。サーバーは行を解釈せず、文字のままつなぐ。`numeric` は JS の数値を通らないので、桁と末尾の 0 が保たれる
