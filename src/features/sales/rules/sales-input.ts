@@ -72,6 +72,8 @@ export const SaveSalesInput = z.object({
   lines: z.array(SalesLineInput).min(1, SALES_LINE_REQUIRED),
   renumberConfirmed: z.boolean(),
   shortageConfirmed: z.boolean(),
+  /** 受注から販売にするとき（新規だけ）。保存と同じトランザクションで受注を済みにする */
+  orderId: Id.nullable(),
 });
 export type SaveSalesInput = z.infer<typeof SaveSalesInput>;
 

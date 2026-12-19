@@ -22,10 +22,10 @@ import { AMOUNT_TOO_LARGE_MESSAGE, documentTotals, formatLineAmount, totalLines 
 import { needsRenumber } from "@/core/document-number";
 import { resolveRoundingMethod, resolveTaxRatePercent } from "@/core/money-rounding";
 import { excessOffsetWarning } from "@/core/offset-excess";
-import { resolveUnitPrice } from "@/core/unit-price";
 import type { ActionResult } from "@/platform/action-result";
 import { NO_FORM_ERRORS, toFormErrors, type FormErrors } from "@/platform/errors";
 
+import { categoryDefaultTax, type OrderPrefill, salesSpecUnitPrice } from "../rules/order-prefill";
 import { salesLineAmount } from "../rules/sales-amounts";
 import {
   RENUMBER_REQUIRED_MESSAGE,
@@ -111,6 +111,8 @@ function SalesFormBody({
   listQuery = "",
   statusResetCopy = null,
   excessOffsetCopy = null,
+  prefill = null,
+  notices = [],
   notify,
 }: {
   data: SalesFormData;
@@ -135,6 +137,10 @@ function SalesFormBody({
   statusResetCopy?: { fact: string; caption: string; prompt: string } | null;
   /** 相殺の超過の確認の文言（ページが settlements から渡す。削除の補足だけに使う。超えるかは data.document.offsetGuard で見る） */
   excessOffsetCopy?: { fact: string; caption: string; prompt: string } | null;
+  /** 受注から販売にするときの初期値（新規だけ）。保存すると受注が済みになる */
+  prefill?: OrderPrefill | null;
+  /** 開いたときのお知らせ（受注の停止された値を空にした、など） */
+  notices?: string[];
 }) {
   const router = useRouter();
   const listHref = listQuery ? `/sales?${listQuery}` : "/sales";
@@ -147,11 +153,10 @@ function SalesFormBody({
 
   const [header, setHeader] = useState({
     salesDate: doc?.salesDate ?? today,
-    customerId: doc?.customerId ?? "",
-    memo: doc?.memo ?? "",
+    customerId: doc?.customerId ?? prefill?.customerId ?? "",
+    memo: doc?.memo ?? prefill?.memo ?? "",
     internalMemo: doc?.internalMemo ?? "",
   });
-  const defaultTax = (categoryId: string) => categories.get(categoryId)?.defaultTaxCategoryId ?? "";
   const newLine = (key: string): LineState => ({
     key,
     id: null,
@@ -174,7 +179,7 @@ function SalesFormBody({
   const [lines, setLines] = useState<LineState[]>(() =>
     doc
       ? doc.lines.map((l) => fromLine(l, categories.get(l.categoryId)?.pricingMode === "weight_settlement"))
-      : [newLine("new-0")],
+      : [{ ...newLine("new-0"), ...prefill?.line }],
   );
   // 開いた時の値。出荷の切替は版が上がって画面を作り直すので、直しかけの間は切り替えさせない（入力が黙って消えるため）
   const [opened] = useState(() => JSON.stringify({ header, lines }));
@@ -330,7 +335,7 @@ function SalesFormBody({
       auxiliaries: {},
       allocations: [],
       allocate: true,
-      taxCategoryId: defaultTax(categoryId) || l.taxCategoryId,
+      taxCategoryId: categoryDefaultTax(data.categories, categoryId, l.taxCategoryId),
     });
   }
 
@@ -339,8 +344,8 @@ function SalesFormBody({
       specId,
       // 販売日を後で変えても引き直さない（仕入と同じ）
       // 外税／内税はそのまま（WinUI 版は単価と税率だけを入れ直す）
-      unitPrice: specId === "" ? l.unitPrice : String(resolveUnitPrice(data.prices, specId, date, "sales")),
-      taxCategoryId: defaultTax(l.categoryId) || l.taxCategoryId,
+      unitPrice: specId === "" ? l.unitPrice : salesSpecUnitPrice(data.prices, specId, date),
+      taxCategoryId: categoryDefaultTax(data.categories, l.categoryId, l.taxCategoryId),
       // 規格が変わると紐づけの候補が変わる
       allocations: [],
     });
@@ -389,6 +394,7 @@ function SalesFormBody({
       lines: sent.map((s) => s.input),
       renumberConfirmed: false,
       shortageConfirmed: false,
+      orderId: prefill?.orderId ?? null,
     };
     const keys = sent.map((s) => s.line.key);
     const fields: Record<string, string[]> = {};
@@ -527,6 +533,11 @@ function SalesFormBody({
           {readOnlyMessage}
         </p>
       )}
+      {notices.map((m) => (
+        <p key={m} role="status" className="rounded-lg border bg-notice px-4 py-2 text-sm text-notice-foreground">
+          {m}
+        </p>
+      ))}
       <FormMessage message={errors.message} />
 
       <section aria-label="取引" className="flex flex-col gap-4 rounded-xl border bg-card p-4">

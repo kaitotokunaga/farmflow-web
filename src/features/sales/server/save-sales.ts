@@ -24,6 +24,7 @@ import {
   salesLineAllocations,
   salesLineAuxiliaries,
   salesLines,
+  salesOrders,
   specs,
   surchargeTypes,
   taxCategories,
@@ -49,6 +50,7 @@ import {
 } from "../rules/sales-input";
 import { lineStockForecasts, stockUses, type StockUse } from "../rules/stock-forecast";
 import { SalesSnapshot } from "../rules/version-snapshot";
+import { lockOpenOrder } from "./sales-orders";
 
 export { RENUMBER_REQUIRED_MESSAGE, SHORTAGE_CONFIRM_REQUIRED_MESSAGE };
 
@@ -168,6 +170,9 @@ export async function saveSales(
   db: Db = getDb(),
 ): Promise<{ id: string; version: number; documentNumber: string; overpay: Overpay | null }> {
   return runInTransaction(db, userId, async (tx) => {
+    // 受注は新規の販売にだけ。先にロックし、同時に販売にした 2 つ目はここで止まる（仕入の下書きと同じ順）
+    const order = input.orderId === null ? null : await lockOpenOrder(tx, input.orderId);
+    if (order && input.id !== null) throw notFound();
     // 既存で版が無い入力は、どの版とも合わないので競合になる
     const existing = input.id === null ? null : await lockEditableSales(tx, input.id, input.version ?? 0);
 
@@ -551,6 +556,12 @@ export async function saveSales(
     const overpay = existing?.settlementUnitId
       ? (await closeSettlementUnit(tx, existing.settlementUnitId, "reclosed")).overpay
       : null;
+    if (order) {
+      await tx
+        .update(salesOrders)
+        .set({ completedSalesDocumentId: id, completedAt: sql`now()` })
+        .where(eq(salesOrders.id, order.id));
+    }
     return { id, version, documentNumber, overpay };
   });
 }

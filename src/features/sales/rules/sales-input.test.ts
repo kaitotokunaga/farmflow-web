@@ -45,6 +45,7 @@ const input = (over: Record<string, unknown> = {}, lines = [line()]) => ({
   internalMemo: "",
   renumberConfirmed: false,
   shortageConfirmed: false,
+  orderId: null,
   lines,
   ...over,
 });

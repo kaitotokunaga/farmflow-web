@@ -1,0 +1,65 @@
+// 責務: 受注から販売の新規を開く規則（開けるか、フォームの初期値）と、規格・区分を選んだときの単価・税の決め方（フォームと共有）。設計 2026-12-20-sales-orders §4.4
+import { resolveUnitPrice, type RevisionPrice } from "@/core/unit-price";
+
+export const ORDER_CATEGORY_SUSPENDED_MESSAGE = "この受注の区分は停止されています。削除するか、区分を戻してください。";
+
+/** 規格を選んだときの単価（販売日時点の単価表。無ければ 0）。フォームの規格の選択と受注の初期値で同じものを使う */
+export const salesSpecUnitPrice = (prices: readonly RevisionPrice[], specId: string, date: string) =>
+  String(resolveUnitPrice(prices, specId, date, "sales"));
+
+/** 区分の既定の税率区分。区分が見つからなければ fallback */
+export const categoryDefaultTax = (
+  categories: readonly { id: string; defaultTaxCategoryId: string }[],
+  categoryId: string,
+  fallback: string,
+) => categories.find((c) => c.id === categoryId)?.defaultTaxCategoryId || fallback;
+
+/** 受注を開けるか。無い・済みは completed、区分が販売の新規に出ない（停止など）は suspended（仕入の下書きと同じ） */
+export function orderOpenState(
+  order: { completedSalesDocumentId: string | null; categoryId: string } | null,
+  categories: readonly { id: string }[],
+): "open" | "completed" | "suspended" {
+  if (!order || order.completedSalesDocumentId !== null) return "completed";
+  return categories.some((c) => c.id === order.categoryId) ? "open" : "suspended";
+}
+
+// 文言は仕入の下書きの dropUnselectable に合わせる（ADR 017）
+const reselect = (what: string) => `停止された${what}です。選び直してください。`;
+
+/**
+ * 受注を販売の新規の初期値に。今選べない得意先・規格は空にして知らせる。単価・税は画面で規格を選んだときと同じ。
+ * 重量清算の紐づけ・仕入先は受注が持たないので、人が選ぶ（販売の新規と同じ）
+ */
+export function orderPrefill(
+  order: { id: string; partnerId: string; categoryId: string; specId: string; quantity: string; memo: string },
+  data: {
+    customers: readonly { id: string }[];
+    categories: readonly { id: string; defaultTaxCategoryId: string }[];
+    specs: readonly { id: string }[];
+    taxCategories: readonly { id: string }[];
+    prices: readonly RevisionPrice[];
+  },
+  salesDate: string,
+) {
+  const messages: string[] = [];
+  const customerOk = data.customers.some((c) => c.id === order.partnerId);
+  if (!customerOk) messages.push(reselect("得意先"));
+  const specOk = data.specs.some((s) => s.id === order.specId);
+  if (!specOk) messages.push(reselect("規格"));
+  return {
+    orderId: order.id,
+    customerId: customerOk ? order.partnerId : "",
+    memo: order.memo,
+    line: {
+      categoryId: order.categoryId,
+      specId: specOk ? order.specId : "",
+      quantity: order.quantity,
+      unitPrice: specOk ? salesSpecUnitPrice(data.prices, order.specId, salesDate) : "",
+      // 新しい明細の既定（先頭の税率区分）を区分の既定で上書きする（画面で区分を選んだときと同じ）
+      taxCategoryId: categoryDefaultTax(data.categories, order.categoryId, data.taxCategories[0]?.id ?? ""),
+    },
+    messages,
+  };
+}
+
+export type OrderPrefill = ReturnType<typeof orderPrefill>;

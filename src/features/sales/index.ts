@@ -21,6 +21,7 @@ export {
 export { parseSalesListFilter, toSalesListQuery } from "./rules/sales-list";
 export { DeleteSalesOrderInput, ORDER_COMPLETED_MESSAGE, SaveSalesOrderInput } from "./rules/sales-order";
 export type { BoardRow } from "./rules/order-board";
+export { ORDER_CATEGORY_SUSPENDED_MESSAGE, orderOpenState, orderPrefill } from "./rules/order-prefill";
 export {
   countOpenOrders,
   deleteSalesOrder,

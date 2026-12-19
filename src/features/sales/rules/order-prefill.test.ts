@@ -1,0 +1,71 @@
+import { describe, expect, it } from "vitest";
+
+import { orderOpenState, orderPrefill } from "./order-prefill";
+
+const order = {
+  id: "o1",
+  partnerId: "c1",
+  categoryId: "k1",
+  specId: "s1",
+  quantity: "12.5",
+  memo: "朝どり",
+  completedSalesDocumentId: null,
+};
+const data = {
+  customers: [{ id: "c1" }],
+  categories: [{ id: "k1", defaultTaxCategoryId: "t-reduced" }],
+  specs: [{ id: "s1" }],
+  taxCategories: [{ id: "t-standard" }, { id: "t-reduced" }],
+  prices: [
+    { specId: "s1", effectiveFrom: "2026-01-01", purchaseUnitPrice: 80, salesUnitPrice: 120 },
+    { specId: "s1", effectiveFrom: "2027-01-01", purchaseUnitPrice: 90, salesUnitPrice: 150 },
+  ],
+};
+const TODAY = "2026-12-20";
+
+describe("orderOpenState", () => {
+  it("無い・済みは completed、区分が販売の新規で選べなければ suspended、ほかは open", () => {
+    expect(orderOpenState(null, data.categories)).toBe("completed");
+    expect(orderOpenState({ ...order, completedSalesDocumentId: "d1" }, data.categories)).toBe("completed");
+    expect(orderOpenState({ ...order, categoryId: "k2" }, data.categories)).toBe("suspended");
+    expect(orderOpenState(order, data.categories)).toBe("open");
+  });
+});
+
+describe("orderPrefill", () => {
+  it("選べる受注は得意先・区分・規格・数量・メモが入り、単価は販売日の単価表、税は区分の既定", () => {
+    expect(orderPrefill(order, data, TODAY)).toEqual({
+      orderId: "o1",
+      customerId: "c1",
+      memo: "朝どり",
+      line: { categoryId: "k1", specId: "s1", quantity: "12.5", unitPrice: "120", taxCategoryId: "t-reduced" },
+      messages: [],
+    });
+  });
+
+  it("得意先が停止なら得意先を空にして知らせる", () => {
+    const r = orderPrefill(order, { ...data, customers: [] }, TODAY);
+    expect(r.customerId).toBe("");
+    expect(r.messages).toEqual(["停止された得意先です。選び直してください。"]);
+  });
+
+  it("規格が停止なら規格と単価を空にして知らせる（区分と既定の税は残す）", () => {
+    const r = orderPrefill(order, { ...data, specs: [] }, TODAY);
+    expect(r.line).toEqual({
+      categoryId: "k1",
+      specId: "",
+      quantity: "12.5",
+      unitPrice: "",
+      taxCategoryId: "t-reduced",
+    });
+    expect(r.messages).toEqual(["停止された規格です。選び直してください。"]);
+  });
+
+  it("数量未定は数量が空", () => {
+    expect(orderPrefill({ ...order, quantity: "" }, data, TODAY).line.quantity).toBe("");
+  });
+
+  it("単価表が無ければ単価は 0（画面で規格を選んだときと同じ）", () => {
+    expect(orderPrefill(order, { ...data, prices: [] }, TODAY).line.unitPrice).toBe("0");
+  });
+});

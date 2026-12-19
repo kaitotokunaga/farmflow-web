@@ -78,6 +78,7 @@ export const salesForm = (o: {
   salesDate?: string;
   renumberConfirmed?: boolean;
   shortageConfirmed?: boolean;
+  orderId?: string | null;
 }): SaveSalesInput =>
   SaveSalesInput.parse({
     id: null,
@@ -87,5 +88,6 @@ export const salesForm = (o: {
     internalMemo: "",
     renumberConfirmed: false,
     shortageConfirmed: true,
+    orderId: null,
     ...o,
   });
