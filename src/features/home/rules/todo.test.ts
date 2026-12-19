@@ -17,6 +17,8 @@ const zero: TodoInput = {
     payable: { needsSettlement: 0, undelivered: 0, needsRedelivery: 0 },
   },
   purchases: [],
+  purchaseDrafts: 0,
+  orders: { open: 0, shortage: 0 },
   unshippedSales: 0,
   stock: { negative: 0, low: 0, over: 0 },
   unapplied: { deposit: { count: 0, total: 0 }, prepaid: { count: 0, total: 0 } },
@@ -41,6 +43,8 @@ const full: TodoInput = {
     payable: { needsSettlement: 4, undelivered: 5, needsRedelivery: 6 },
   },
   purchases: [{ categoryId: C1, categoryName: "米", unconfirmedWeight: 2, unpriced: 3 }],
+  purchaseDrafts: 2,
+  orders: { open: 3, shortage: 2 },
   unshippedSales: 7,
   stock: { negative: 1, low: 2, over: 3 },
   unapplied: { deposit: { count: 1, total: 100 }, prepaid: { count: 2, total: 200 } },
@@ -63,6 +67,8 @@ describe("buildTodoItems", () => {
       "要精算の支払",
       "清算重量未確定の仕入（米）",
       "単価未入力の仕入（米）",
+      "仕入の下書き",
+      "受注",
       "未出荷の販売",
       "在庫が不足している品目",
       "在庫が少ない品目",
@@ -173,6 +179,31 @@ describe("buildTodoItems", () => {
       purchases: [{ categoryId: "c", categoryName: "米", unconfirmedWeight: 0, unpriced: 1 }],
     };
     expect(buildTodoItems(input, today).map((i) => i.key)).toEqual(["purchase-unpriced-c", "stock-low"]);
+  });
+
+  it("受注: 件数と不足の note・0 なら出さない", () => {
+    expect(item(full, "orders")).toEqual({
+      key: "orders",
+      title: "受注",
+      count: 3,
+      amountLines: [],
+      note: "不足 2 件",
+      href: "/orders",
+    });
+    expect(item({ ...zero, orders: { open: 3, shortage: 0 } }, "orders")).toMatchObject({ count: 3, note: null });
+    expect(item({ ...zero, orders: { open: 0, shortage: 0 } }, "orders")).toBeUndefined();
+  });
+
+  it("仕入の下書き: 件数・0 なら出さない", () => {
+    expect(item(full, "purchase-drafts")).toEqual({
+      key: "purchase-drafts",
+      title: "仕入の下書き",
+      count: 2,
+      amountLines: [],
+      note: null,
+      href: "/purchases/drafts",
+    });
+    expect(item(zero, "purchase-drafts")).toBeUndefined();
   });
 
   it("未充当は件数と合計", () => {

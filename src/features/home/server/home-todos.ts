@@ -4,8 +4,8 @@ import "server-only";
 import type { DateOnly } from "@/core/primitives";
 import { listInventoryCards } from "@/features/inventory";
 import { listPartnerSummaries, sumPartnerSummaries } from "@/features/partners";
-import { listPurchaseCategories, listPurchaseDocuments } from "@/features/purchases";
-import { listSalesDocuments } from "@/features/sales";
+import { countOpenPurchaseDrafts, listPurchaseCategories, listPurchaseDocuments } from "@/features/purchases";
+import { countOpenOrders, getOrderBoard, listSalesDocuments } from "@/features/sales";
 import { countSettlementUnitsByStatus, listPendingClose, listSettlementBoard } from "@/features/settlements";
 import { getDb, type Db } from "@/platform/db/client";
 
@@ -30,13 +30,30 @@ async function readPurchases(db: Db) {
 export async function readHomeTodos(today: DateOnly, db: Db = getDb()): Promise<TodoItem[]> {
   const pending = (side: "receivable" | "payable") =>
     listPendingClose(HOME_FILTERS.closing(side, today), db).then((d) => d.rows);
-  const [pendingR, pendingP, board, unitR, unitP, purchases, sales, cards, partners, totals] = await Promise.all([
+  const [
+    pendingR,
+    pendingP,
+    board,
+    unitR,
+    unitP,
+    purchases,
+    purchaseDrafts,
+    openOrders,
+    orderBoard,
+    sales,
+    cards,
+    partners,
+    totals,
+  ] = await Promise.all([
     pending("receivable"),
     pending("payable"),
     listSettlementBoard(db),
     countSettlementUnitsByStatus("receivable", db),
     countSettlementUnitsByStatus("payable", db),
     readPurchases(db),
+    countOpenPurchaseDrafts(db),
+    countOpenOrders(db),
+    getOrderBoard(db),
     listSalesDocuments(HOME_FILTERS.salesUnshipped, db),
     listInventoryCards(HOME_FILTERS.stock(null), db),
     listPartnerSummaries({ partnerId: null, purchase: "all", sales: "all", q: "" }, db),
@@ -54,6 +71,8 @@ export async function readHomeTodos(today: DateOnly, db: Db = getDb()): Promise<
       board,
       unitStatus: { receivable: unitR, payable: unitP },
       purchases,
+      purchaseDrafts,
+      orders: { open: openOrders, shortage: orderBoard.rows.filter((r) => r.shortage !== null).length },
       unshippedSales: sales.summary.count,
       stock: { negative: stock("negative"), low: stock("low"), over: stock("over") },
       unapplied: { deposit: unapplied("depositBalance"), prepaid: unapplied("prepaidBalance") },

@@ -28,6 +28,9 @@ export type TodoInput = {
   }[];
   unitStatus: Record<Side, { needsSettlement: number; undelivered: number; needsRedelivery: number }>;
   purchases: { categoryId: string; categoryName: string; unconfirmedWeight: number; unpriced: number }[];
+  purchaseDrafts: number;
+  /** open は開いている受注の数、shortage は不足の表で不足がある行の数 */
+  orders: { open: number; shortage: number };
   unshippedSales: number;
   stock: { negative: number; low: number; over: number };
   unapplied: { deposit: { count: number; total: number }; prepaid: { count: number; total: number } };
@@ -155,6 +158,16 @@ export function buildTodoItems(input: TodoInput, today: DateOnly): TodoItem[] {
       count: c.unpriced,
       href: purchaseHref(c.categoryId, { unpriced: "1" }),
     });
+  add({ key: "purchase-drafts", title: "仕入の下書き", count: input.purchaseDrafts, href: "/purchases/drafts" });
+
+  // 受注（販売の前）
+  add({
+    key: "orders",
+    title: "受注",
+    count: input.orders.open,
+    note: input.orders.shortage > 0 ? `不足 ${input.orders.shortage} 件` : null,
+    href: "/orders",
+  });
 
   // 9 販売
   add({

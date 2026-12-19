@@ -34,6 +34,8 @@ const full: TodoInput = {
     payable: { needsSettlement: 4, undelivered: 5, needsRedelivery: 6 },
   },
   purchases: [{ categoryId: C1, categoryName: "米", unconfirmedWeight: 2, unpriced: 3 }],
+  purchaseDrafts: 2,
+  orders: { open: 3, shortage: 2 },
   unshippedSales: 7,
   stock: { negative: 1, low: 2, over: 3 },
   unapplied: { deposit: { count: 1, total: 100 }, prepaid: { count: 2, total: 200 } },

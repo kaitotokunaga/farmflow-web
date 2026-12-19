@@ -8,8 +8,20 @@ import { ALL_PERIOD } from "@/core/list-query";
 import type { DateOnly } from "@/core/primitives";
 import { listInventoryCards } from "@/features/inventory";
 import { listPartnerSummaries, sumPartnerSummaries } from "@/features/partners";
-import { listPurchaseDocuments, saveHarvest, savePurchase } from "@/features/purchases";
-import { listSalesDocuments } from "@/features/sales";
+import {
+  countOpenPurchaseDrafts,
+  listPurchaseDocuments,
+  saveHarvest,
+  savePurchase,
+  savePurchaseDraft,
+} from "@/features/purchases";
+import {
+  countOpenOrders,
+  getOrderBoard,
+  listSalesDocuments,
+  SaveSalesOrderInput,
+  saveSalesOrder,
+} from "@/features/sales";
 import {
   listPendingClose,
   listSettlementBoard,
@@ -19,8 +31,9 @@ import {
 } from "@/features/settlements";
 import type { Db } from "@/platform/db/client";
 import { settlementUnits } from "@/platform/db/schema";
-import { invAdjust, invCategory, invItem, invSpec } from "@/testing/inventory-fixtures";
+import { invAdjust, invCategory, invItem, invPurchase, invSpec } from "@/testing/inventory-fixtures";
 import {
+  draftForm,
   harvestForm,
   harvestLine,
   insertSale,
@@ -195,6 +208,54 @@ describe("readHomeTodos", () => {
       const y = await seedOffsetParties(db, "2089");
       await y.payable("40");
       expect((await read(db)).get("board-payable")).toMatchObject({ count: 1, amountLines: [formatYen(4000)] });
+    });
+  });
+
+  test("受注は開いている数と不足の行の数（押した先 /orders の表と同じ）、仕入の下書きは開いている数", async () => {
+    await withRollback(async (db) => {
+      const short = await seedCategory(db);
+      const enough = await seedCategory(db);
+      const partnerId = await seedPartner(db, { isSupplier: false, isCustomer: true });
+      const supplier = await seedPartner(db);
+      await invPurchase(db, { partnerId: supplier, date: DATE, createdAt: "2089-06-01T00:00:00Z" }, [
+        { specId: short.specId, quantity: "5" },
+        { specId: enough.specId, quantity: "100" },
+      ]);
+      const order = (c: { categoryId: string; specId: string }, quantity: string) =>
+        saveSalesOrder(
+          USER,
+          SaveSalesOrderInput.parse({
+            id: null,
+            partnerId,
+            categoryId: c.categoryId,
+            specId: c.specId,
+            quantity,
+            dueDate: "",
+            memo: "",
+          }),
+          db,
+        );
+      await order(short, "10");
+      await order(short, "");
+      await order(enough, "20");
+      await savePurchaseDraft(USER, draftForm({ categoryId: short.categoryId, partnerId: supplier }), db);
+
+      const { get } = await read(db);
+      const shortage = (await getOrderBoard(db)).rows.filter((r) => r.shortage !== null).length;
+      expect(shortage).toBe(1);
+      expect(get("orders")).toMatchObject({
+        title: "受注",
+        count: await countOpenOrders(db),
+        note: `不足 ${shortage} 件`,
+        href: "/orders",
+      });
+      expect(get("orders")?.count).toBe(3);
+      expect(get("purchase-drafts")).toMatchObject({
+        title: "仕入の下書き",
+        count: await countOpenPurchaseDrafts(db),
+        href: "/purchases/drafts",
+      });
+      expect(get("purchase-drafts")?.count).toBe(1);
     });
   });
 
