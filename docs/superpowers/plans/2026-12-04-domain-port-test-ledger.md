@@ -112,3 +112,37 @@ WinUI 版 `FarmFlow.Domain.Tests` の全テストが、どの段階で TypeScrip
 - `SettlementDocumentLookup`（Web 版のみ 1 件）は 2026-12-14 結合へ移した: 支払は仕入を引き、請求は販売を引く（請求側の経路を足した）→ `settlement-forms.int.test.ts` の候補と詳細、`save-settlement-unit.int.test.ts` の「支払に販売・請求に仕入は入らない」。legacy のテストは消した（本体は balance-service・tax-service が import するので残す）。`inventoryContribution` の `_category` は C# に合わせた未使用引数。
 - 割合の計算は double（C# は decimal）で、最後の 1 ビットが違い得る。
 
+
+## 2026-12-20 の突き合わせ（受注のあと）
+
+### 他段階 22 件の行き先
+
+テストの題で突き合わせた（中身の期待値を 1 行ずつ読み比べてはいない）。
+
+| C# のテスト | 行き先 |
+|---|---|
+| HarvestDocumentUseCase 3 | 上の表のとおり `save-harvest.int.test.ts` |
+| PurchaseDocumentUseCase 2 | `Save_then_find_round_trips_*` → `save-purchase.int.test.ts`「新規: 番号・版・明細の仕入先・端数・金額・在庫」。`Delete_removes_from_latest_view` → `delete-purchase.int.test.ts`「取り消すと…在庫と一覧から外れる」 |
+| SalesDocumentUseCase 4 | `Save_applies_amounts_and_round_trips` → `save-sales.int.test.ts`「新規: 番号 S-yyyyMM-001…金額…」。`Delete_removes_from_latest_view` → 同「取り消すと版が上がり…残りと在庫から外れる」。`Save_twice_does_not_duplicate_latest_row` → 同「編集: 版が上がり…」（伝票は id で 1 行。版は別の表）。`Save_decreases_inventory_after_purchase` → `views.int.test.ts` の「紐づけた販売は…引き」と `save-sales.int.test.ts` の在庫不足の test |
+| MasterCatalogUseCase 2 | `tax-categories` の結合「初代は取り消せない」「名前かパーセンテージが違えば取り消さず、合えば消して…」 |
+| PresenceService 2 | `src/platform/presence/presence.int.test.ts`「others within ttl are reported」「own heartbeat is ignored」 |
+| InventoryBalance 6 | `Inventory_on_purchase_*`・`Inventory_off_category_*` → `views.int.test.ts`「inventory_balances: …取消と在庫管理 OFF は数えない」。`Adjustment_changes_balance_*`・`Stocktake_aux_changes_remaining_*` → `stocktake.int.test.ts`（残・付帯・仕入の行は変えない）。`Body_quantity_uses_inbound_for_weight_settlement` → 入庫重量は廃止（F-035）。`views.int.test.ts`「重量清算の明細は確定するまで総重量で数え…」。`Inventory_cards_use_item_or_spec_threshold_by_aggregation` → `inventory-cards.int.test.ts`「品目単位は…閾値は品目の値」「品目×規格は…閾値は規格の値」 |
+| BackupUseCase 3 | `Create_default_path_uses_dump_extension_and_directory` → `dump-file-name.test.ts`（拡張子 `.dump`。フォルダは Web に無いので落とす）。`Write_dump_delegates_to_setup_without_restore` → 落とす（Web は pg_dump を呼ばず JSON を流す。設計 2026-12-19-backup-dump）。`Record_history_appends_row` → `dump.int.test.ts`（成功・失敗の履歴）と `history.int.test.ts` |
+
+### 消したもの
+
+`src/migration`（切替の道具）からたどれない legacy を消した。たどれるかは import を機械的に追って確かめた。
+
+- `services/document-amount-service.ts` とテスト 7 件: 期待値は 2026-12-06 に `purchase-amounts.test.ts`、2026-12-10 に `sales-amounts.test.ts` へ移してある。残していた理由（他の legacy が import）が無くなった
+- `services/purchase-document-rules.ts` とテスト 3 件（Web 版のみ）: 落とす。store の伝票を区分で絞る補助で、Web は SQL で絞る（`pending-close.int.test.ts`「行は取引先 × 明細の区分…」、仕入一覧の結合）
+- `entities/backup-history.ts`・`models/usage.ts`・`presence-targets.ts`: どこからも import されていない（テストなし）
+
+### legacy に残るテスト（12 ファイル）
+
+本体が `src/migration` から（`in-memory-app-data-store.ts` 経由で）たどれるので、切替のあと `src/legacy-port` ごと消す。期待値の移し先は上の表の各行。表に無いもの:
+
+- `DocumentLineDetailDisplay` の販売の 3 件: 題は `sales-list.test.ts` の `documentDetailTitle`（`仕入先 品目`・無ければ `- 品目`）、数量と付帯の行は仕入と同じ `lineCaption`（`src/core`）
+- `DocumentNumbering` の販売・収穫の採番と付け直し: `save-sales.int.test.ts`「新規: 番号 S-yyyyMM-001」「編集: …別の月は確認のうえ振り直し」、`save-harvest.int.test.ts`
+- `DocumentQuery` 3＋1・`OperationalWorkingSet` 1・`InMemoryAppDataStore` 8・`DocumentNumbering` の `allocate_sequence_*` など store の作りの検査: 落とす（ADR 007。Web に store が無い）
+- `SpecRules` の `LineComboSpecs_*`・`UpsertItem_always_has_base_*`: `items.int.test.ts`「作成: 規格 ON はベースと「規格1」、OFF はベースだけ」「区分を規格 ON へ移して保存すると…単価…はベースから写る」、伝票の規格の選択肢は `save-purchase.int.test.ts`「画面が出さない規格…は拒み」
+- `seal-image-rules.test.ts` の 3 件: 画像の段階で移す（上の記述のまま）
