@@ -202,6 +202,38 @@ test("getInventoryLog: 紐づけ 2 つの販売明細の付帯は最初の行に
   });
 });
 
+test("getInventoryLog: 規格・仕入先・数量が同じ紐づけ 2 つでも、付帯はちょうど 1 行に付く（F-042）", async () => {
+  await withRollback(async (db) => {
+    const c = await invCategory(db, { splitInventoryBySupplier: true, allowsAuxiliaryQuantity: true });
+    const item = await invItem(db, c.id);
+    const spec = await invSpec(db, item.id);
+    const pallet = await invAuxType(db, c.id, "パレット");
+    const pa = await seedPartner(db);
+    const customer = await seedPartner(db, { isSupplier: false, isCustomer: true });
+    const p = await invPurchase(db, { partnerId: pa, date: "2090-01-10", createdAt: "2090-01-10T10:00:00+09:00" }, [
+      { specId: spec, quantity: "100" },
+      { specId: spec, quantity: "100" },
+    ]);
+    await invSale(db, { customerId: customer, date: "2090-01-11", createdAt: "2090-01-11T10:00:00+09:00" }, [
+      {
+        specId: spec,
+        quantity: "50",
+        allocations: [
+          { purchaseLineId: p.lineIds[1], quantity: "25" },
+          { purchaseLineId: p.lineIds[0], quantity: "25" },
+        ],
+        aux: [{ typeId: pallet, name: "パレット", unitName: "枚", quantity: "4" }],
+      },
+    ]);
+    const log = (await getInventoryLog(query({ itemId: item.id, kind: "sales" }), db))!;
+    expect(log.rows.map(plain).map((r) => [r.quantity, r.aux])).toEqual([
+      ["-25", ["パレット -4枚"]],
+      ["-25", []],
+    ]);
+    expect(new Set(log.rows.map((r) => r.key)).size).toBe(2);
+  });
+});
+
 test("getInventoryLog: limit を超えると hasMore、棚卸の摘要は 棚卸（前→後）", async () => {
   await withRollback(async (db) => {
     const c = await invCategory(db);

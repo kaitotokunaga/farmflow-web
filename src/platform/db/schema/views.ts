@@ -34,6 +34,9 @@ export const inventoryMovements = pgView("inventory_movements", {
   reason: adjustmentReason("reason"),
   quantityBefore: qty("quantity_before"),
   quantityAfter: qty("quantity_after"),
+  /** 紐づけた販売の行だけ: 紐づけの id と並び順（付帯を付ける最初の紐づけを選ぶ。F-042） */
+  allocationId: uuid("allocation_id"),
+  sortOrder: integer("sort_order"),
 }).with({ securityInvoker: true }).as(sql`
 SELECT pd.kind::text AS kind, pl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN pl.partner_id END AS partner_id,
   pl.partner_id AS source_partner_id, NULL::uuid AS customer_id, pd.purchase_date AS biz_date, pd.created_at,
@@ -42,7 +45,8 @@ SELECT pd.kind::text AS kind, pl.spec_id, CASE WHEN ic.split_inventory_by_suppli
   CASE WHEN ic.pricing_mode = 'weight_settlement' AND pl.fixed_at IS NOT NULL THEN 'fixed' END AS excluded,
   ic.pricing_mode = 'weight_settlement' AND pl.quantity IS NULL AS settled_pending,
   pl.memo, NULL::uuid AS adjustment_id, NULL::adjustment_reason AS reason,
-  NULL::numeric(18, 4) AS quantity_before, NULL::numeric(18, 4) AS quantity_after
+  NULL::numeric(18, 4) AS quantity_before, NULL::numeric(18, 4) AS quantity_after,
+  NULL::uuid AS allocation_id, NULL::integer AS sort_order
 FROM purchase_lines pl
 JOIN purchase_documents pd ON pd.id = pl.document_id
 JOIN specs s ON s.id = pl.spec_id
@@ -54,7 +58,7 @@ SELECT 'sales', sl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN sl.sou
   sl.source_partner_id, sd.customer_id, sd.sales_date, sd.created_at, sd.id, sd.document_number, sl.id,
   CASE WHEN ic.pricing_mode = 'weight_settlement' THEN 0 ELSE -sl.quantity END,
   CASE WHEN ic.pricing_mode = 'weight_settlement' THEN 'unallocated' END,
-  false, sl.memo, NULL, NULL, NULL, NULL
+  false, sl.memo, NULL, NULL, NULL, NULL, NULL, NULL
 FROM sales_lines sl
 JOIN sales_documents sd ON sd.id = sl.document_id
 JOIN specs s ON s.id = sl.spec_id
@@ -68,7 +72,7 @@ SELECT 'sales', pl.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN pl.par
   pl.partner_id, sd.customer_id, sd.sales_date, sd.created_at, sd.id, sd.document_number, sl.id,
   CASE WHEN pl.fixed_at IS NULL THEN -al.quantity ELSE 0 END,
   CASE WHEN pl.fixed_at IS NOT NULL THEN 'fixed' END,
-  false, sl.memo, NULL, NULL, NULL, NULL
+  false, sl.memo, NULL, NULL, NULL, NULL, al.id, al.sort_order
 FROM sales_line_allocations al
 JOIN sales_lines sl ON sl.id = al.sales_line_id
 JOIN sales_documents sd ON sd.id = sl.document_id
@@ -80,7 +84,7 @@ WHERE sd.voided_at IS NULL AND ic.tracks_inventory
 UNION ALL
 SELECT 'stocktake', ia.spec_id, CASE WHEN ic.split_inventory_by_supplier THEN ia.partner_id END,
   ia.partner_id, NULL, (ia.occurred_at AT TIME ZONE 'Asia/Tokyo')::date, ia.created_at, NULL, NULL, NULL,
-  ia.quantity_delta, NULL, false, ia.memo, ia.id, ia.reason, ia.quantity_before, ia.quantity_after
+  ia.quantity_delta, NULL, false, ia.memo, ia.id, ia.reason, ia.quantity_before, ia.quantity_after, NULL, NULL
 FROM inventory_adjustments ia
 JOIN specs s ON s.id = ia.spec_id
 JOIN items i ON i.id = s.item_id

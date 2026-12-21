@@ -15,7 +15,6 @@ import {
   itemCategories,
   items,
   partners,
-  purchaseLines,
   salesLineAllocations,
   specs,
   units,
@@ -154,6 +153,7 @@ export async function getInventoryLog(q: InventoryLogQuery, db: Db = getDb()): P
         asc(inventoryMovements.specId),
         asc(inventoryMovements.sourcePartnerId),
         asc(inventoryMovements.quantity),
+        asc(inventoryMovements.sortOrder),
       )
       .limit(q.limit + 1),
   ]);
@@ -191,30 +191,23 @@ export async function getInventoryLog(q: InventoryLogQuery, db: Db = getDb()): P
       : db
           .selectDistinctOn([salesLineAllocations.salesLineId], {
             lineId: salesLineAllocations.salesLineId,
-            quantity: salesLineAllocations.quantity,
-            specId: purchaseLines.specId,
-            partnerId: purchaseLines.partnerId,
-            fixed: sql<boolean>`${purchaseLines.fixedAt} is not null`,
+            allocationId: salesLineAllocations.id,
           })
           .from(salesLineAllocations)
-          .innerJoin(purchaseLines, eq(purchaseLines.id, salesLineAllocations.purchaseLineId))
           .where(inArray(salesLineAllocations.salesLineId, salesLineIds))
           .orderBy(asc(salesLineAllocations.salesLineId), asc(salesLineAllocations.sortOrder)),
   ]);
 
-  const firstOf = new Map(firstAllocations.map((f) => [f.lineId, f]));
+  const firstOf = new Map(firstAllocations.map((f) => [f.lineId, f.allocationId]));
   const auxAttached = new Set<string>();
   const keyCount = new Map<string, number>();
   const rows = shown.map(({ m, supplierName, customerName, specName, specVisible }): InventoryLogRow => {
     const quantity = Decimal.parse(m.quantity);
     // ビューは伝票の行に line_id、棚卸に adjustment_id を必ず入れる
     const ownerId = (m.lineId ?? m.adjustmentId)!;
+    // 紐づけのある販売明細は、最初の紐づけ（sort_order が一番小さい）の行にだけ付帯を付ける（F-042）
     const first = m.kind === "sales" ? firstOf.get(ownerId) : undefined;
-    const isFirst =
-      !first ||
-      (first.specId === m.specId &&
-        first.partnerId === m.sourcePartnerId &&
-        quantity.eq(first.fixed ? Decimal.ZERO : Decimal.parse(first.quantity).neg()));
+    const isFirst = !first || first === m.allocationId;
     const owner = `${m.kind}:${ownerId}`;
     const takesAux = isFirst && !auxAttached.has(owner);
     if (takesAux) auxAttached.add(owner);

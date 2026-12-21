@@ -578,6 +578,25 @@ test("inventory_balance_auxiliaries: 紐づけた販売の付帯は、先頭の�
 const movementsOf = (db: Db, specs: string[]) =>
   db.select().from(inventoryMovements).where(inArray(inventoryMovements.specId, specs));
 
+test("inventory_movements: 紐づけた販売の行は紐づけの id と sort_order を持ち、ほかの行は null（F-042）", async () => {
+  await withRollback(async (db) => {
+    const { SL } = await allocatedFixture(db);
+    await sales(db, { customer: PB }, [{ spec: S_SPLIT, partner: PA, qty: "5" }]); // 紐づけない販売
+    await adjust(db, S_SPLIT, PA, -1);
+    const allocations = await run(
+      db,
+      `select id, sort_order from sales_line_allocations where sales_line_id = '${SL}' order by sort_order`,
+    );
+    const rows = await movementsOf(db, [S_SPLIT]);
+    const linked = rows.filter((m) => m.lineId === SL).sort((a, b) => a.sortOrder! - b.sortOrder!);
+    expect(linked.map((m) => [m.allocationId, m.sortOrder])).toEqual([...allocations].map((a) => [a.id, a.sort_order]));
+    expect(linked.map((m) => m.sortOrder)).toEqual([1, 2]);
+    const others = rows.filter((m) => m.lineId !== SL);
+    expect(others.map((m) => m.kind).sort()).toEqual(["purchase", "purchase", "sales", "stocktake"]);
+    expect(others.every((m) => m.allocationId === null && m.sortOrder === null)).toBe(true);
+  });
+});
+
 test("inventory_movements: 合計は inventory_balances と一致する（標準・重量清算の未確定と確定・紐づけあり／なし・収穫・調整）", async () => {
   await withRollback(async (db) => {
     await masters(db);
