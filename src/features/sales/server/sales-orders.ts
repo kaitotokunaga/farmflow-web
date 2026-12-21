@@ -102,7 +102,8 @@ export async function getSalesOrders(ids: readonly string[], db: Db = getDb()): 
           .from(salesOrders)
           .where(inArray(salesOrders.id, [...ids]));
   return ids.map((id) => {
-    const o = rows.find((r) => r.id === id);
+    // DB は uuid を小文字で返す。URL などから来た大文字の id もここで同じに扱う
+    const o = rows.find((r) => r.id === id.toLowerCase());
     if (!o) return null;
     return {
       id: o.id,

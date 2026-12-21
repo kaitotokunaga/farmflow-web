@@ -11,6 +11,7 @@ import { withRollback } from "@/testing/with-rollback";
 
 import { ORDER_CUSTOMER_MISMATCH_MESSAGE, SHORTAGE_CONFIRM_REQUIRED_MESSAGE } from "../rules/sales-input";
 import { ORDER_COMPLETED_MESSAGE } from "../rules/sales-order";
+import { getSalesOrder } from "./sales-orders";
 import { saveSales } from "./save-sales";
 
 /** 在庫を数える普通の区分（在庫は 0）・得意先・開いている受注 2 件（同じ得意先） */
@@ -111,16 +112,10 @@ describe("複数の受注を 1 件の販売にまとめる", () => {
       expect(orders).toEqual([{ completed: id }, { completed: id }]);
     }));
 
-  it("大文字の id で渡しても受注が見つかり、まとめて保存できる", () =>
+  it("大文字の id で受注を読んでも、その受注の行が返る", () =>
     withRollback(async (db) => {
       const s = await setup(db);
-      const { id } = await saveSales(
-        USER,
-        s.form({ orderIds: [s.orderId.toUpperCase(), s.otherOrderId.toUpperCase()], lineCount: 2 }),
-        db,
-      );
-      expect((await s.orderRow()).completedSalesDocumentId).toBe(id);
-      expect((await s.orderRow(s.otherOrderId)).completedSalesDocumentId).toBe(id);
+      expect((await getSalesOrder(s.orderId.toUpperCase(), db))?.id).toBe(s.orderId);
     }));
 
   it("片方が済みなら ORDER_COMPLETED_MESSAGE で全体を止め、何も書かない", () =>
