@@ -55,6 +55,7 @@ import {
 } from "../rules/settlement-input";
 import {
   adjustmentRowAmountText,
+  adjustmentTaxOptions,
   CANCEL_CONFIRM_COPY,
   deleteConfirmCopy,
   deliveryToggleCopy,
@@ -67,9 +68,8 @@ import {
   SEAL_LABEL,
   STATUS_RESET_WARNING_DIALOG,
   summaryLines,
-  taxRateText,
 } from "../rules/settlement-text";
-import { rateOn, type SourceDocument } from "../rules/version-content";
+import type { SourceDocument } from "../rules/version-content";
 import type { SettlementFormData } from "../server/settlement-forms";
 import { AdjustmentLines, type AdjustmentRow } from "./adjustment-lines";
 import { ApplyBalanceDialog, type ApplyBalance } from "./apply-balance-dialog";
@@ -301,11 +301,7 @@ function SettlementFormBody({
         };
   const amountUnconfirmed = close?.amounts.amountUnconfirmed ?? false;
 
-  // 調整行の税率は計算と同じ発行日の率で出す（WinUI は今日の率。F-048 (3)）
-  const taxOptions = data.taxOptions.map((o) => {
-    const { category, ratePercent } = rateOn(data.taxCategories, o.id, issueDate);
-    return { id: o.id, label: category ? taxRateText(category, ratePercent) : o.name };
-  });
+  const taxOptions = adjustmentTaxOptions(data.taxOptions, data.taxCategories, issueDate);
 
   /** 区分を選ぶと品目を外し税率を区分の既定に、品目を選ぶと単価を単価マスタから入れる（WinUI Detail.xaml.cs:1731-1736・1756-1771） */
   function linePatch(patch: Partial<AdjustmentRow>): Partial<AdjustmentRow> {

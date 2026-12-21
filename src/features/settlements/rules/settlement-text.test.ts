@@ -9,6 +9,7 @@ import { closeSettlement, type CloseResult, type TaxCategoryRates } from "./sett
 import type { AdjustmentLine } from "./settlement-input";
 import {
   adjustmentRowAmountText,
+  adjustmentTaxOptions,
   cashDisplayLabel,
   detailCashLabel,
   documentLineRow,
@@ -108,6 +109,22 @@ const closeOf = (
     carryovers: [],
     hasBeenFullySettled: false,
   });
+
+describe("adjustmentTaxOptions", () => {
+  it("調整行の税率の選択肢は発行日の率（F-048 (3)。WinUI は今日の率）。区分が無ければ名前のまま", () => {
+    const options = [
+      { id: STD, name: "標準税率" },
+      { id: NON, name: "非課税" },
+      { id: "00000000-0000-0000-0000-000000000000", name: "消えた区分" },
+    ];
+    expect(adjustmentTaxOptions(options, taxCategories, "2026-08-31")).toEqual([
+      { id: STD, label: "標準税率 (10%)" },
+      { id: NON, label: "非課税" },
+      { id: "00000000-0000-0000-0000-000000000000", label: "消えた区分" },
+    ]);
+    expect(adjustmentTaxOptions(options, taxCategories, "2026-09-01")[0].label).toBe("標準税率 (12.5%)");
+  });
+});
 
 describe("taxRateText", () => {
   it("区分名と率（0.#）。0% の区分は名前だけ", () => {

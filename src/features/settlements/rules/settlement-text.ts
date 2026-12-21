@@ -3,6 +3,7 @@
 import { Decimal, formatN0, formatN1, formatYen as yen } from "@/core/decimal";
 import { AMOUNT_UNCONFIRMED, documentTotals, formatLineAmount, totalLines } from "@/core/document-amounts";
 import { itemSpecLabel } from "@/core/list-query";
+import type { DateOnly } from "@/core/primitives";
 
 import type { carryoverSummaryLines } from "./carryover";
 import type { CashProgress, CloseResult, Side, TaxCategoryRates } from "./settlement-close";
@@ -97,6 +98,17 @@ const slashDate = (date: string) => date.replaceAll("-", "/");
 /** `標準税率 (10%)`。0% の区分は名前だけ */
 export const taxRateText = (category: { name: string; isZeroRate: boolean }, ratePercent: Decimal): string =>
   category.isZeroRate ? category.name : `${category.name} (${ratePercent.formatMaxFraction(1)}%)`;
+
+/** 調整行の税率の選択肢。計算と同じ発行日の率で出す（WinUI は今日の率。F-048 (3)） */
+export const adjustmentTaxOptions = (
+  options: readonly { id: string; name: string }[],
+  taxCategories: readonly TaxCategoryRates[],
+  issueDate: DateOnly,
+): { id: string; label: string }[] =>
+  options.map((o) => {
+    const { category, ratePercent } = rateOn(taxCategories, o.id, issueDate);
+    return { id: o.id, label: category ? taxRateText(category, ratePercent) : o.name };
+  });
 
 /** サマリの税率の行 `↳{率:0.#}%対象` */
 export const rateTargetLabel = (ratePercent: Decimal): string => `↳${ratePercent.formatMaxFraction(1)}%対象`;
