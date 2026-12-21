@@ -432,7 +432,9 @@ export async function closeSettlementUnit(
 
   const deliveryStatus = deliveryAfterClose(unit.deliveryStatus, {
     reclosedByDocument: change === "reclosed",
-    printChanged: change === "updated" && printContentChanged(opts?.printBefore ?? null, printContentOf(src, close)),
+    printChanged:
+      (change === "updated" || change === "print_layout_updated") &&
+      printContentChanged(opts?.printBefore ?? null, printContentOf(src, close)),
     resetsDelivery: state.resetsDelivery,
   });
   if (deliveryStatus !== unit.deliveryStatus) {

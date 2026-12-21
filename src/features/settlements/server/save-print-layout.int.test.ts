@@ -119,13 +119,24 @@ describe("savePrintLayout", () => {
     });
   });
 
-  test("交付済は交付済のまま", async () => {
+  test("交付済の請求は、調整を変えると再交付必要（F-066 (11)）。同じ中身の［完了］は交付済のまま", async () => {
     await withRollback(async (db) => {
       const s = await setup(db);
       await setDeliveryStatus(USER, { id: s.unitId, version: 1, to: "delivered" }, db);
+      await savePrintLayout(USER, { id: s.unitId, version: 2, layout: { mergeGroups: [], lineSpecs: [] } }, db);
+      expect(await unitRow(db, s.unitId)).toMatchObject({ version: 2, deliveryStatus: "delivered" });
       const layout = layoutOf(group(s, [member(s, s.sale.lineIds[0]), member(s, s.sale.lineIds[1])]));
       await savePrintLayout(USER, { id: s.unitId, version: 2, layout }, db);
-      expect(await unitRow(db, s.unitId)).toMatchObject({ version: 3, deliveryStatus: "delivered" });
+      expect(await unitRow(db, s.unitId)).toMatchObject({ version: 3, deliveryStatus: "needs_redelivery" });
+    });
+  });
+
+  test("未交付の請求は、調整を変えても未交付のまま", async () => {
+    await withRollback(async (db) => {
+      const s = await setup(db);
+      const layout = layoutOf(group(s, [member(s, s.sale.lineIds[0]), member(s, s.sale.lineIds[1])]));
+      await savePrintLayout(USER, { id: s.unitId, version: 1, layout }, db);
+      expect(await unitRow(db, s.unitId)).toMatchObject({ version: 2, deliveryStatus: "undelivered" });
     });
   });
 

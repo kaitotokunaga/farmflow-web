@@ -102,7 +102,7 @@ A を採る。Web は伝票を直すたびに請求／支払を自動で締め�
 3. 整える: メンバーの `specId`・`sourcePartnerId` はサーバーが明細から入れ直す（画面の値を信じない）。規格表示の行は、区分の既定と違うものだけ残す。グループの並びは 0 から振り直す。最後に `pruneLayout`
 4. 保存済みの `print_layout` と同じなら、何もせず今の版を返す（版の列を上げる前に比べる）
 5. `print_layout` を書き、`closeSettlementUnit(tx, unitId, "print_layout_updated", { version, scope, printBefore })` で締め直す → 版が 1 つ増え、明細にマージが当たる
-6. 交付: 調整の保存では**再交付必要にしない**（WinUI と同じ。`ViewModel.Save(unit, recalculate: false)` は `PrintContentChanged` → `TryMarkNeedsRedelivery` を通らない。`SettlementBalanceService.cs:544`）。`closeSettlementUnit` の `printChanged` は今のまま `"updated"` だけ。交付済の請求の紙が変わるのに印が付かないので、F-066 で聞く
+6. 交付: 交付済の請求の調整を変えたら**再交付必要にする**（F-066 (11) で依頼者が決めた。WinUI はしない。`ViewModel.Save(unit, recalculate: false)` は `PrintContentChanged` → `TryMarkNeedsRedelivery` を通らない。`SettlementBalanceService.cs:544`）。`closeSettlementUnit` の `printChanged` は `"updated"` と `"print_layout_updated"`
 
 - 金額・充当・相殺は普通は変わらない（§2 の例外）
 - ロックは交付の切替と同じ形（`lockSettlementScope([id])` → 版を上げる → 締め直す）
@@ -146,4 +146,4 @@ A を採る。Web は伝票を直すたびに請求／支払を自動で締め�
 4. 新規ではボタンを出さない（WinUI はメッセージ）
 5. 日付の入力は Web の日付の部品（WinUI は CalendarDatePicker）
 6. 明細の消えたメンバーは残す／規格を使わない区分の行にはスイッチを出さない／外側クリックで閉じない／版ずれは閉じて読み直す／サーバーの検証の文と上限（F-066 の仮決定 6〜10）
-7. 支払には出さない・再交付必要にしない は WinUI の実装どおり（仕様書・`DeliveryStatusRules` の作りとは食い違う。F-066 の聞くこと）
+7. 支払には出さないは WinUI の実装どおり。交付済の請求の調整を変えたら再交付必要にする（WinUI はしない。F-066 (11)）

@@ -13,7 +13,13 @@ import { layoutLinesOf, layoutViolation, normalizeLayout, sameLayout } from "../
 import type { SavePrintLayoutInput } from "../rules/settlement-input";
 import type { PrintLayout } from "../rules/version-snapshot";
 
-import { closeSettlementUnit, memberOf, parseLayout, readSourceDocuments } from "./close-settlement-unit";
+import {
+  closeSettlementUnit,
+  memberOf,
+  parseLayout,
+  readPrintContent,
+  readSourceDocuments,
+} from "./close-settlement-unit";
 import { lockSettlementScope } from "./settlement-scope";
 
 /** 表示品目・表示仕入先（null でないもの）が全部あるか */
@@ -54,10 +60,11 @@ export async function savePrintLayout(
     if (sameLayout(layout, normalizeLayout(saved, lines, documentIds))) {
       return { version: unit.version };
     }
+    const printBefore = await readPrintContent(tx, unit.id);
     const version = await bumpVersion(tx, settlementUnits, unit.id, input.version);
     await tx.update(settlementUnits).set({ printLayout: layout }).where(eq(settlementUnits.id, unit.id));
-    // 交付ステータスは変えない（WinUI の調整の保存は再交付必要にしない。printChanged は "updated" だけ）
-    const closed = await closeSettlementUnit(tx, unit.id, "print_layout_updated", { version, scope });
+    // 交付済は再交付必要にする（WinUI はしない。F-066 (11)）
+    const closed = await closeSettlementUnit(tx, unit.id, "print_layout_updated", { version, scope, printBefore });
     return { version: closed.version };
   });
 }
