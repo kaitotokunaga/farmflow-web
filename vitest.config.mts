@@ -23,6 +23,7 @@ export default defineConfig({
           environment: "node",
           include: ["src/**/*.test.ts"],
           exclude: ["src/**/*.int.test.ts"],
+          sequence: { groupOrder: 0 },
         },
       },
       {
@@ -32,6 +33,8 @@ export default defineConfig({
           environment: "node",
           include: ["src/**/*.int.test.ts"],
           fileParallelism: false,
+          // unit が終わってから流す。同時実行の結合（*.concurrency.int.test.ts・number-sequence）が他のテストと CPU を取り合わない（F-062）
+          sequence: { groupOrder: 1 },
           globalSetup: ["./vitest.integration-setup.mts"],
         },
       },
