@@ -9,6 +9,7 @@ import { backupHistory, consumptionTaxRates, itemCategories, items, taxCategorie
 import { latestSchemaVersion } from "@/platform/db/schema-version";
 import { testDatabaseUrl } from "@/testing/test-database";
 
+import { UNCONFIRMED_MESSAGE } from "../rules/unconfirmed";
 import { createDump, dumpTableNames } from "./dump";
 
 let db: ReturnType<typeof createDb>;
@@ -45,7 +46,7 @@ async function history() {
   return db.select().from(backupHistory).where(eq(backupHistory.createdBy, userId));
 }
 
-it("JSON として読め、形・表の一覧・数値の桁・500 行を超える表・成功の履歴がそろう", async () => {
+it("JSON として読め、形・表の一覧・数値の桁・500 行を超える表がそろい、履歴は確認待ちの失敗で入る", async () => {
   const [tax] = await db
     .insert(taxCategories)
     .values({ name: `${tag}-税` })
@@ -66,7 +67,7 @@ it("JSON として読め、形・表の一覧・数値の桁・500 行を超え�
     .insert(items)
     .values({ categoryId: category.id, name: `${tag}-品目`, unitId: manyUnits[0].id, stockLow: big, stockMax: big });
 
-  const { fileName, body } = createDump(db, { userId, now });
+  const { fileName, historyId, body } = createDump(db, { userId, now });
   const text = await new Response(body).text();
 
   expect(text).toContain(":1.50");
@@ -90,10 +91,13 @@ it("JSON として読め、形・表の一覧・数値の桁・500 行を超え�
   expect(new Set(dumpedUnitIds).size).toBe(dumpedUnitIds.length);
   expect(manyUnits.every((u) => dumpedUnitIds.includes(u.id))).toBe(true);
 
+  // 送り終えた直後は、画面から保存の知らせが来るまで失敗（設計 2026-12-22）
   const rows = await history();
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({
-    status: "succeeded",
+    id: historyId,
+    status: "failed",
+    errorMessage: UNCONFIRMED_MESSAGE,
     fileName,
     createdBy: userId,
     schemaVersion: latestSchemaVersion(),
@@ -143,4 +147,5 @@ it("読みの途中で失敗すると、閉じていない JSON で流れが終�
   expect(rows).toHaveLength(1);
   expect(rows[0].status).toBe("failed");
   expect(rows[0].errorMessage).toBeTruthy();
+  expect(rows[0].errorMessage).not.toBe(UNCONFIRMED_MESSAGE);
 });

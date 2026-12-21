@@ -1,4 +1,4 @@
-// 責務: 業務データ一式の JSON を流しながら作り、結果を backup_history に残す（設計 §3・§4）。途中の失敗は JSON を閉じずに流れを終える
+// 責務: 業務データ一式の JSON を流しながら作り、結果を backup_history に残す（設計 §3・§4。成功は画面の知らせで付ける: 2026-12-22 の設計）。途中の失敗は JSON を閉じずに流れを終える
 import "server-only";
 
 import { getTableName, is, sql } from "drizzle-orm";
@@ -11,6 +11,7 @@ import { latestSchemaVersion } from "@/platform/db/schema-version";
 import { runInTransaction } from "@/platform/tx/run-in-transaction";
 
 import { dumpFileName } from "../rules/dump-file-name";
+import { UNCONFIRMED_MESSAGE } from "../rules/unconfirmed";
 
 const PAGE = 500;
 
@@ -35,8 +36,10 @@ export function createDump(
   db: Db,
   input: { userId: string; now: Date },
   tableNames: string[] = dumpTableNames(),
-): { fileName: string; body: ReadableStream<Uint8Array> } {
+): { fileName: string; historyId: string; body: ReadableStream<Uint8Array> } {
   const fileName = dumpFileName(input.now);
+  // 応答ヘッダを返す時点で要るので、履歴の行の id を先に決める
+  const historyId = crypto.randomUUID();
   const schemaVersion = latestSchemaVersion();
   const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
   const writer = writable.getWriter();
@@ -51,14 +54,16 @@ export function createDump(
     }
   };
 
-  const record = (values: { status: "succeeded" | "failed"; errorMessage?: string }) =>
+  const record = (errorMessage: string) =>
     runInTransaction(db, input.userId, (tx) =>
       tx.insert(backupHistory).values({
+        id: historyId,
+        status: "failed",
+        errorMessage,
         startedAt: input.now,
         finishedAt: new Date(),
         fileName,
         schemaVersion,
-        ...values,
       }),
     );
 
@@ -92,13 +97,13 @@ export function createDump(
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );
-      // 完全なファイル ⇔ 履歴に成功。入れられなければ下の catch で失敗にする
-      await record({ status: "succeeded" });
+      // 完全なファイル ⇔ 履歴に確認待ち（画面が保存を始めて知らせたら confirm で成功）。入れられなければ下の catch で失敗にする
+      await record(UNCONFIRMED_MESSAGE);
       await write("}}");
       await writer.close().catch(() => {});
     } catch (e) {
       if (e instanceof Cancelled) return;
-      await record({ status: "failed", errorMessage: errorMessage(e) }).catch(() => {});
+      await record(errorMessage(e)).catch(() => {});
       // abort は OpenNext の .pipe() で先へ伝わらないおそれがある（本文が開いたまま残る）。
       // 閉じの }} を書かずに綺麗に終え、受け手は「JSON として読めない」で失敗と分かる
       await writer.close().catch(() => {});
@@ -107,7 +112,7 @@ export function createDump(
   // 受け手が読むたびに進む。失敗は閉じていない JSON として受け手に届く
   void run();
 
-  return { fileName, body: readable };
+  return { fileName, historyId, body: readable };
 }
 
 /** Route Handler 向け。app は platform/db を import できない（A2）ので、ここで getDb() を 1 回だけ呼んで渡す */

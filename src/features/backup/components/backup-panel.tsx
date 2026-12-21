@@ -8,13 +8,14 @@ import { toast } from "sonner";
 import { BusyOverlay } from "@/components/form/busy-overlay";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import type { ActionResult } from "@/platform/action-result";
 
 import { isCompleteDump } from "../rules/complete-dump";
 import { historyRow } from "../rules/history-row";
 import type { BackupHistoryItem } from "../server/history";
 
-/** 受け切れたらファイル名、ログイン切れは "login"、それ以外は null（保存しない） */
-async function download(): Promise<string | "login" | null> {
+/** 受け切れたらファイル名と履歴の id（ヘッダが無ければ null）、ログイン切れは "login"、それ以外は null（保存しない） */
+async function download(): Promise<{ name: string; id: string | null } | "login" | null> {
   // 送られたログイン画面の HTML を .dump として保存しないよう、リダイレクトを追わない
   const res = await fetch("/settings/backup/download", { method: "POST", redirect: "manual" });
   if (res.type === "opaqueredirect" || res.status === 401) return "login";
@@ -30,10 +31,16 @@ async function download(): Promise<string | "login" | null> {
   a.click();
   // すぐ解放すると、ブラウザによっては保存が始まる前に消える
   setTimeout(() => URL.revokeObjectURL(url), 40_000);
-  return name;
+  return { name, id: res.headers.get("x-backup-id") };
 }
 
-export function BackupPanel({ rows }: { rows: BackupHistoryItem[] }) {
+export function BackupPanel({
+  rows,
+  confirm,
+}: {
+  rows: BackupHistoryItem[];
+  confirm: (id: string) => Promise<ActionResult<void>>;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
 
@@ -46,7 +53,12 @@ export function BackupPanel({ rows }: { rows: BackupHistoryItem[] }) {
         return;
       }
       if (result === null) toast.error("失敗しました。");
-      else toast.success("保存しました。", { description: result });
+      else {
+        // 保存を始めたあとに履歴を成功にする。知らせられなければ履歴は失敗のまま（ファイルは手元にある）
+        const confirmed = result.id !== null && (await confirm(result.id).catch(() => null))?.ok === true;
+        if (confirmed) toast.success("保存しました。", { description: result.name });
+        else toast.warning("保存しましたが、履歴に記録できませんでした。", { description: result.name });
+      }
       router.refresh();
     } finally {
       setBusy(false);

@@ -7,9 +7,11 @@ export async function POST() {
   const user = await findUser();
   if (!user) return new Response(null, { status: 401 });
 
-  const { fileName, body } = startDump({ userId: user.userId, now: new Date() });
+  const { fileName, historyId, body } = startDump({ userId: user.userId, now: new Date() });
   return new Response(body, {
     headers: {
+      // 画面が保存を始めたら、この id で履歴を成功にする（actions.ts）
+      "X-Backup-Id": historyId,
       "Content-Type": "application/json; charset=utf-8",
       "Content-Disposition": `attachment; filename="${fileName}"`,
       "Cache-Control": "no-store",

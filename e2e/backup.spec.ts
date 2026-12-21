@@ -1,4 +1,4 @@
-// 責務: バックアップのダンプが workerd + Hyperdrive で最後まで流れること、画面から保存して履歴に出ること、未ログインでファイルを返さないこと（設計 §7）
+// 責務: バックアップのダンプが workerd + Hyperdrive で最後まで流れること、画面から保存して履歴に「成功」が出ること（画面を通さない受け取りは確認待ちの失敗）、未ログインでファイルを返さないこと（設計 §7・2026-12-22 の設計）
 import { readFile } from "node:fs/promises";
 
 import { expect, request, test } from "@playwright/test";
@@ -7,7 +7,9 @@ import { logIn, requireE2eUser } from "./log-in";
 
 test.beforeAll(requireE2eUser);
 
-test("ログインして POST すると、ダンプが最後まで流れて JSON として読める", async ({ page }) => {
+test("ログインして POST すると、ダンプが最後まで流れて JSON として読め、画面を通さないので履歴は確認待ちの失敗", async ({
+  page,
+}) => {
   await logIn(page);
   await expect(page).toHaveURL(/\/$/);
 
@@ -19,6 +21,13 @@ test("ログインして POST すると、ダンプが最後まで流れて JSON
   expect(Array.isArray(dump.tables.units)).toBe(true);
   expect(dump.tables.units.length).toBeGreaterThan(0);
   expect(dump.tables).toHaveProperty("backup_history");
+  expect(res.headers()["x-backup-id"]).toMatch(/^[0-9a-f-]{36}$/);
+
+  // 保存の知らせ（Action）が無いので、開発用 DB の履歴に失敗のまま残る（設計 2026-12-22「読み直しで決めたこと」）
+  await page.goto("/settings/backup");
+  const first = page.getByRole("list", { name: "バックアップ履歴" }).getByRole("listitem").first();
+  await expect(first).toContainText("失敗");
+  await expect(first).toContainText("受け取りを確認できませんでした。");
 });
 
 test("メニューから開いて保存すると、ダンプがダウンロードされ履歴の先頭に「成功」が出る", async ({ page }) => {
@@ -44,6 +53,29 @@ test("メニューから開いて保存すると、ダンプがダウンロー�
   const first = page.getByRole("list", { name: "バックアップ履歴" }).getByRole("listitem").first();
   await expect(first).toContainText("成功");
   await expect(first).toContainText(`出力先 ${fileName}`);
+});
+
+test("応答に履歴の id が無ければ、ファイルは保存し「保存しましたが、履歴に記録できませんでした。」が出る", async ({
+  page,
+}) => {
+  await logIn(page);
+  await page.getByRole("link", { name: "バックアップ" }).click();
+  await expect(page).toHaveURL(/\/settings\/backup$/);
+  await page.route("**/settings/backup/download", async (route) => {
+    const res = await route.fetch();
+    const headers = { ...res.headers() };
+    delete headers["x-backup-id"];
+    await route.fulfill({ response: res, headers });
+  });
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "バックアップを保存" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^farmflow-\d{8}-\d{6}\.dump$/);
+  await expect(page.getByText("保存しましたが、履歴に記録できませんでした。")).toBeVisible();
+  const first = page.getByRole("list", { name: "バックアップ履歴" }).getByRole("listitem").first();
+  await expect(first).toContainText("受け取りを確認できませんでした。");
 });
 
 // 画面の側だけを確かめる（サーバーの失敗は結合テスト）。応答を page.route ですり替える
