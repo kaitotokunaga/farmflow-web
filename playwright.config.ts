@@ -9,7 +9,10 @@ try {
 export default defineConfig({
   testDir: "e2e",
   globalTeardown: "./e2e/global-teardown.ts",
-  globalTimeout: 10 * 60_000,
+  // 全部を 1 回で流し切る（74 本 × 1 本 約 12 秒 ≈ 15 分の 2 倍。F-062）
+  globalTimeout: 30 * 60_000,
+  // 全体で流すと 30 秒（既定）を超える 1 本があった（tax-categories。F-062）
+  timeout: 60_000,
   // workerd の preview は並列で流すと画面の移りが 5 秒（既定）を超えることがある
   expect: { timeout: 15_000 },
   use: { baseURL: "http://localhost:8787", trace: "on-first-retry" },
