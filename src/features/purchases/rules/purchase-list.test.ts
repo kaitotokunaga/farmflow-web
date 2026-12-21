@@ -31,11 +31,16 @@ describe("条件", () => {
     expect(parseListFilter({ q: "  x  " }, TODAY).q).toBe("x");
     expect(parseListFilter({ q: "a".repeat(150) }, TODAY).q).toHaveLength(100);
   });
-  it("片方だけ有効で逆転するなら、無い側をその月の初め・終わりにする", () => {
-    expect(parseListFilter({ from: "2027-02-10" }, TODAY)).toMatchObject({ from: "2027-02-10", to: "2027-02-28" });
+  it("片方だけ有効で逆転しても、無い側の既定（今月）と入れ替える（WinUI どおり。F-054）", () => {
+    expect(parseListFilter({ from: "2027-02-10" }, TODAY)).toMatchObject({ from: "2026-12-31", to: "2027-02-10" });
     expect(parseListFilter({ to: "2026-10-05", from: "x" }, TODAY)).toMatchObject({
-      from: "2026-10-01",
-      to: "2026-10-05",
+      from: "2026-10-05",
+      to: "2026-12-01",
+    });
+    // 台帳の例: 開始は既定（月初）のまま、終了を前の月へ
+    expect(parseListFilter({ to: "2093-02-15" }, "2093-03-20" as DateOnly)).toMatchObject({
+      from: "2093-02-15",
+      to: "2093-03-01",
     });
   });
   it("toListQuery は往復する", () => {

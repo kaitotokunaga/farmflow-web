@@ -28,19 +28,12 @@ export const pick = <T>(schema: z.ZodType<T>, v: string | string[] | undefined):
   return r.success ? r.data : undefined;
 };
 
-/** 期間（from・to）。片方だけ有効なら、無い側を既定でなくその月に寄せる */
+/** 期間（from・to）。無い・不正な端は今月の既定。開始 > 終了なら 2 つを入れ替える（片方だけ指定でも。WinUI どおり。F-054） */
 export function parsePeriod(query: Query, today: DateOnly): { from: DateOnly; to: DateOnly } {
   const def = periodPreset(today, 0);
-  const qFrom = pick(dateSchema, query.from);
-  const qTo = pick(dateSchema, query.to);
-  let from = qFrom ?? def.from;
-  let to = qTo ?? def.to;
-  if (from > to) {
-    if (qFrom && !qTo) to = monthEnd(qFrom);
-    else if (qTo && !qFrom) from = monthStart(qTo);
-    else [from, to] = [to, from];
-  }
-  return { from, to };
+  const from = pick(dateSchema, query.from) ?? def.from;
+  const to = pick(dateSchema, query.to) ?? def.to;
+  return from > to ? { from: to, to: from } : { from, to };
 }
 
 export const parseKeyword = (query: Query): string => (first(query.q) ?? "").trim().slice(0, Q_MAX).trim();
