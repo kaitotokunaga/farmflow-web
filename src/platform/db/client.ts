@@ -1,4 +1,5 @@
 // 責務: DB の接続（Drizzle + postgres.js。本番・preview は Hyperdrive 経由。B3・B4）
+// next dev は Node で動きリクエストの終わりに接続が片付かないので、dev だけ接続を 1 つ使い回す（F-060。OpenNext のビルドは NODE_ENV を production に固定する）
 import "server-only";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { cache } from "react";
@@ -22,6 +23,10 @@ export function createDb(connectionString: string) {
 }
 
 /** 描画中のリクエストでは 1 つの接続を共有する（F-011: React cache。Next の docs は描画中の呼び出しの共有だけを述べる）。Server Action・Route Handler では共有を当てにせず、getDb() は 1 回だけ呼んで db を渡していく。Workers はリクエストをまたいで接続を持てない */
+const devGlobal = globalThis as { devDb?: Db };
+
 export const getDb = cache((): Db => {
-  return createDb(getCloudflareContext().env.HYPERDRIVE.connectionString);
+  const url = getCloudflareContext().env.HYPERDRIVE.connectionString;
+  if (process.env.NODE_ENV === "development") return (devGlobal.devDb ??= createDb(url));
+  return createDb(url);
 });
