@@ -545,6 +545,35 @@ describe("saveSettlementUnit", () => {
     });
   });
 
+  test("取引先を変える保存は、残す伝票の取引先も確かめる（F-055）。前の取引先の伝票を外せば通る", async () => {
+    await withRollback(async (db) => {
+      const s = await setup(db);
+      const otherPartner = await seedPartner(db);
+      const other = await seedPurchase(db, s.c, { partnerId: otherPartner });
+      const r = await saveSettlementUnit(
+        USER,
+        settlementForm({ side: "payable", partnerId: s.partnerId, documentIds: [s.p1] }),
+        db,
+      );
+      const edit = (documentIds: string[]) =>
+        saveSettlementUnit(
+          USER,
+          settlementForm({ side: "payable", partnerId: otherPartner, documentIds, id: r.id, version: 1 }),
+          db,
+        );
+      await expect(edit([s.p1, other.id])).rejects.toThrow(SELECTION_CHANGED_MESSAGE);
+      expect(await purchaseRows(db, [s.p1, other.id])).toEqual([
+        { id: s.p1, unitId: r.id, version: 1 },
+        { id: other.id, unitId: null, version: 1 },
+      ]);
+      await edit([other.id]);
+      expect(await purchaseRows(db, [s.p1, other.id])).toEqual([
+        { id: s.p1, unitId: null, version: 1 },
+        { id: other.id, unitId: r.id, version: 1 },
+      ]);
+    });
+  });
+
   test("取引先を変えない保存は役割を見ない（WinUI と同じ。設計 §4.1・§10 の 12）。変えるときは今の条件", async () => {
     await withRollback(async (db) => {
       const c = await seedCategory(db);

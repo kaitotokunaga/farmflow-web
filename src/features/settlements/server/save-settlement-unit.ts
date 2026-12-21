@@ -178,23 +178,10 @@ export async function saveSettlementUnit(
       printBefore = await readPrintContent(tx, input.id);
     }
 
-    // 3. 入れる伝票: 取り消していない・未所属かこの請求／支払・side の表にある・取引先が合う（今の所属は取引先を見ない）
-    const linePartner =
-      side === "payable" ? await purchasesWithLinePartner(tx, input.documentIds, input.partnerId) : new Set<string>();
-    for (const id of input.documentIds) {
-      const d = locked.get(id);
-      const ok =
-        d !== undefined &&
-        !d.voided &&
-        d.assignable &&
-        (d.unitId === null || d.unitId === input.id) &&
-        ((input.id !== null && d.unitId === input.id) || d.partnerId === input.partnerId || linePartner.has(id));
-      if (!ok) throw new BusinessError("rule_violation", SELECTION_CHANGED_MESSAGE);
-    }
-
-    // 4. 有効な充当・相殺・繰越がある請求／支払は取引先を変えられない（前の取引先の入金が別の取引先に残る・相殺と繰越は取引先をまたげない。仮決定 11）。
+    // 3. 有効な充当・相殺・繰越がある請求／支払は取引先を変えられない（前の取引先の入金が別の取引先に残る・相殺と繰越は取引先をまたげない。仮決定 11）。
     //    取引先を変えるときは詳細の候補と同じ条件（変えないなら役割を見ない。WinUI と同じ。設計 §4.1）。調整の品目は調整の区分の規格だけ、税率区分は存在するもの
-    if (existing !== null && existing.partnerId !== input.partnerId) {
+    const partnerChanged = existing !== null && existing.partnerId !== input.partnerId;
+    if (existing !== null && partnerChanged) {
       const a = await readCashActivity(tx, existing.id);
       if (a.allocations || a.offsets || a.carryovers)
         throw new BusinessError("rule_violation", partnerLockedMessage(side));
@@ -211,6 +198,23 @@ export async function saveSettlementUnit(
           ),
         );
       if (!partner) throw notFound();
+    }
+
+    // 4. 入れる伝票: 取り消していない・未所属かこの請求／支払・side の表にある・取引先が合う。
+    //    今の所属は取引先を変える保存のときだけ見る（伝票の側で取引先を変えても請求／支払を保存できるように。F-055）
+    const linePartner =
+      side === "payable" ? await purchasesWithLinePartner(tx, input.documentIds, input.partnerId) : new Set<string>();
+    for (const id of input.documentIds) {
+      const d = locked.get(id);
+      const ok =
+        d !== undefined &&
+        !d.voided &&
+        d.assignable &&
+        (d.unitId === null || d.unitId === input.id) &&
+        ((!partnerChanged && input.id !== null && d.unitId === input.id) ||
+          d.partnerId === input.partnerId ||
+          linePartner.has(id));
+      if (!ok) throw new BusinessError("rule_violation", SELECTION_CHANGED_MESSAGE);
     }
     const specIds = [...new Set(input.adjustments.flatMap((a) => (a.specId === null ? [] : [a.specId])))];
     const specRows =
