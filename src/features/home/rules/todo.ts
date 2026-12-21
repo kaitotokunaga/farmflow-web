@@ -38,7 +38,12 @@ export type TodoInput = {
 
 export const OVERDUE_DAYS = 60;
 export const OVERDUE_ROWS = 5;
-export const HOME_COPY = { heading: "やること", empty: "やることはありません。" } as const;
+export const HOME_COPY = {
+  heading: "やること",
+  empty: "やることはありません。",
+  flowHeading: "今月の流れ",
+  flowEmpty: (label: string) => `今月の${label}はまだありません。`,
+} as const;
 
 const SIDE_LABEL: Record<Side, string> = { receivable: "請求", payable: "支払" };
 const SIDES: Side[] = ["receivable", "payable"];

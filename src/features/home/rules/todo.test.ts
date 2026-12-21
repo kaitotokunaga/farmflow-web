@@ -53,7 +53,12 @@ const full: TodoInput = {
 describe("buildTodoItems", () => {
   it("全部 0 なら空", () => {
     expect(buildTodoItems(zero, today)).toEqual([]);
-    expect(HOME_COPY).toEqual({ heading: "やること", empty: "やることはありません。" });
+    expect(HOME_COPY).toMatchObject({ heading: "やること", empty: "やることはありません。" });
+  });
+
+  it("今月の流れの見出しと、取引の無い図の文言", () => {
+    expect(HOME_COPY.flowHeading).toBe("今月の流れ");
+    expect(HOME_COPY.flowEmpty("仕入")).toBe("今月の仕入はまだありません。");
   });
 
   it("全部あるときは設計 §4 の順", () => {
