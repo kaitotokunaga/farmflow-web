@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/form/confirm-dialog";
 import { OverpayNotice } from "@/components/form/overpay-notice";
 import { DANGER_BUTTON } from "@/components/form/danger";
 import { Field, FormMessage } from "@/components/form/field";
+import { useLeaveGuard } from "@/components/form/leave-guard";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -173,10 +174,15 @@ function PurchaseFormBody({
   const [lines, setLines] = useState<LineState[]>(() =>
     doc ? doc.lines.map(fromLine) : [draft ? fromDraft(draft) : newLine("new-0")],
   );
+  const [opened] = useState(() => JSON.stringify({ header, lines }));
+  const dirty = JSON.stringify({ header, lines }) !== opened;
   const [errors, setErrors] = useState<FormErrors>(NO_FORM_ERRORS);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pendingInput, setPendingInput] = useState<RawSaveInput | null>(null);
   const [pending, startTransition] = useTransition();
+  // 保存が通ったら、作り直されるまで（版が上がる・詳細へ移る）離れる確認を出さない
+  const [saved, setSaved] = useState(false);
+  useLeaveGuard(dirty && !pending && !saved);
 
   const date = header.purchaseDate || today;
   // 既存は記録した端数処理、新規は保存のときサーバーが引くのと同じ（仕入日以前で一番新しい支払の端数処理）
@@ -324,6 +330,7 @@ function PurchaseFormBody({
     startTransition(async () => {
       const r = await save(input);
       if (r.ok) {
+        setSaved(true);
         toast.success("仕入を保存しました。");
         const go = () =>
           router.push(`${base}/${r.data.id}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`);

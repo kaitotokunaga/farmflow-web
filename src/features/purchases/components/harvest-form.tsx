@@ -10,6 +10,7 @@ import { BusyOverlay } from "@/components/form/busy-overlay";
 import { ConfirmDialog } from "@/components/form/confirm-dialog";
 import { DANGER_BUTTON } from "@/components/form/danger";
 import { Field, FormMessage } from "@/components/form/field";
+import { useLeaveGuard } from "@/components/form/leave-guard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -117,6 +118,9 @@ export function HarvestForm({
   const [dialog, setDialog] = useState<Dialog>(null);
   const [pendingInput, setPendingInput] = useState<RawSaveInput | null>(null);
   const [pending, startTransition] = useTransition();
+  // 保存が通ったら、作り直されるまで（版が上がる・詳細へ移る）離れる確認を出さない
+  const [saved, setSaved] = useState(false);
+  useLeaveGuard(dirty && !pending && !saved);
 
   // 区分の付帯を後からオフにしても、保存済みの付帯は出し続ける（出さないと保存で黙って消える）
   const auxTypesOf = (l: LineState) =>
@@ -214,6 +218,7 @@ export function HarvestForm({
     startTransition(async () => {
       const r = await save(input);
       if (r.ok) {
+        setSaved(true);
         toast.success("収穫を保存しました。");
         router.push(`${base}/${r.data.id}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`);
       } else setErrors(toFormErrors(r.error));

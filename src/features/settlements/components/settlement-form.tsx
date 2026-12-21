@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/form/confirm-dialog";
 import { OverpayNotice } from "@/components/form/overpay-notice";
 import { DANGER_BUTTON } from "@/components/form/danger";
 import { Field, FormMessage } from "@/components/form/field";
+import { useLeaveGuard } from "@/components/form/leave-guard";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -205,6 +206,9 @@ function SettlementFormBody({
   const [pendingInput, setPendingInput] = useState<RawSaveInput | null>(null);
   const [picker, setPicker] = useState(false);
   const [pending, startTransition] = useTransition();
+  // 保存が通ったら、作り直されるまで（版が上がる・詳細へ移る）離れる確認を出さない
+  const [saved, setSaved] = useState(false);
+  useLeaveGuard(dirty && !pending && !saved);
 
   // 調整行の金額: 発行日の端数処理。保存済みの行は変えていなければ保存済みの金額（サーバーの保存と同じ）
   const issueDate = header.issueDate || today;
@@ -381,6 +385,7 @@ function SettlementFormBody({
     startTransition(async () => {
       const r = await save(input);
       if (r.ok) {
+        setSaved(true);
         toast.success(`${label}を保存しました。`);
         const go = () => router.push(detailHref(r.data.id));
         if (r.data.overpay) notify(r.data.overpay, go);

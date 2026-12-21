@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/form/confirm-dialog";
 import { OverpayNotice } from "@/components/form/overpay-notice";
 import { DANGER_BUTTON } from "@/components/form/danger";
 import { Field, FormMessage } from "@/components/form/field";
+import { useLeaveGuard } from "@/components/form/leave-guard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -191,6 +192,9 @@ function SalesFormBody({
   const [pendingInput, setPendingInput] = useState<{ input: RawSaveInput; keys: string[] } | null>(null);
   const [highlightLineId, setHighlightLineId] = useState<string | null>(focusLineId);
   const [pending, startTransition] = useTransition();
+  // 保存が通ったら、作り直されるまで（版が上がる・詳細へ移る）離れる確認を出さない
+  const [saved, setSaved] = useState(false);
+  useLeaveGuard(dirty && !pending && !saved);
 
   // 仕入の画面から開いたら、その明細までスクロールして紐づけの区画を数秒目立たせる
   useEffect(() => {
@@ -447,6 +451,7 @@ function SalesFormBody({
     startTransition(async () => {
       const r = await save(p.input);
       if (r.ok) {
+        setSaved(true);
         toast.success("販売を保存しました。");
         const go = () => router.push(`/sales/${r.data.id}${listQuery ? `?list=${encodeURIComponent(listQuery)}` : ""}`);
         if (r.data.overpay) notify(r.data.overpay, go);
