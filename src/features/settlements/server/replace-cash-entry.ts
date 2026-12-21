@@ -16,6 +16,7 @@ import {
   CASH_MESSAGES,
   keptRefunds,
   planReapply,
+  refundToCashMessage,
   replaceShortage,
   type ReplaceCashEntryInput,
   type ReplaceClaim,
@@ -33,6 +34,8 @@ export async function replaceCashEntry(
   return runInTransaction(db, userId, async (tx) => {
     const { entry, related, unitIds, scope } = await lockCashEntryScope(tx, input.entryId, input);
     if (entry.side !== input.side) throw notFound();
+    if (entry.amount < 0 && input.amount > 0)
+      throw new BusinessError("rule_violation", refundToCashMessage(entry.side));
     const before = await readPartnerBalance(tx, entry.partnerId, entry.side);
 
     // 充当・返金充当は④の後に読む。不足の試算は WinUI と同じく全部の充当で、付け直しは削除していない請求／支払（= ロックした unitIds）の充当だけ（WinUI は見つからない請求を飛ばす）

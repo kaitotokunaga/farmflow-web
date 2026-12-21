@@ -173,13 +173,19 @@ test("取引先詳細の入口（Review Focus 3・5）: 返金の行は修正の
   await expect(refundDialog).toHaveCount(0, { timeout: 30_000 });
   await expect(page).not.toHaveURL(/refund=/);
 
-  await test.step("返金の行（負）を押すと修正のダイアログ（額は -400）", async () => {
+  await test.step("返金の行（負）を押すと修正のダイアログ（額は -400）。正の額への修正は止まる（F-061 (1)）", async () => {
     // カードの［返金］と同じ名前なので、ログの表の中から引く
     await page.getByRole("table").getByRole("link", { name: "返金", exact: true }).click();
     await expect(page).toHaveURL(/entry=/);
     const edit = page.getByRole("dialog", { name: "入金の修正" });
     await expect(edit.getByLabel("入金額（円）")).toHaveValue("-400");
     await expect(edit.getByRole("button", { name: "この入金を取り消す" })).toBeVisible();
+    await edit.getByLabel("入金額（円）").fill("400");
+    await edit.getByRole("button", { name: "修正", exact: true }).click();
+    await expect(page.getByText("返金は入金に変えられません。取り消してから登録し直してください。")).toBeVisible({
+      timeout: 30_000,
+    });
+    await expect(edit).toBeVisible();
     await edit.getByRole("button", { name: "キャンセル" }).click();
     await expect(page).not.toHaveURL(/entry=/);
   });

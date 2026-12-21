@@ -431,7 +431,7 @@ describe("replaceCashEntry", () => {
     });
   });
 
-  test("返金の行の修正（WinUI どおり）: −2,000 → −1,500 は不足の文言で止まる。+1,000 は通り、返金は取消・新しい行は 1,000 の入金・原資の未充当は戻る", async () => {
+  test("返金の行の修正: −2,000 → −1,500 は不足の文言で止まる（WinUI どおり）。正の額へは止める（F-061 (1)）。どちらも何も変わらない", async () => {
     await withRollback(async (db) => {
       const partnerId = await seedPartner(db, { isSupplier: false, isCustomer: true });
       const { entryId: source } = await seedCash(db, {
@@ -446,14 +446,27 @@ describe("replaceCashEntry", () => {
         code: "rule_violation",
         message: "入金-1,500円では請求へ0万・返金0万と記録されていて1,500円足りません",
       });
+      await expect(replace(db, refundId, { amount: 1000, entryDate: "2098-08-10" })).rejects.toMatchObject({
+        code: "rule_violation",
+        message: "返金は入金に変えられません。取り消してから登録し直してください。",
+      });
       expect((await entryRow(db, refundId)).cancelled).toBe(false);
+      expect(await unallocatedOf(db, source)).toBe(3000);
+    });
+  });
 
-      const r = await replace(db, refundId, { amount: 1000, entryDate: "2098-08-10" });
-      expect((await entryRow(db, refundId)).cancelled).toBe(true);
-      expect(await entryRow(db, r.id)).toMatchObject({ amount: 1000, cancelled: false, replacesEntryId: refundId });
-      expect(await unallocatedOf(db, source)).toBe(5000);
-      expect(await readPartnerBalance(db, partnerId, "receivable")).toBe(6000);
-      expect(r.overpay).toEqual({ side: "receivable", partnerId, amount: 3000, balance: 6000 });
+  test("返還の行を正の額へ修正すると止める（F-061 (1)）", async () => {
+    await withRollback(async (db) => {
+      const partnerId = await seedPartner(db);
+      await seedCash(db, { side: "payable", partnerId, amount: 5000, entryDate: "2098-08-01" });
+      const refundId = await refund(db, partnerId, 2000, "2098-08-10", "payable");
+      await expect(
+        replace(db, refundId, { amount: 1000, entryDate: "2098-08-10", side: "payable" }),
+      ).rejects.toMatchObject({
+        code: "rule_violation",
+        message: "返還は出金に変えられません。取り消してから登録し直してください。",
+      });
+      expect((await entryRow(db, refundId)).cancelled).toBe(false);
     });
   });
 

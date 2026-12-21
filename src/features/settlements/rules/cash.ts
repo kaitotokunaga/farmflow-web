@@ -325,6 +325,10 @@ export const yenPhrase = (n: number): string => (n % 10000 === 0 ? `${n0(n / 100
 export const shortageMessage = (side: Side, newAmount: number, claim: number, refund: number): string =>
   `${cashLabel(side)}${yenPhrase(newAmount)}では${sideLabel(side)}へ${yenPhrase(claim)}・${refundLabel(side)}${yenPhrase(refund)}と記録されていて${yenPhrase(claim + refund - newAmount)}足りません`;
 
+/** 返金の行（負）を正の額へ修正するときの文言（Web で足した。WinUI は通して入金に変える。F-061 (1)） */
+export const refundToCashMessage = (side: Side): string =>
+  `${refundLabel(side)}は${cashLabel(side)}に変えられません。取り消してから登録し直してください。`;
+
 export const cancelBlockedMessage = (side: Side, refundTotal: number): string =>
   `実際に${side === "receivable" ? "返した" : "戻した"}${refundLabel(side)}${yenPhrase(refundTotal)}が残っているときは、この${cashLabel(side)}を取り消せません。`;
 
