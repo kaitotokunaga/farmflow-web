@@ -1,6 +1,6 @@
 # app（`src/app/`）
 
-- A1 Server Action は「1 行目で `requireUser()` → 入力の検証（`handleAction` の zod）→ 機能の server のユースケース呼び出し → `ActionResult` を返す」だけ。業務ロジックを書かない
+- A1 Server Action は「1 行目で `requireUser()` → 入力の検証（`handleAction` の zod）→ 機能の server のユースケース呼び出し → `ActionResult` を返す」だけ。業務ロジックを書かない。読むだけの Action（候補の一覧・件数を返すもの）は画面を更新し直さない（`refresh` しない）。複数のルートで共有する Action は `src/app/(app)/<名前>-actions.ts` に置く（例: `presence-actions.ts`・`settlement-actions.ts`）
 - A2 Drizzle と `platform/db` を直接 import しない。読み取りも機能の `index.ts` を通す。import してよいのは `features/*/index.ts`・`platform/auth/`・`platform/action-result`・`platform/errors`・`platform/presence`（作業中の確認）・`components/`（ui・枠・入力の部品。入力の部品は `components/form/`）・`lib/`・`core/`（表示の整形だけ）
 - A3 未ログインはログイン画面へ。画面のガードに加えて、Server Action / Route Handler でも必ずセッションを検証する。ページ（Server Component）も layout に頼らず 1 行目で `requireUser()` を呼ぶ。例外はログイン前に動く `signIn` だけ
 - A4 入力はサーバー境界で必ず検証する。画面側の検証だけに頼らない。業務上の失敗は `ok: false` で返し、画面がその場に出す
