@@ -13,7 +13,7 @@ const INT32_MAX = 2_147_483_647;
 export const UNIT_PRICE_MESSAGE = "0 以上の整数で入力してください。";
 export const THRESHOLD_PAIR_MESSAGE = "上限と下限を両方入力してください。";
 export const THRESHOLD_ORDER_MESSAGE = "下限は上限以下にしてください。";
-export const THRESHOLD_FORMAT_MESSAGE = "在庫閾値は 0 以上・小数 4 桁までの数で入力してください。";
+export const THRESHOLD_FORMAT_MESSAGE = "在庫閾値は 0 以上の数で入力してください（整数は14桁、小数は4桁まで）。";
 
 export const UnitPrice = z
   .number({ error: UNIT_PRICE_MESSAGE })

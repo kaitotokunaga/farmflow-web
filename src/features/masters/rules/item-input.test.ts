@@ -7,6 +7,7 @@ import {
   SpecRowInput,
   StockThreshold,
   StockThresholdInput,
+  THRESHOLD_FORMAT_MESSAGE,
   THRESHOLD_REQUIRED_MESSAGE,
   THRESHOLD_ORDER_MESSAGE,
   THRESHOLD_PAIR_MESSAGE,
@@ -133,6 +134,19 @@ describe("StockThresholdInput", () => {
   });
   it("負の数は誤り", () => {
     expect(msg("5", "-1")).not.toBeNull();
+  });
+  it("負・数でない・桁あふれの文言は、整数と小数の桁の上限を出す（F-046。マスタの画面と同じ）", () => {
+    const text = "在庫閾値は 0 以上の数で入力してください（整数は14桁、小数は4桁まで）。";
+    expect(THRESHOLD_FORMAT_MESSAGE).toBe(text);
+    for (const [max, low] of [
+      ["5", "-1"],
+      ["abc", "1"],
+      ["123456789012345", "1"],
+      ["5", "0.00001"],
+    ]) {
+      expect(msg(max!, low!)).toBe(text);
+    }
+    expect(th("1", "123456789012345").error?.issues[0]?.message).toBe(text);
   });
   it("列（numeric(18,4)）に入らない桁は誤り。整数 14 桁・小数 4 桁は通る", () => {
     expect(msg("123456789012345", "1")).not.toBeNull();
