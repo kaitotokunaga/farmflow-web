@@ -301,9 +301,9 @@ function SettlementFormBody({
         };
   const amountUnconfirmed = close?.amounts.amountUnconfirmed ?? false;
 
-  // 調整行の税率は今日の率で出す（WinUI Detail.xaml.cs:3461。設計 §6.11）
+  // 調整行の税率は計算と同じ発行日の率で出す（WinUI は今日の率。F-048 (3)）
   const taxOptions = data.taxOptions.map((o) => {
-    const { category, ratePercent } = rateOn(data.taxCategories, o.id, today);
+    const { category, ratePercent } = rateOn(data.taxCategories, o.id, issueDate);
     return { id: o.id, label: category ? taxRateText(category, ratePercent) : o.name };
   });
 
