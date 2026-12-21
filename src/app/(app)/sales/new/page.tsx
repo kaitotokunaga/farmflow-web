@@ -19,8 +19,8 @@ import { deleteSalesAction, listAllocationCandidatesAction, saveSalesAction, set
 export default async function NewSalesPage({ searchParams }: PageProps<"/sales/new">) {
   await requireUser();
   const { order: orderParam } = await searchParams;
-  // ?order= は 1 つでも複数でも受け、重複は除く
-  const orderIds = [...new Set([orderParam ?? []].flat())];
+  // ?order= は 1 つでも複数でも受け、小文字にそろえて重複を除く（保存の入力と同じ）
+  const orderIds = [...new Set([orderParam ?? []].flat().map((id) => id.toLowerCase()))];
   if (orderIds.length > ORDER_BUNDLE_MAX || orderIds.some((id) => !Id.safeParse(id).success)) notFound();
   const data = await getSalesForm(null);
   if (!data) notFound();

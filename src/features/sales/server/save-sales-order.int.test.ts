@@ -111,6 +111,18 @@ describe("複数の受注を 1 件の販売にまとめる", () => {
       expect(orders).toEqual([{ completed: id }, { completed: id }]);
     }));
 
+  it("大文字の id で渡しても受注が見つかり、まとめて保存できる", () =>
+    withRollback(async (db) => {
+      const s = await setup(db);
+      const { id } = await saveSales(
+        USER,
+        s.form({ orderIds: [s.orderId.toUpperCase(), s.otherOrderId.toUpperCase()], lineCount: 2 }),
+        db,
+      );
+      expect((await s.orderRow()).completedSalesDocumentId).toBe(id);
+      expect((await s.orderRow(s.otherOrderId)).completedSalesDocumentId).toBe(id);
+    }));
+
   it("片方が済みなら ORDER_COMPLETED_MESSAGE で全体を止め、何も書かない", () =>
     withRollback(async (db) => {
       const s = await setup(db);

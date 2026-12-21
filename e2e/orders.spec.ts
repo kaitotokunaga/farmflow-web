@@ -233,7 +233,9 @@ test("受注: 同じ得意先の 2 件を選んで 1 件の販売にする。得
     await row(memoC).getByRole("checkbox").click();
     await expect(band).toContainText("2 件を選択中");
     await expect(band.getByText("同じ得意先の受注だけまとめられます。")).toBeVisible();
-    await expect(band.getByRole("button", { name: "選んだ受注を販売にする" })).toBeDisabled();
+    const disabled = band.getByRole("button", { name: "選んだ受注を販売にする" });
+    await expect(disabled).toBeDisabled();
+    await expect(disabled).toHaveAccessibleDescription("同じ得意先の受注だけまとめられます。");
     await row(memoC).getByRole("checkbox").click();
   });
 

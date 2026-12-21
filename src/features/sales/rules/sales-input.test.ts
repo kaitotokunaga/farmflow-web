@@ -73,6 +73,11 @@ describe("SaveSalesInput", () => {
     expect(SaveSalesInput.safeParse(input({ orderIds: [ID, ID] })).success).toBe(false);
     expect(SaveSalesInput.parse(input({ orderIds: undefined })).orderIds).toEqual([]);
   });
+  it("受注の id は小文字にそろえ、大文字・小文字だけが違う同じ id は重複として拒む", () => {
+    const upper = "ABCDEF01-2345-6789-ABCD-EF0123456789";
+    expect(SaveSalesInput.parse(input({ orderIds: [upper] })).orderIds).toEqual([upper.toLowerCase()]);
+    expect(SaveSalesInput.safeParse(input({ orderIds: [upper, upper.toLowerCase()] })).success).toBe(false);
+  });
 });
 
 const standard: SalesLineCategory = { pricingMode: "standard", splitInventoryBySupplier: false, tracksInventory: true };
