@@ -54,3 +54,10 @@
 - 案 A。対象は WinUI が確認を出す 4 つの画面だけ
 - 題「離脱の確認」とボタン［離れる］［編集を続ける］（fact と prompt は WinUI のまま）
 - ブラウザの「戻る」とログアウトは止めない
+
+## 読み直しで決めたこと（2026-12-22。実装者役の確認から）
+
+- `purchase-form.tsx` の `dirty` は、保存の入力に入る state 全部（ヘッダ・明細・付帯）を JSON にして開いたときと比べる。保存に入らない画面だけの state（開閉・強調・ダイアログ）は入れない。`sales-form.tsx` の `{ header, lines }` と同じ考え方
+- 保存の直後: 既存の伝票の保存は、成功してから画面が作り直される（key が版で変わる）までの間 `dirty && !pending` が真になりうる。フォームは保存が通った時点で「保存済み」の旗を立て、`useLeaveGuard(dirty && !pending && !saved)` にする（作り直されると旗ごと消える）
+- ［離れる］は `router.push(行き先)` で移る。元のリンクの `replace`・`scroll` の指定は引き継がない（枠とフォームのリンクにその指定は無い）
+- E2E: 直しかけのまま `page.reload()`／`page.goto()` する既存のテストがあれば、`beforeunload` のダイアログを受ける（`page.on("dialog", d => d.accept())`）か、保存の完了を待ってから移る形に直す。新しい `leave-guard.spec.ts` では dismiss と accept の両方を見る
