@@ -30,12 +30,25 @@ test("サンプルでは blocking がすべて 0。info に報告だけの項目
       "number_sequence_behind",
       "print_layout_missing_lines",
       "allocation_negative_infinity",
+      "sales_unsettled_no_lines",
     ]);
     expect(nonZero(report.info)).toEqual({
       number_sequence_behind: 1,
       print_layout_missing_lines: 1,
       allocation_negative_infinity: 1,
     });
+  });
+});
+
+test("明細 0 行の未算入の販売 → info の sales_unsettled_no_lines が 1。削除なら 0", async () => {
+  await withRollback(async (db) => {
+    await prepare(db);
+    await q(db, `DELETE FROM legacy.sales_lines WHERE id = '${I.salesVoidRev2Line}'`);
+    expect(nonZero((await precheck(db)).info).sales_unsettled_no_lines).toBeUndefined();
+    await q(db, `UPDATE legacy.sales_document_revisions SET is_void = false WHERE id = '${I.salesVoidRev2}'`);
+    const report = await precheck(db);
+    expect(nonZero(report.blocking)).toEqual({});
+    expect(nonZero(report.info).sales_unsettled_no_lines).toBe(1);
   });
 });
 

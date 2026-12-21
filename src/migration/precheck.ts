@@ -269,6 +269,14 @@ const INFO: [string, string][] = [
     "allocation_negative_infinity",
     `SELECT count(*) FROM legacy.settlement_allocations WHERE allocation_date = '-infinity' OR created_at = '-infinity'`,
   ],
+  // 明細 0 行の未算入の販売（削除を除く）。WinUI の自動作成は束ねるが、Web は区分が無いので束ねない（F-058）
+  [
+    "sales_unsettled_no_lines",
+    `SELECT count(*) FROM legacy.sales_documents d
+       JOIN legacy.sales_document_revisions r ON r.document_id = d.id AND r.is_latest AND NOT r.is_void
+     WHERE d.current_settlement_unit_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM legacy.sales_lines l WHERE l.revision_id = r.id)`,
+  ],
 ];
 
 async function counts(tx: Db, items: [string, string][]): Promise<PrecheckItem[]> {
