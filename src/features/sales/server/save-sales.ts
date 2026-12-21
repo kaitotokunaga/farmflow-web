@@ -42,6 +42,7 @@ import {
   ALLOCATION_SPEC_MISMATCH_MESSAGE,
   ALLOCATION_VOIDED_MESSAGE,
   fixedAllocationMessage,
+  ORDER_CUSTOMER_MISMATCH_MESSAGE,
   RENUMBER_REQUIRED_MESSAGE,
   SALES_VOIDED_MESSAGE,
   salesLineIssues,
@@ -170,9 +171,15 @@ export async function saveSales(
   db: Db = getDb(),
 ): Promise<{ id: string; version: number; documentNumber: string; overpay: Overpay | null }> {
   return runInTransaction(db, userId, async (tx) => {
-    // 受注は新規の販売にだけ。先にロックし、同時に販売にした 2 つ目はここで止まる（仕入の下書きと同じ順）
-    const order = input.orderId === null ? null : await lockOpenOrder(tx, input.orderId);
-    if (order && input.id !== null) throw notFound();
+    // 受注は新規の販売にだけ。先にロックし、同時に販売にした 2 つ目はここで止まる（仕入の下書きと同じ順）。
+    // まとめるときは id の順にロックする（逆の順の保存と待ちの輪を作らない）
+    const orders: Awaited<ReturnType<typeof lockOpenOrder>>[] = [];
+    // 小文字の uuid の文字列の順は Postgres の uuid の順と同じ
+    for (const orderId of [...input.orderIds].sort()) orders.push(await lockOpenOrder(tx, orderId));
+    if (orders.length > 0 && input.id !== null) throw notFound();
+    // 2 件以上は、販売の画面で得意先を変えて別の得意先の受注を済みにしないよう確かめる（1 件は今までどおり見ない）
+    if (orders.length > 1 && orders.some((o) => o.partnerId !== input.customerId))
+      throw new BusinessError("rule_violation", ORDER_CUSTOMER_MISMATCH_MESSAGE);
     // 既存で版が無い入力は、どの版とも合わないので競合になる
     const existing = input.id === null ? null : await lockEditableSales(tx, input.id, input.version ?? 0);
 
@@ -556,11 +563,16 @@ export async function saveSales(
     const overpay = existing?.settlementUnitId
       ? (await closeSettlementUnit(tx, existing.settlementUnitId, "reclosed")).overpay
       : null;
-    if (order) {
+    if (orders.length > 0) {
       await tx
         .update(salesOrders)
         .set({ completedSalesDocumentId: id, completedAt: sql`now()` })
-        .where(eq(salesOrders.id, order.id));
+        .where(
+          inArray(
+            salesOrders.id,
+            orders.map((o) => o.id),
+          ),
+        );
     }
     return { id, version, documentNumber, overpay };
   });

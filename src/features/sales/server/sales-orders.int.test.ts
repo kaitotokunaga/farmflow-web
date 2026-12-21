@@ -17,6 +17,7 @@ import {
   getOrderBoard,
   getOrderFormOptions,
   getSalesOrder,
+  getSalesOrders,
   listOpenOrders,
   saveSalesOrder,
 } from "./sales-orders";
@@ -61,6 +62,7 @@ describe("sales orders", () => {
       const row = (await listOpenOrders(db)).find((r) => r.id === id);
       expect(row).toMatchObject({
         dueDate: "2090-01-20",
+        partnerId,
         partnerName: partner.name,
         label: await itemName(db, c.specId),
         createdBy: USER,
@@ -92,6 +94,18 @@ describe("sales orders", () => {
       await expect(
         saveSalesOrder(USER, orderForm({ id, partnerId, categoryId: c.categoryId, specId: c.specId }), db),
       ).rejects.toThrow(ORDER_COMPLETED_MESSAGE);
+    }));
+
+  it("getSalesOrders は渡した id の順に返し、無い id は null", () =>
+    withRollback(async (db) => {
+      const c = await seedCategory(db);
+      const partnerId = await customer(db);
+      const add = async () =>
+        (await saveSalesOrder(USER, orderForm({ partnerId, categoryId: c.categoryId, specId: c.specId }), db)).id;
+      const [first, second] = [await add(), await add()];
+      const r = await getSalesOrders([second, crypto.randomUUID(), first], db);
+      expect(r.map((o) => o?.id ?? null)).toEqual([second, null, first]);
+      expect(await getSalesOrders([], db)).toEqual([]);
     }));
 
   it("規格を使う区分は「品目：規格」。選べる値は販売の新規と同じ", () =>

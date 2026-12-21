@@ -1,4 +1,5 @@
 // 責務: 同じ受注から 2 つの販売の保存が別の接続で同時に走っても、販売は 1 件だけになり、もう片方は ORDER_COMPLETED_MESSAGE で止まることを実 Postgres で確かめる（設計 2026-12-20-sales-orders §4.4）。
+// 2 件をまとめる保存が逆の順（[a, b] と [b, a]）で同時に走っても、id の順にロックするので待ちの輪にならない（設計 2026-12-22-orders-bundle）。
 // 2 つの接続はコミットしたデータしか見ないので、種はコミットし、最後に消す（版の表は追記だけなので、消すときだけトリガーを止める）
 import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
@@ -88,7 +89,7 @@ afterAll(async () => {
 });
 
 describe("同じ受注から販売にする保存が同時に走る", () => {
-  it("販売は 1 件だけでき、もう片方は ORDER_COMPLETED_MESSAGE で止まる", async () => {
+  it("[a, b] と [b, a] の保存が同時に走っても待ちの輪にならず、販売は 1 件だけでき、もう片方は ORDER_COMPLETED_MESSAGE で止まる", async () => {
     // seedCategory と同じ種を、1 行ずつ控えながら入れる
     const [category] = await seed
       .insert(itemCategories)
@@ -102,40 +103,43 @@ describe("同じ受注から販売にする保存が同時に走る", () => {
     created.unitId = await seedUnit(seed);
     const c = { categoryId: category.id, specId: await seedSpec(seed, category.id, created.unitId) };
     const customerId = (created.customerId = await seedPartner(seed, { isSupplier: false, isCustomer: true }));
-    const [order] = await seed
+    const orders = await seed
       .insert(salesOrders)
-      .values({ partnerId: customerId, categoryId: c.categoryId, specId: c.specId, quantity: "5" })
+      .values([0, 1].map(() => ({ partnerId: customerId, categoryId: c.categoryId, specId: c.specId, quantity: "5" })))
       .returning({ id: salesOrders.id });
-    const save = (db: Db) =>
+    // 保存がロックする順（id の昇順）で先に来る受注を lo
+    const [lo, hi] = orders.map((o) => o.id).sort();
+    const save = (db: Db, orderIds: string[]) =>
       saveSales(
         USER,
         salesForm({
           customerId,
           salesDate: SALES_DATE,
-          orderId: order.id,
-          lines: [salesLine({ categoryId: c.categoryId, specId: c.specId, quantity: "5" })],
+          orderIds,
+          lines: orderIds.map(() => salesLine({ categoryId: c.categoryId, specId: c.specId, quantity: "5" })),
         }),
         db,
       );
 
-    // 受注の行を別の接続で押さえ、2 つの保存がどちらもそのロックを待ってから離す
+    // lo の行を別の接続で押さえ、2 つの保存がどちらもそのロックを待ってから離す。
+    // 渡した順にロックすると、[hi, lo] は hi を取ってから lo を待ち、離した後に [lo, hi] と待ちの輪になる
     let release!: () => void;
     const released = new Promise<void>((r) => (release = r));
     let locked!: () => void;
     const isLocked = new Promise<void>((r) => (locked = r));
     const hold = holder.transaction(async (tx) => {
-      await tx.select({ id: salesOrders.id }).from(salesOrders).where(eq(salesOrders.id, order.id)).for("update");
+      await tx.select({ id: salesOrders.id }).from(salesOrders).where(eq(salesOrders.id, lo)).for("update");
       locked();
       await released;
     });
     // 押さえる前に落ちたら、待ち続けずにその誤りを出す
     await Promise.race([isLocked, hold]);
-    const run = (db: Db) => settle(save(db));
+    const run = (db: Db, orderIds: string[]) => settle(save(db, orderIds));
     const pending: ReturnType<typeof run>[] = [];
     try {
-      pending.push(run(a));
+      pending.push(run(a, [lo, hi]));
       await waitForWaiters(1);
-      pending.push(run(b));
+      pending.push(run(b, [hi, lo]));
       await waitForWaiters(2);
     } finally {
       // 待ちが崩れても押さえを離す（離さないと後片付けがこの行で止まる）
@@ -144,14 +148,16 @@ describe("同じ受注から販売にする保存が同時に走る", () => {
     }
     const results = await Promise.all(pending);
 
-    expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(results.flatMap((r) => (r.ok ? [] : [r.error.message]))).toEqual([ORDER_COMPLETED_MESSAGE]);
     const sales = await seed
       .select({ id: salesDocuments.id })
       .from(salesDocuments)
       .where(eq(salesDocuments.customerId, customerId));
     expect(sales).toHaveLength(1);
-    const [o] = await seed.select().from(salesOrders).where(eq(salesOrders.id, order.id));
-    expect(o.completedSalesDocumentId).toBe(sales[0].id);
+    const done = await seed
+      .select({ completed: salesOrders.completedSalesDocumentId })
+      .from(salesOrders)
+      .where(inArray(salesOrders.id, [lo, hi]));
+    expect(done).toEqual([{ completed: sales[0].id }, { completed: sales[0].id }]);
   });
 });

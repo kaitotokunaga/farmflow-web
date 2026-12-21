@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dropUnselectableOrder, orderOpenState, orderPrefill } from "./order-prefill";
+import { canBundle, dropUnselectableOrder, orderOpenState, orderPrefill } from "./order-prefill";
 
 const order = {
   id: "o1",
@@ -34,39 +34,82 @@ describe("orderOpenState", () => {
 
 describe("orderPrefill", () => {
   it("選べる受注は得意先・区分・規格・数量・メモが入り、単価は販売日の単価表、税は区分の既定", () => {
-    expect(orderPrefill(order, data, TODAY)).toEqual({
-      orderId: "o1",
+    expect(orderPrefill([order], data, TODAY)).toEqual({
+      orderIds: ["o1"],
       customerId: "c1",
       memo: "朝どり",
-      line: { categoryId: "k1", specId: "s1", quantity: "12.5", unitPrice: "120", taxCategoryId: "t-reduced" },
+      lines: [{ categoryId: "k1", specId: "s1", quantity: "12.5", unitPrice: "120", taxCategoryId: "t-reduced" }],
       messages: [],
     });
   });
 
   it("得意先が停止なら得意先を空にして知らせる", () => {
-    const r = orderPrefill(order, { ...data, customers: [] }, TODAY);
+    const r = orderPrefill([order], { ...data, customers: [] }, TODAY);
     expect(r.customerId).toBe("");
     expect(r.messages).toEqual(["停止された得意先です。選び直してください。"]);
   });
 
   it("規格が停止なら規格と単価を空にして知らせる（区分と既定の税は残す）", () => {
-    const r = orderPrefill(order, { ...data, specs: [] }, TODAY);
-    expect(r.line).toEqual({
-      categoryId: "k1",
-      specId: "",
-      quantity: "12.5",
-      unitPrice: "",
-      taxCategoryId: "t-reduced",
-    });
+    const r = orderPrefill([order], { ...data, specs: [] }, TODAY);
+    expect(r.lines).toEqual([
+      {
+        categoryId: "k1",
+        specId: "",
+        quantity: "12.5",
+        unitPrice: "",
+        taxCategoryId: "t-reduced",
+      },
+    ]);
     expect(r.messages).toEqual(["停止された規格です。選び直してください。"]);
   });
 
   it("数量未定は数量が空", () => {
-    expect(orderPrefill({ ...order, quantity: "" }, data, TODAY).line.quantity).toBe("");
+    expect(orderPrefill([{ ...order, quantity: "" }], data, TODAY).lines[0].quantity).toBe("");
   });
 
   it("単価表が無ければ単価は 0（画面で規格を選んだときと同じ）", () => {
-    expect(orderPrefill(order, { ...data, prices: [] }, TODAY).line.unitPrice).toBe("0");
+    expect(orderPrefill([order], { ...data, prices: [] }, TODAY).lines[0].unitPrice).toBe("0");
+  });
+
+  describe("2 件をまとめる", () => {
+    const second = { ...order, id: "o2", specId: "s2", quantity: "3", memo: "夕方" };
+    const two = { ...data, specs: [...data.specs, { id: "s2", categoryId: "k1" }] };
+
+    it("明細は渡した順に 2 行、得意先は 1 件目、メモは改行でつなぐ", () => {
+      const r = orderPrefill([order, second], two, TODAY);
+      expect(r.orderIds).toEqual(["o1", "o2"]);
+      expect(r.customerId).toBe("c1");
+      expect(r.memo).toBe("朝どり\n夕方");
+      expect(r.lines.map((l) => [l.specId, l.quantity, l.unitPrice])).toEqual([
+        ["s1", "12.5", "120"],
+        ["s2", "3", "0"],
+      ]);
+      expect(r.messages).toEqual([]);
+    });
+
+    it("空のメモはつながない", () => {
+      expect(orderPrefill([{ ...order, memo: "" }, second], two, TODAY).memo).toBe("夕方");
+    });
+
+    it("停止した規格は行ごとに空にし、知らせは 1 回だけ", () => {
+      const r = orderPrefill([order, second], { ...data, specs: [] }, TODAY);
+      expect(r.lines.map((l) => l.specId)).toEqual(["", ""]);
+      expect(r.messages).toEqual(["停止された規格です。選び直してください。"]);
+    });
+  });
+});
+
+describe("canBundle", () => {
+  const of = (...partnerIds: string[]) => partnerIds.map((partnerId) => ({ partnerId }));
+  it("1 件以上・得意先が全部同じ・50 件までならまとめられる", () => {
+    expect(canBundle(of("c1"))).toBe(true);
+    expect(canBundle(of("c1", "c1"))).toBe(true);
+    expect(canBundle(of(...Array<string>(50).fill("c1")))).toBe(true);
+  });
+  it("0 件・得意先の混在・51 件はまとめられない", () => {
+    expect(canBundle([])).toBe(false);
+    expect(canBundle(of("c1", "c2"))).toBe(false);
+    expect(canBundle(of(...Array<string>(51).fill("c1")))).toBe(false);
   });
 });
 
@@ -112,10 +155,10 @@ describe("品目が別の区分に移った受注（区分は規格の今の区�
   });
 
   it("販売の初期値は今の区分と、その区分の既定の税", () => {
-    const r = orderPrefill(order, moved, TODAY);
-    expect(r.line.categoryId).toBe("k2");
-    expect(r.line.specId).toBe("s1");
-    expect(r.line.taxCategoryId).toBe("t-standard");
+    const r = orderPrefill([order], moved, TODAY);
+    expect(r.lines[0].categoryId).toBe("k2");
+    expect(r.lines[0].specId).toBe("s1");
+    expect(r.lines[0].taxCategoryId).toBe("t-standard");
     expect(r.messages).toEqual([]);
   });
 

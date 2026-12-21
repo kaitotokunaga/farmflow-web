@@ -81,11 +81,7 @@ export async function deleteSalesOrder(userId: string, id: string, db: Db = getD
   });
 }
 
-/** 受注の入力の値（数量は十進数の文字列、空は数量未定）。済みも返す。無ければ null */
-export async function getSalesOrder(
-  id: string,
-  db: Db = getDb(),
-): Promise<{
+type SalesOrderValues = {
   id: string;
   partnerId: string;
   categoryId: string;
@@ -94,20 +90,35 @@ export async function getSalesOrder(
   dueDate: string | null;
   memo: string;
   completedSalesDocumentId: string | null;
-} | null> {
-  const [o] = await db.select().from(salesOrders).where(eq(salesOrders.id, id));
-  if (!o) return null;
-  return {
-    id: o.id,
-    partnerId: o.partnerId,
-    categoryId: o.categoryId,
-    specId: o.specId,
-    quantity: o.quantity === null ? "" : Decimal.parse(o.quantity).toKey(),
-    dueDate: o.dueDate,
-    memo: o.memo ?? "",
-    completedSalesDocumentId: o.completedSalesDocumentId,
-  };
+};
+
+/** 受注の入力の値（数量は十進数の文字列、空は数量未定）を渡した id の順に。済みも返す。無い id は null */
+export async function getSalesOrders(ids: readonly string[], db: Db = getDb()): Promise<(SalesOrderValues | null)[]> {
+  const rows =
+    ids.length === 0
+      ? []
+      : await db
+          .select()
+          .from(salesOrders)
+          .where(inArray(salesOrders.id, [...ids]));
+  return ids.map((id) => {
+    const o = rows.find((r) => r.id === id);
+    if (!o) return null;
+    return {
+      id: o.id,
+      partnerId: o.partnerId,
+      categoryId: o.categoryId,
+      specId: o.specId,
+      quantity: o.quantity === null ? "" : Decimal.parse(o.quantity).toKey(),
+      dueDate: o.dueDate,
+      memo: o.memo ?? "",
+      completedSalesDocumentId: o.completedSalesDocumentId,
+    };
+  });
 }
+
+/** 受注 1 件の入力の値。無ければ null */
+export const getSalesOrder = async (id: string, db: Db = getDb()) => (await getSalesOrders([id], db))[0];
 
 /** 規格の「品目：規格」と単位に要る列（specs・items・units・item_categories の結合） */
 const specLabelFields = {
@@ -156,6 +167,7 @@ const openOrdersWithSpec = (db: Db) =>
       dueDate: salesOrders.dueDate,
       memo: salesOrders.memo,
       createdBy: salesOrders.createdBy,
+      partnerId: salesOrders.partnerId,
       partnerName: partners.name,
       tracksInventory: itemCategories.tracksInventory,
     })
@@ -170,6 +182,8 @@ const openOrdersWithSpec = (db: Db) =>
 export type OpenOrderRow = {
   id: string;
   dueDate: string | null;
+  /** まとめて販売にできるか（同じ得意先か）を一覧で見る */
+  partnerId: string;
   partnerName: string;
   label: string;
   quantityText: string;
@@ -187,6 +201,7 @@ export async function listOpenOrders(db: Db = getDb()): Promise<OpenOrderRow[]> 
   return rows.map((r) => ({
     id: r.id,
     dueDate: r.dueDate,
+    partnerId: r.partnerId,
     partnerName: r.partnerName,
     label: specTitle(r),
     quantityText: orderQuantityText(decimalOrNull(r.quantity), r.unitName),

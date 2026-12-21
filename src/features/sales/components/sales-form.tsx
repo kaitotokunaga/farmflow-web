@@ -82,7 +82,7 @@ export function SalesForm(props: Omit<Parameters<typeof SalesFormBody>[0], "noti
   return (
     <>
       <SalesFormBody
-        key={doc ? `${doc.id}:${doc.version}` : `new:${props.prefill?.orderId ?? ""}`}
+        key={doc ? `${doc.id}:${doc.version}` : `new:${props.prefill?.orderIds.join(",") ?? ""}`}
         {...props}
         notify={(overpay, then) => setNotice({ overpay, then })}
       />
@@ -138,7 +138,7 @@ function SalesFormBody({
   statusResetCopy?: { fact: string; caption: string; prompt: string } | null;
   /** 相殺の超過の確認の文言（ページが settlements から渡す。削除の補足だけに使う。超えるかは data.document.offsetGuard で見る） */
   excessOffsetCopy?: { fact: string; caption: string; prompt: string } | null;
-  /** 受注から販売にするときの初期値（新規だけ）。保存すると受注が済みになる */
+  /** 受注（1 件以上）から販売にするときの初期値（新規だけ）。保存すると受注が全部済みになる */
   prefill?: OrderPrefill | null;
   /** 開いたときのお知らせ（受注の停止された値を空にした、など） */
   notices?: string[];
@@ -182,7 +182,9 @@ function SalesFormBody({
   const [lines, setLines] = useState<LineState[]>(() =>
     doc
       ? doc.lines.map((l) => fromLine(l, categories.get(l.categoryId)?.pricingMode === "weight_settlement"))
-      : [{ ...newLine("new-0"), ...prefill?.line }],
+      : prefill
+        ? prefill.lines.map((l, i) => ({ ...newLine(`new-${i}`), ...l }))
+        : [newLine("new-0")],
   );
   // 開いた時の値。出荷の切替は版が上がって画面を作り直すので、直しかけの間は切り替えさせない（入力が黙って消えるため）
   const [opened] = useState(() => JSON.stringify({ header, lines }));
@@ -400,7 +402,7 @@ function SalesFormBody({
       lines: sent.map((s) => s.input),
       renumberConfirmed: false,
       shortageConfirmed: false,
-      orderId: prefill?.orderId ?? null,
+      orderIds: prefill?.orderIds ?? [],
     };
     const keys = sent.map((s) => s.line.key);
     const fields: Record<string, string[]> = {};

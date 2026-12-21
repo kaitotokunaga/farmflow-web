@@ -20,6 +20,10 @@ export const SALES_VOIDED_MESSAGE = "この販売は削除されています。"
 /** 保存で確認が要るときのサーバーの文言。画面はこの文言で確認のダイアログを出して送り直す */
 export const RENUMBER_REQUIRED_MESSAGE = "番号の付け直しの確認が要ります";
 export const SHORTAGE_CONFIRM_REQUIRED_MESSAGE = "在庫不足の確認が要ります";
+/** 1 件の販売にまとめられる受注の数の上限（URL の長さ。設計 2026-12-22-orders-bundle） */
+export const ORDER_BUNDLE_MAX = 50;
+/** 2 件以上の受注をまとめた販売で、販売の得意先が受注と違うとき */
+export const ORDER_CUSTOMER_MISMATCH_MESSAGE = "受注と得意先が違います。受注を選び直してください。";
 
 export const ALLOCATION_REQUIRED_MESSAGE = "仕入を選ぶか、［紐づけない］にしてください。";
 export const allocationTotalMessage = (total: string, quantity: string, unit: string) =>
@@ -72,8 +76,12 @@ export const SaveSalesInput = z.object({
   lines: z.array(SalesLineInput).min(1, SALES_LINE_REQUIRED),
   renumberConfirmed: z.boolean(),
   shortageConfirmed: z.boolean(),
-  /** 受注から販売にするとき（新規だけ）。保存と同じトランザクションで受注を済みにする */
-  orderId: Id.nullable(),
+  /** 受注から販売にするとき（新規だけ。まとめるのは 50 件まで）。保存と同じトランザクションで受注を全部済みにする */
+  orderIds: z
+    .array(Id)
+    .max(ORDER_BUNDLE_MAX)
+    .refine((ids) => new Set(ids).size === ids.length)
+    .default([]),
 });
 export type SaveSalesInput = z.infer<typeof SaveSalesInput>;
 

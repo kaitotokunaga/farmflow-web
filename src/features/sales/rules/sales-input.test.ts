@@ -45,7 +45,7 @@ const input = (over: Record<string, unknown> = {}, lines = [line()]) => ({
   internalMemo: "",
   renumberConfirmed: false,
   shortageConfirmed: false,
-  orderId: null,
+  orderIds: [],
   lines,
   ...over,
 });
@@ -65,6 +65,14 @@ describe("SaveSalesInput", () => {
   });
   it("負の数量は通る", () =>
     expect(SaveSalesInput.safeParse(input({}, [line({ quantity: "-5" })])).success).toBe(true));
+  it("受注は 50 件まで・重複なし。省けば空", () => {
+    const ids = (n: number) =>
+      Array.from({ length: n }, (_, i) => `00000000-0000-0000-0000-${String(i).padStart(12, "0")}`);
+    expect(SaveSalesInput.safeParse(input({ orderIds: ids(50) })).success).toBe(true);
+    expect(SaveSalesInput.safeParse(input({ orderIds: ids(51) })).success).toBe(false);
+    expect(SaveSalesInput.safeParse(input({ orderIds: [ID, ID] })).success).toBe(false);
+    expect(SaveSalesInput.parse(input({ orderIds: undefined })).orderIds).toEqual([]);
+  });
 });
 
 const standard: SalesLineCategory = { pricingMode: "standard", splitInventoryBySupplier: false, tracksInventory: true };

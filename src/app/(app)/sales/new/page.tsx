@@ -1,9 +1,17 @@
-// 責務: 販売の新規。?order= なら受注の中身を入れて販売にする。値を読み、画面は機能の部品に任せる
+// 責務: 販売の新規。?order= なら受注の中身を入れて販売にする（同じ得意先の受注は何件か並べてまとめられる）。値を読み、画面は機能の部品に任せる
 import { notFound, redirect } from "next/navigation";
 
 import { todayJst } from "@/core/date-only";
 import { Id } from "@/core/id";
-import { getSalesForm, getSalesOrder, orderOpenState, orderPrefill, SalesForm } from "@/features/sales";
+import {
+  canBundle,
+  getSalesForm,
+  getSalesOrders,
+  ORDER_BUNDLE_MAX,
+  orderOpenState,
+  orderPrefill,
+  SalesForm,
+} from "@/features/sales";
 import { requireUser } from "@/platform/auth/require-user";
 
 import { deleteSalesAction, listAllocationCandidatesAction, saveSalesAction, setShippingAction } from "../actions";
@@ -11,19 +19,24 @@ import { deleteSalesAction, listAllocationCandidatesAction, saveSalesAction, set
 export default async function NewSalesPage({ searchParams }: PageProps<"/sales/new">) {
   await requireUser();
   const { order: orderParam } = await searchParams;
-  const orderId = orderParam === undefined ? null : Id.safeParse(orderParam);
-  if (orderId && !orderId.success) notFound();
+  // ?order= は 1 つでも複数でも受け、重複は除く
+  const orderIds = [...new Set([orderParam ?? []].flat())];
+  if (orderIds.length > ORDER_BUNDLE_MAX || orderIds.some((id) => !Id.safeParse(id).success)) notFound();
   const data = await getSalesForm(null);
   if (!data) notFound();
   const today = todayJst(new Date());
   let prefill = null;
-  if (orderId) {
-    const order = await getSalesOrder(orderId.data);
-    // 済み・削除済み、区分の停止は受注ボードへ戻して文言を出す（仕入の下書きと同じ。設計 §4.4）
-    const state = orderOpenState(order, data);
-    if (!order || state !== "open") redirect(`/orders?${state}=1`);
+  if (orderIds.length > 0) {
+    const orders = await getSalesOrders(orderIds);
+    // どれかが済み・削除済み、区分の停止は受注ボードへ戻して文言を出す（仕入の下書きと同じ。設計 §4.4）。済みを先に見る
+    const states = orders.map((o) => orderOpenState(o, data));
+    if (states.includes("completed")) redirect("/orders?completed=1");
+    if (states.includes("suspended")) redirect("/orders?suspended=1");
+    const open = orders.filter((o) => o !== null);
+    // 一覧は違う得意先をまとめさせないので、URL を手で作ったときだけ
+    if (!canBundle(open)) notFound();
     // 今選べる値だけ入れる（ADR 017）。単価は販売日（今日）の単価表
-    prefill = orderPrefill(order, data, today);
+    prefill = orderPrefill(open, data, today);
   }
   return (
     <SalesForm

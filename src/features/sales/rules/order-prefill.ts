@@ -1,5 +1,7 @@
-// 責務: 受注から販売の新規を開く規則（開けるか、フォームの初期値）と、規格・区分を選んだときの単価・税の決め方（フォームと共有）。設計 2026-12-20-sales-orders §4.4
+// 責務: 受注（1 件または同じ得意先の複数件）から販売の新規を開く規則（開けるか、まとめられるか、フォームの初期値）と、規格・区分を選んだときの単価・税の決め方（フォームと共有）。設計 2026-12-20-sales-orders §4.4
 import { resolveUnitPrice, type RevisionPrice } from "@/core/unit-price";
+
+import { ORDER_BUNDLE_MAX } from "./sales-input";
 
 export const ORDER_CATEGORY_SUSPENDED_MESSAGE = "この受注の区分は停止されています。削除するか、区分を戻してください。";
 
@@ -36,12 +38,24 @@ export function orderOpenState(
 // 文言は仕入の下書きの dropUnselectable に合わせる（ADR 017）
 const reselect = (what: string) => `停止された${what}です。選び直してください。`;
 
+/** 1 件の販売にまとめられるか: 1 件以上・得意先が全部同じ・上限まで（設計 2026-12-22-orders-bundle） */
+export const canBundle = (orders: readonly { partnerId: string }[]) =>
+  orders.length >= 1 && orders.length <= ORDER_BUNDLE_MAX && orders.every((o) => o.partnerId === orders[0].partnerId);
+
 /**
- * 受注を販売の新規の初期値に。今選べない得意先・規格は空にして知らせる。単価・税は画面で規格を選んだときと同じ。
+ * 受注（1 件以上。まとめるときは同じ得意先）を販売の新規の初期値に。明細は渡した順、得意先は 1 件目、メモは空でないものを改行でつなぐ。
+ * 今選べない得意先・規格は空にして知らせる（同じ知らせは 1 回）。単価・税は画面で規格を選んだときと同じ。
  * 重量清算の紐づけ・仕入先は受注が持たないので、人が選ぶ（販売の新規と同じ）
  */
 export function orderPrefill(
-  order: { id: string; partnerId: string; categoryId: string; specId: string; quantity: string; memo: string },
+  orders: readonly {
+    id: string;
+    partnerId: string;
+    categoryId: string;
+    specId: string;
+    quantity: string;
+    memo: string;
+  }[],
   data: {
     customers: readonly { id: string }[];
     categories: readonly { id: string; defaultTaxCategoryId: string }[];
@@ -51,25 +65,32 @@ export function orderPrefill(
   },
   salesDate: string,
 ) {
-  const messages: string[] = [];
-  const customerOk = data.customers.some((c) => c.id === order.partnerId);
-  if (!customerOk) messages.push(reselect("得意先"));
-  const specOk = data.specs.some((s) => s.id === order.specId);
-  if (!specOk) messages.push(reselect("規格"));
-  const categoryId = orderCategoryId(order, data.specs);
-  return {
-    orderId: order.id,
-    customerId: customerOk ? order.partnerId : "",
-    memo: order.memo,
-    line: {
+  const messages = new Set<string>();
+  const partnerId = orders[0]?.partnerId ?? "";
+  const customerOk = data.customers.some((c) => c.id === partnerId);
+  if (!customerOk) messages.add(reselect("得意先"));
+  const lines = orders.map((order) => {
+    const specOk = data.specs.some((s) => s.id === order.specId);
+    if (!specOk) messages.add(reselect("規格"));
+    const categoryId = orderCategoryId(order, data.specs);
+    return {
       categoryId,
       specId: specOk ? order.specId : "",
       quantity: order.quantity,
       unitPrice: specOk ? salesSpecUnitPrice(data.prices, order.specId, salesDate) : "",
       // 新しい明細の既定（先頭の税率区分）を区分の既定で上書きする（画面で区分を選んだときと同じ）
       taxCategoryId: categoryDefaultTax(data.categories, categoryId, data.taxCategories[0]?.id ?? ""),
-    },
-    messages,
+    };
+  });
+  return {
+    orderIds: orders.map((o) => o.id),
+    customerId: customerOk ? partnerId : "",
+    memo: orders
+      .map((o) => o.memo)
+      .filter((m) => m !== "")
+      .join("\n"),
+    lines,
+    messages: [...messages],
   };
 }
 

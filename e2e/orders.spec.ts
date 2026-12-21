@@ -1,4 +1,4 @@
-// 責務: 受注の主な流れ（ヘッダの［＋受注］で入力 → 受注ボードの一覧と不足の表 → 数量未定 → 販売にする → 済みは開けない → 直す → 削除 / スマホの幅で入力とボード）
+// 責務: 受注の主な流れ（ヘッダの［＋受注］で入力 → 受注ボードの一覧と不足の表 → 数量未定 → 販売にする → 済みは開けない → 直す → 削除 / スマホの幅で入力とボード / 同じ得意先の受注をまとめて販売にする）
 import { expect, test, type Page } from "@playwright/test";
 
 import { logIn, requireE2eUser } from "./log-in";
@@ -35,6 +35,13 @@ async function seed(page: Page) {
   await iDialog.getByRole("button", { name: "保存" }).click();
   await expect(page).toHaveURL(/\/settings\/items\/[0-9a-f-]{36}/, { timeout: 30_000 });
 
+  await addCustomer(page, customer);
+
+  return { category, spec: `${item}：規格1`, customer };
+}
+
+/** 得意先の取引先を作る（E2E で始まる名前） */
+async function addCustomer(page: Page, customer: string) {
   await page.locator(`a[href="/settings/partners"]`).click();
   await expect(page).toHaveURL(/\/settings\/partners$/);
   await page.getByRole("button", { name: "新規" }).click();
@@ -45,8 +52,6 @@ async function seed(page: Page) {
   await page.getByRole("checkbox", { name: "得意先に使用する" }).click();
   await page.getByRole("button", { name: "保存", exact: true }).click();
   await expect(page.getByText("取引先を保存しました。").first()).toBeVisible();
-
-  return { category, spec: `${item}：規格1`, customer };
 }
 
 /** ヘッダの［＋受注］から受注を入れて保存し、受注ボードに戻る */
@@ -97,7 +102,7 @@ test("受注: ［＋受注］で入力 → 一覧と不足の表 → 数量未�
     await expect(row).toContainText(s.customer);
     await expect(row).toContainText(s.spec);
     await expect(row).toContainText("2099/12/30");
-    await expect(row.getByRole("cell").nth(3)).toHaveText(/^3/);
+    await expect(row.getByRole("cell").nth(4)).toHaveText(/^3/);
     const boardRow = page.getByRole("table", { name: "不足" }).getByRole("row").filter({ hasText: s.spec });
     await expect(boardRow.getByRole("cell").nth(1)).toHaveText(/^3\D/);
     await expect(boardRow.getByRole("cell").nth(2)).toHaveText(/^0\D/);
@@ -155,7 +160,7 @@ test("受注: ［＋受注］で入力 → 一覧と不足の表 → 数量未�
     await page.getByLabel("数量").fill("5");
     await page.getByRole("button", { name: "保存" }).click();
     await expect(page).toHaveURL(/\/orders$/, { timeout: 30_000 });
-    await expect(list.getByRole("row").filter({ hasText: memo2 }).getByRole("cell").nth(3)).toHaveText(/^5/);
+    await expect(list.getByRole("row").filter({ hasText: memo2 }).getByRole("cell").nth(4)).toHaveText(/^5/);
 
     await list.getByRole("row").filter({ hasText: memo2 }).getByRole("link", { name: "直す" }).click();
     await expect(page).toHaveURL(/\/orders\/[0-9a-f-]{36}$/);
@@ -195,4 +200,70 @@ test("受注: スマホの幅で入力して、ボードは横にはみ出さず
   );
   expect(await noHorizontalOverflow(page)).toBe(true);
   await page.screenshot({ path: `${SHOT_DIR}/orders-board-390.png`, fullPage: true });
+
+  // カードでも選べて、帯が出る
+  await card.getByRole("checkbox").click();
+  const band = page.getByRole("region", { name: "選んだ受注" });
+  await expect(band).toContainText("1 件を選択中");
+  await expect(band.getByRole("link", { name: "選んだ受注を販売にする" })).toBeVisible();
+  expect(await noHorizontalOverflow(page)).toBe(true);
+  await page.screenshot({ path: `${SHOT_DIR}/orders-board-390-selected.png`, fullPage: true });
+});
+
+test("受注: 同じ得意先の 2 件を選んで 1 件の販売にする。得意先が違えばまとめられない", async ({ page }) => {
+  test.setTimeout(300_000);
+  await logIn(page);
+  const s = await seed(page);
+  const other = unique("E2E受注得意先別");
+  await addCustomer(page, other);
+  const memoA = unique("E2Eまとめ1");
+  const memoB = unique("E2Eまとめ2");
+  const memoC = unique("E2Eまとめ別");
+  await page.goto("/");
+  await addOrder(page, s, { quantity: "3", dueDate: "2099-12-30", memo: memoA });
+  await addOrder(page, s, { quantity: "2", dueDate: "2099-12-30", memo: memoB });
+  await addOrder(page, { ...s, customer: other }, { quantity: "1", dueDate: "2099-12-30", memo: memoC });
+
+  const list = page.getByRole("table", { name: "受注" });
+  const row = (memo: string) => list.getByRole("row").filter({ hasText: memo });
+  const band = page.getByRole("region", { name: "選んだ受注" });
+
+  await test.step("得意先の違う 2 件はボタンが押せず、文言が出る", async () => {
+    await row(memoA).getByRole("checkbox").click();
+    await row(memoC).getByRole("checkbox").click();
+    await expect(band).toContainText("2 件を選択中");
+    await expect(band.getByText("同じ得意先の受注だけまとめられます。")).toBeVisible();
+    await expect(band.getByRole("button", { name: "選んだ受注を販売にする" })).toBeDisabled();
+    await row(memoC).getByRole("checkbox").click();
+  });
+
+  await test.step("同じ得意先の 2 件 → 明細 2 行の販売 → 保存で一覧から 2 件とも消える", async () => {
+    await row(memoB).getByRole("checkbox").click();
+    await expect(band).toContainText("2 件を選択中");
+    await expect(band.getByText("同じ得意先の受注だけまとめられます。")).toHaveCount(0);
+    await band.getByRole("link", { name: "選んだ受注を販売にする" }).click();
+    await expect(page).toHaveURL(/\/sales\/new\?order=[0-9a-f-]{36}&order=[0-9a-f-]{36}$/);
+    await expect(page.getByLabel("得意先").locator("option:checked")).toHaveText(s.customer);
+    const cards = [page.getByRole("group", { name: "明細 No.01" }), page.getByRole("group", { name: "明細 No.02" })];
+    for (const [i, quantity] of ["3", "2"].entries()) {
+      await expect(cards[i].getByLabel("品目").locator("option:checked")).toHaveText(s.spec);
+      await expect(cards[i].getByLabel(/^数量/)).toHaveValue(quantity);
+      await cards[i].getByLabel("単価(円)").fill("100");
+    }
+    await expect(page.getByRole("group", { name: "明細 No.03" })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "保存", exact: true }).click();
+    await page.getByRole("alertdialog", { name: "保存の確認" }).getByRole("button", { name: "保存する" }).click();
+    const shortage = page.getByRole("alertdialog", { name: "在庫不足の確認" });
+    const saved = page.getByText("販売を保存しました。").first();
+    await expect(shortage.or(saved)).toBeVisible({ timeout: 30_000 });
+    if (await shortage.isVisible()) await shortage.getByRole("button", { name: "保存する" }).click();
+    await expect(page).toHaveURL(/\/sales\/[0-9a-f-]{36}$/, { timeout: 30_000 });
+    await expect(page.getByLabel("販売番号")).toHaveValue(/^S-\d{6}-\d{3}$/);
+
+    await page.goto("/orders");
+    await expect(row(memoC)).toBeVisible();
+    await expect(row(memoA)).toHaveCount(0);
+    await expect(row(memoB)).toHaveCount(0);
+  });
 });
