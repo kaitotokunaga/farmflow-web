@@ -22,9 +22,10 @@ export function createDb(connectionString: string) {
   return drizzle(postgres(connectionString, { max: 5, prepare: true }), { schema });
 }
 
-/** 描画中のリクエストでは 1 つの接続を共有する（F-011: React cache。Next の docs は描画中の呼び出しの共有だけを述べる）。Server Action・Route Handler では共有を当てにせず、getDb() は 1 回だけ呼んで db を渡していく。Workers はリクエストをまたいで接続を持てない */
+// dev は接続を使い回すので、接続先（URL）を替えたら pnpm dev を再起動する
 const devGlobal = globalThis as { devDb?: Db };
 
+/** 描画中のリクエストでは 1 つの接続を共有する（F-011: React cache。Next の docs は描画中の呼び出しの共有だけを述べる）。Server Action・Route Handler では共有を当てにせず、getDb() は 1 回だけ呼んで db を渡していく。Workers はリクエストをまたいで接続を持てない */
 export const getDb = cache((): Db => {
   const url = getCloudflareContext().env.HYPERDRIVE.connectionString;
   if (process.env.NODE_ENV === "development") return (devGlobal.devDb ??= createDb(url));

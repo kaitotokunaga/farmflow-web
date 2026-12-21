@@ -174,7 +174,7 @@ export async function saveSales(
     // 受注は新規の販売にだけ。先にロックし、同時に販売にした 2 つ目はここで止まる（仕入の下書きと同じ順）。
     // まとめるときは id の順にロックする（逆の順の保存と待ちの輪を作らない）
     const orders: Awaited<ReturnType<typeof lockOpenOrder>>[] = [];
-    // 入力で小文字にそろえてあるので、文字列の順は Postgres の uuid の順と同じ
+    // 待ちの輪を防ぐのに要るのは、どの保存も同じ順でロックすること（入力で小文字にそろえてあるので文字列の順で決まる）
     for (const orderId of [...input.orderIds].sort()) orders.push(await lockOpenOrder(tx, orderId));
     if (orders.length > 0 && input.id !== null) throw notFound();
     // 2 件以上は、販売の画面で得意先を変えて別の得意先の受注を済みにしないよう確かめる（1 件は今までどおり見ない）

@@ -40,7 +40,7 @@ test("サンプルでは blocking がすべて 0。info に報告だけの項目
   });
 });
 
-test("明細 0 行の未算入の販売 → info の sales_unsettled_no_lines が 1。削除なら 0", async () => {
+test("明細 0 行の未算入の販売 → info の sales_unsettled_no_lines が 1。取消（is_void）の版なら 0", async () => {
   await withRollback(async (db) => {
     await prepare(db);
     await q(db, `DELETE FROM legacy.sales_lines WHERE id = '${I.salesVoidRev2Line}'`);

@@ -108,6 +108,12 @@ describe("formatFlowAmount", () => {
     expect(formatFlowAmount(123456789)).toBe("12,346 万円");
     expect(formatFlowAmount(0)).toBe("0 円");
   });
+
+  it("負（返品だけの月）も万円か円かは絶対値で分け、正と同じ書式に - を付ける", () => {
+    expect(formatFlowAmount(-50000)).toBe("-5 万円");
+    expect(formatFlowAmount(-25000)).toBe("-3 万円");
+    expect(formatFlowAmount(-8500)).toBe("-8,500 円");
+  });
 });
 
 describe("flowTicks", () => {

@@ -13,7 +13,7 @@ const daysIn = (ym: string) => {
   return new Date(Date.UTC(y, m, 0)).getUTCDate();
 };
 
-function buildSeries(rows: FlowRow[], thisMonth: string, prevMonth: string, today: number): FlowSeries {
+function buildSeries(rows: readonly FlowRow[], thisMonth: string, prevMonth: string, today: number): FlowSeries {
   const length = Math.max(daysIn(thisMonth), daysIn(prevMonth));
   const prevDays = daysIn(prevMonth);
   const cur = Array.from({ length }, () => ({ ex: 0, inc: 0 }));
@@ -46,7 +46,7 @@ function buildSeries(rows: FlowRow[], thisMonth: string, prevMonth: string, toda
   };
 }
 
-export function buildFlow(rows: FlowRow[], today: string): Flow {
+export function buildFlow(rows: readonly FlowRow[], today: string): Flow {
   const thisMonth = today.slice(0, 7);
   const prevMonth = addMonths(`${thisMonth}-01`, -1).slice(0, 7);
   const day = Number(today.slice(8, 10));
@@ -78,7 +78,11 @@ export function flowTicks(max: number): number[] {
   return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step);
 }
 
-/** 図の値: 1 万円以上は「312 万円」、未満は「8,500 円」 */
+/** 図の値: 絶対値が 1 万円以上は「312 万円」、未満は「8,500 円」。負は同じ書式に - を付ける */
 export function formatFlowAmount(n: number): string {
-  return n >= 10000 ? `${Math.round(n / 10000).toLocaleString("ja-JP")} 万円` : `${n.toLocaleString("ja-JP")} 円`;
+  const sign = n < 0 ? "-" : "";
+  const a = Math.abs(n);
+  return (
+    sign + (a >= 10000 ? `${Math.round(a / 10000).toLocaleString("ja-JP")} 万円` : `${a.toLocaleString("ja-JP")} 円`)
+  );
 }
