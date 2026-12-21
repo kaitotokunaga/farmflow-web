@@ -489,8 +489,10 @@ function SalesFormBody({
     setDialog(null);
     startTransition(async () => {
       const r = await remove({ id: doc!.id, version: doc!.version });
-      if (r.ok) router.push(listHref);
-      else setErrors(toFormErrors(r.error));
+      if (r.ok) {
+        setSaved(true);
+        router.push(listHref);
+      } else setErrors(toFormErrors(r.error));
     });
   }
 

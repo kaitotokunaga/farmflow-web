@@ -399,8 +399,10 @@ function SettlementFormBody({
     setDialog(null);
     startTransition(async () => {
       const r = await remove({ id: unit!.id, version: unit!.version });
-      if (r.ok) router.push(listHref);
-      else setErrors(toFormErrors(r.error));
+      if (r.ok) {
+        setSaved(true);
+        router.push(listHref);
+      } else setErrors(toFormErrors(r.error));
     });
   }
 
