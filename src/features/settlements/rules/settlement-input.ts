@@ -130,7 +130,7 @@ export const SaveSettlementUnitInput = z
     id: Id.nullable(),
     version: Version.nullable(),
     side: z.enum(["receivable", "payable"]),
-    partnerId: z.string(),
+    partnerId: z.string().toLowerCase(),
     name: z.string(),
     issueDate: z.string(),
     transferDueDate: z.string(),

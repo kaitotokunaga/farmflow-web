@@ -1,6 +1,7 @@
 "use client";
 // 責務: ホームの「今月の流れ」。仕入と販売の月初からの累計を、先月（灰の破線）と比べる小さな折れ線 2 つ。縦の目盛りは 2 つで共通。数字は今月の端の 1 つだけ、細かい値はツールチップと「数字で見る」の表
 import Link from "next/link";
+import { useId } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis, type TooltipContentProps } from "recharts";
 
 import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
@@ -49,10 +50,13 @@ function SeriesCard({
   ) : (
     label
   );
+  const headingId = useId();
   return (
-    <section aria-label={label} className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
       <div className="flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">{title}</h3>
+        <h3 id={headingId} className="text-sm font-medium">
+          {title}
+        </h3>
         {series.hasCurrent && <Legend color={color} />}
       </div>
       {series.hasCurrent ? (

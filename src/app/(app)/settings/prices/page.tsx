@@ -13,7 +13,7 @@ import {
 export default async function PricesPage({ searchParams }: PageProps<"/settings/prices">) {
   await requireUser();
   const { category, suspended } = await searchParams;
-  const categoryId = typeof category === "string" && Id.safeParse(category).success ? category : null;
+  const categoryId = Id.safeParse(category).data ?? null;
   const includeSuspended = suspended === "1";
   const data = await getPriceTable({ categoryId, includeSuspended });
   return (

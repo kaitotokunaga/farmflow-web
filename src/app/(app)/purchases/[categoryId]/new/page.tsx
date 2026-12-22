@@ -17,7 +17,8 @@ import { confirmInvoiceAction, deletePurchaseAction, savePurchaseAction } from "
 
 export default async function NewPurchasePage({ params, searchParams }: PageProps<"/purchases/[categoryId]/new">) {
   await requireUser();
-  const { categoryId } = await params;
+  const categoryId = Id.safeParse((await params).categoryId).data;
+  if (!categoryId) notFound();
   const { draft: draftId } = await searchParams;
   const categories = await listPurchaseCategories();
   // 下書きは区分を確かめる前に読む（区分が停止されていれば一覧へ戻して知らせる）

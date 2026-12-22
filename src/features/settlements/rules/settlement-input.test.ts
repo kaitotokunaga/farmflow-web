@@ -155,6 +155,11 @@ describe("保存の入力の変換（SaveSettlementUnitInput）", () => {
     expect(r.memo).toBeNull();
     expect(r.internalMemo).toBe("社内");
   });
+
+  it("取引先の id は小文字にそろえる（DB の値と比べるため。F-072）", () => {
+    const r = SaveSettlementUnitInput.parse({ ...filled(), partnerId: PARTNER.toUpperCase() });
+    expect(r.partnerId).toBe(PARTNER.toLowerCase());
+  });
 });
 
 describe("保存の入力の細部", () => {

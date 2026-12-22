@@ -21,8 +21,9 @@ import {
 
 export default async function PartnerDetailPage({ params, searchParams }: PageProps<"/partners/[id]">) {
   await requireUser();
-  const [{ id }, query] = await Promise.all([params, searchParams]);
-  if (!Id.safeParse(id).success) notFound();
+  const [{ id: rawId }, query] = await Promise.all([params, searchParams]);
+  const id = Id.safeParse(rawId).data;
+  if (!id) notFound();
   const summary = await getPartnerSummary(id);
   if (!summary) notFound();
   const filter = parsePartnerLogFilter(query);

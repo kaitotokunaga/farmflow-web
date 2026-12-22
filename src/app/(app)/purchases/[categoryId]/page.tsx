@@ -2,6 +2,7 @@
 import { notFound } from "next/navigation";
 
 import { todayJst } from "@/core/date-only";
+import { Id } from "@/core/id";
 import {
   listPurchaseCategories,
   listPurchaseDocuments,
@@ -14,7 +15,9 @@ import { requireUser } from "@/platform/auth/require-user";
 
 export default async function PurchasesPage({ params, searchParams }: PageProps<"/purchases/[categoryId]">) {
   await requireUser();
-  const [{ categoryId }, query] = await Promise.all([params, searchParams]);
+  const [{ categoryId: rawCategoryId }, query] = await Promise.all([params, searchParams]);
+  const categoryId = Id.safeParse(rawCategoryId).data;
+  if (!categoryId) notFound();
   const category = (await listPurchaseCategories()).find((c) => c.id === categoryId);
   if (!category) notFound();
   const today = todayJst(new Date());

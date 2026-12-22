@@ -69,6 +69,9 @@ async function salesToday(page: Page): Promise<number> {
 
 test("今月の流れ: 仕入と販売の図 → 販売 1 件で販売の累計が増える → 明暗・スマホの幅で見る", async ({ page }) => {
   test.setTimeout(300_000);
+  // 販売の前後で JST の日が替わると、見る行（今日）がずれる。0 時の前の 5 分（時間切れの長さ）は流さない（F-072）
+  const jstMinutes = Math.floor((Date.now() + 9 * 3600_000) / 60_000) % (24 * 60);
+  test.skip(jstMinutes >= 24 * 60 - 5, "JST の 0 時をまたぐため");
   await logIn(page);
   const s = await seed(page);
   await page.goto("/");
