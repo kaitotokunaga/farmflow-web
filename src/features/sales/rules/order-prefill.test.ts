@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { canBundle, dropUnselectableOrder, orderOpenState, orderPrefill } from "./order-prefill";
+import { canBundle, dropUnselectableOrder, orderOpenState, orderPrefill, salesFromOrdersState } from "./order-prefill";
 
 const order = {
   id: "o1",
@@ -110,6 +110,47 @@ describe("canBundle", () => {
     expect(canBundle([])).toBe(false);
     expect(canBundle(of("c1", "c2"))).toBe(false);
     expect(canBundle(of(...Array<string>(51).fill("c1")))).toBe(false);
+  });
+});
+
+describe("salesFromOrdersState", () => {
+  const second = { ...order, id: "o2" };
+  const done = { ...order, completedSalesDocumentId: "d1" };
+  const suspended = { ...order, categoryId: "k2", specId: "s9" };
+
+  it("どれも開ける同じ得意先なら open（1 件も 2 件も）", () => {
+    expect(salesFromOrdersState([order], data)).toBe("open");
+    expect(salesFromOrdersState([order, second], data)).toBe("open");
+  });
+
+  it("どれかが無い・済みなら completed。区分の停止より先に見る", () => {
+    expect(salesFromOrdersState([order, null], data)).toBe("completed");
+    expect(salesFromOrdersState([suspended, done], data)).toBe("completed");
+  });
+
+  it("どれかの区分が停止なら suspended。得意先の混在・停止より先に見る", () => {
+    expect(salesFromOrdersState([order, suspended], data)).toBe("suspended");
+    expect(salesFromOrdersState([{ ...order, partnerId: "c2" }, suspended], { ...data, customers: [] })).toBe(
+      "suspended",
+    );
+  });
+
+  it("得意先の混在・上限を超える件数は not_found（得意先の停止より先に見る）", () => {
+    expect(salesFromOrdersState([order, { ...second, partnerId: "c2" }], { ...data, customers: [] })).toBe("not_found");
+    expect(
+      salesFromOrdersState(
+        Array.from({ length: 51 }, () => order),
+        data,
+      ),
+    ).toBe("not_found");
+  });
+
+  it("2 件以上で得意先が停止なら customer_stopped", () => {
+    expect(salesFromOrdersState([order, second], { ...data, customers: [] })).toBe("customer_stopped");
+  });
+
+  it("1 件で得意先が停止なら open（得意先を空にして選び直させる）", () => {
+    expect(salesFromOrdersState([order], { ...data, customers: [] })).toBe("open");
   });
 });
 

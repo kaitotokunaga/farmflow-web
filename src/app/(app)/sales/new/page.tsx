@@ -4,13 +4,12 @@ import { notFound, redirect } from "next/navigation";
 import { todayJst } from "@/core/date-only";
 import { Id } from "@/core/id";
 import {
-  canBundle,
   getSalesForm,
   getSalesOrders,
   ORDER_BUNDLE_MAX,
-  orderOpenState,
   orderPrefill,
   SalesForm,
+  salesFromOrdersState,
 } from "@/features/sales";
 import { requireUser } from "@/platform/auth/require-user";
 
@@ -28,15 +27,18 @@ export default async function NewSalesPage({ searchParams }: PageProps<"/sales/n
   let prefill = null;
   if (orderIds.length > 0) {
     const orders = await getSalesOrders(orderIds);
-    // どれかが済み・削除済み、区分の停止は受注ボードへ戻して文言を出す（仕入の下書きと同じ。設計 §4.4）。済みを先に見る
-    const states = orders.map((o) => orderOpenState(o, data));
-    if (states.includes("completed")) redirect("/orders?completed=1");
-    if (states.includes("suspended")) redirect("/orders?suspended=1");
-    const open = orders.filter((o) => o !== null);
-    // 一覧は違う得意先をまとめさせないので、URL を手で作ったときだけ
-    if (!canBundle(open)) notFound();
+    // 済み・削除済み、区分の停止、まとめる受注の得意先の停止は受注ボードへ戻して文言を出す（仕入の下書きと同じ。設計 §4.4）
+    const state = salesFromOrdersState(orders, data);
+    if (state === "completed") redirect("/orders?completed=1");
+    if (state === "suspended") redirect("/orders?suspended=1");
+    if (state === "customer_stopped") redirect("/orders?stopped=1");
+    if (state === "not_found") notFound();
     // 今選べる値だけ入れる（ADR 017）。単価は販売日（今日）の単価表
-    prefill = orderPrefill(open, data, today);
+    prefill = orderPrefill(
+      orders.filter((o) => o !== null),
+      data,
+      today,
+    );
   }
   return (
     <SalesForm

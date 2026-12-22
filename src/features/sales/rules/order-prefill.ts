@@ -4,6 +4,8 @@ import { resolveUnitPrice, type RevisionPrice } from "@/core/unit-price";
 import { ORDER_BUNDLE_MAX } from "./sales-input";
 
 export const ORDER_CATEGORY_SUSPENDED_MESSAGE = "この受注の区分は停止されています。削除するか、区分を戻してください。";
+export const ORDER_BUNDLE_CUSTOMER_STOPPED_MESSAGE =
+  "停止された得意先の受注は、まとめて販売にできません。1 件ずつ販売にしてください。";
 
 /** 規格を選んだときの単価（販売日時点の単価表。無ければ 0）。フォームの規格の選択と受注の初期値で同じものを使う */
 export const salesSpecUnitPrice = (prices: readonly RevisionPrice[], specId: string, date: string) =>
@@ -41,6 +43,33 @@ const reselect = (what: string) => `停止された${what}です。選び直し�
 /** 1 件の販売にまとめられるか: 1 件以上・得意先が全部同じ・上限まで（設計 2026-12-22-orders-bundle） */
 export const canBundle = (orders: readonly { partnerId: string }[]) =>
   orders.length >= 1 && orders.length <= ORDER_BUNDLE_MAX && orders.every((o) => o.partnerId === orders[0].partnerId);
+
+/**
+ * ?order= の受注（渡した順。無い id は null）から販売の新規を開けるか。見る順: 済み・無し → 区分の停止 → 得意先の混在・上限 → 2 件以上で得意先の停止。
+ * 1 件なら得意先が停止でも開く（得意先を空にして選び直させる）。2 件以上は選び直すと保存の照合で止まるので開かない
+ */
+export function salesFromOrdersState(
+  orders: readonly ({
+    completedSalesDocumentId: string | null;
+    partnerId: string;
+    categoryId: string;
+    specId: string;
+  } | null)[],
+  data: {
+    customers: readonly { id: string }[];
+    categories: readonly { id: string }[];
+    specs: readonly { id: string; categoryId: string }[];
+  },
+): "open" | "completed" | "suspended" | "customer_stopped" | "not_found" {
+  const states = orders.map((o) => orderOpenState(o, data));
+  if (states.includes("completed")) return "completed";
+  if (states.includes("suspended")) return "suspended";
+  const open = orders.filter((o) => o !== null);
+  // 一覧は違う得意先をまとめさせないので、URL を手で作ったときだけ
+  if (!canBundle(open)) return "not_found";
+  if (open.length >= 2 && !data.customers.some((c) => c.id === open[0].partnerId)) return "customer_stopped";
+  return "open";
+}
 
 /**
  * 受注（1 件以上。まとめるときは同じ得意先）を販売の新規の初期値に。明細は渡した順、得意先は 1 件目、メモは空でないものを改行でつなぐ。

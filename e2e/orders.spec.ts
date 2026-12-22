@@ -1,4 +1,4 @@
-// 責務: 受注の主な流れ（ヘッダの［＋受注］で入力 → 受注ボードの一覧と不足の表 → 数量未定 → 販売にする → 済みは開けない → 直す → 削除 / スマホの幅で入力とボード / 同じ得意先の受注をまとめて販売にする）
+// 責務: 受注の主な流れ（ヘッダの［＋受注］で入力 → 受注ボードの一覧と不足の表 → 数量未定 → 販売にする → 済みは開けない → 直す → 削除 / スマホの幅で入力とボード / 同じ得意先の受注をまとめて販売にする / 停止された得意先の受注はまとめずに一覧へ戻す）
 import { expect, test, type Page } from "@playwright/test";
 
 import { logIn, requireE2eUser } from "./log-in";
@@ -268,4 +268,37 @@ test("受注: 同じ得意先の 2 件を選んで 1 件の販売にする。得
     await expect(row(memoA)).toHaveCount(0);
     await expect(row(memoB)).toHaveCount(0);
   });
+});
+
+test("受注: 得意先が停止された受注を 2 件まとめようとすると、受注の一覧へ戻して知らせる", async ({ page }) => {
+  test.setTimeout(300_000);
+  await logIn(page);
+  const s = await seed(page);
+  const customerUrl = page.url(); // seed は得意先の画面で終わる
+  const memoA = unique("E2E停止まとめ1");
+  const memoB = unique("E2E停止まとめ2");
+  await page.goto("/");
+  await addOrder(page, s, { quantity: "3", dueDate: "2099-12-30", memo: memoA });
+  await addOrder(page, s, { quantity: "2", dueDate: "2099-12-30", memo: memoB });
+
+  await page.goto(customerUrl);
+  await page.getByRole("button", { name: "利用を停止する" }).click();
+  const confirm = page.getByRole("alertdialog", { name: "利用停止" });
+  await confirm.getByRole("button", { name: "停止する" }).click();
+  await expect(page.getByText("利用停止中")).toBeVisible();
+
+  await page.goto("/orders");
+  const list = page.getByRole("table", { name: "受注" });
+  await list.getByRole("row").filter({ hasText: memoA }).getByRole("checkbox").click();
+  await list.getByRole("row").filter({ hasText: memoB }).getByRole("checkbox").click();
+  const band = page.getByRole("region", { name: "選んだ受注" });
+  await expect(band).toContainText("2 件を選択中");
+  await band.getByRole("link", { name: "選んだ受注を販売にする" }).click();
+  await expect(page).toHaveURL(/\/orders\?stopped=1$/, { timeout: 30_000 });
+  await expect(
+    page.getByText("停止された得意先の受注は、まとめて販売にできません。1 件ずつ販売にしてください。"),
+  ).toBeVisible();
+  // 受注は残る（済みにしない）
+  await expect(list.getByRole("row").filter({ hasText: memoA })).toBeVisible();
+  await expect(list.getByRole("row").filter({ hasText: memoB })).toBeVisible();
 });
