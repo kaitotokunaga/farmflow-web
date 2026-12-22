@@ -116,7 +116,7 @@ export function PurchaseLineCard({
       <div className="flex items-center justify-between">
         <h3 className="flex items-center gap-2 text-sm font-semibold">
           {label}
-          {fixed && <Badge variant="outline">確定済み</Badge>}
+          {fixed && <Badge variant="done">確定済み</Badge>}
         </h3>
         {!readOnly && !fixed && (
           <Button type="button" variant="outline" size="sm" onClick={onToggleDeleted}>

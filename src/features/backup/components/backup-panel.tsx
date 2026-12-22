@@ -86,7 +86,7 @@ export function BackupPanel({
             const row = historyRow(h);
             return (
               <li key={h.id} className="flex items-center gap-3 border-b px-3 py-2 last:border-b-0">
-                <Badge variant={h.status === "succeeded" ? "outline" : "destructive"}>{row.status}</Badge>
+                <Badge variant={h.status === "succeeded" ? "done" : "destructive"}>{row.status}</Badge>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm">{row.title}</p>
                   <p className="text-xs break-all text-muted-foreground">{row.subtitle}</p>

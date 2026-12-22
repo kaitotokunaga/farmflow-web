@@ -1,5 +1,5 @@
 "use client";
-// 責務: 出荷のバッジ（白黒。出荷済は塗り＋チェック、未出荷は枠だけ。ADR 019）と、一覧で押して切り替える版
+// 責務: 出荷のバッジ（出荷済は緑＋チェック、未出荷は枠だけ。ADR 033）と、一覧で押して切り替える版
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckIcon } from "lucide-react";
@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { SHIPPING_LABEL, type ShippingStatus } from "../rules/sales-list";
 
 const SIZE = "w-20";
-const variant = (s: ShippingStatus) => (s === "shipped" ? "secondary" : "outline");
+const variant = (s: ShippingStatus) => (s === "shipped" ? "done" : "outline");
 
 export const ShippingBadge = ({ status }: { status: ShippingStatus }) => (
   <Badge variant={variant(status)} className={SIZE}>

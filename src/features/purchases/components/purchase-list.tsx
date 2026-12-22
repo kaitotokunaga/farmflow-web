@@ -27,10 +27,7 @@ const wrap = "min-w-24 whitespace-normal";
 function WeightBadge({ status }: { status: WeightStatus }) {
   if (status === "not_applicable") return <span className="inline-flex w-28 justify-center">-</span>;
   return (
-    <Badge
-      variant={status === "confirmed" ? "secondary" : "outline"}
-      className={cn("w-28", status === "unconfirmed" && "border-notice-border bg-notice text-notice-foreground")}
-    >
+    <Badge variant={status === "confirmed" ? "done" : "warn"} className="w-28">
       {WEIGHT_STATUS_LABEL[status]}
     </Badge>
   );
@@ -38,7 +35,7 @@ function WeightBadge({ status }: { status: WeightStatus }) {
 
 const SettledBadge = ({ settled }: { settled: boolean }) =>
   settled ? (
-    <Badge variant="secondary" className="w-14">
+    <Badge variant="done" className="w-14">
       算入済
     </Badge>
   ) : (

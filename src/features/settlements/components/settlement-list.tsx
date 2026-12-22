@@ -161,7 +161,7 @@ export function SettlementList({
                     />
                   </TableCell>
                   <TableCell className="text-center">
-                    <Badge variant={cash === CASH_DISPLAY_LABEL.paid ? "secondary" : "outline"} className="w-20">
+                    <Badge variant={cash === CASH_DISPLAY_LABEL.paid ? "done" : "outline"} className="w-20">
                       {cash === CASH_DISPLAY_LABEL.paid && <CheckIcon aria-hidden />}
                       {cash}
                     </Badge>

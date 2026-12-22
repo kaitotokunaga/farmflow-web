@@ -674,7 +674,7 @@ function SalesFormBody({
         <section aria-label="合計" className="ml-auto flex min-w-72 flex-col gap-2 rounded-xl border bg-card p-4">
           <div className="flex gap-2">
             <ShippingBadge status={doc?.shippingStatus ?? "pending"} />
-            <Badge variant={doc?.settlementUnitNumber ? "default" : "secondary"}>
+            <Badge variant={doc?.settlementUnitNumber ? "done" : "outline"}>
               {doc?.settlementUnitNumber ? "算入済" : "未算入"}
             </Badge>
           </div>

@@ -193,7 +193,7 @@ export function AllocationEditor({
                           {a.fixed ? (
                             <span className="inline-flex h-8 items-center gap-2 tabular-nums">
                               {a.quantity}
-                              <Badge variant="outline">確定済み</Badge>
+                              <Badge variant="done">確定済み</Badge>
                             </span>
                           ) : (
                             <Input

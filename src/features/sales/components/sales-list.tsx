@@ -30,7 +30,7 @@ const edge = "sticky right-0 bg-background group-hover/row:bg-muted";
 const wrap = "min-w-24 whitespace-normal";
 
 const InvoicedBadge = ({ invoiced }: { invoiced: boolean }) => (
-  <Badge variant={invoiced ? "secondary" : "outline"} className="w-14">
+  <Badge variant={invoiced ? "done" : "outline"} className="w-14">
     {invoiced ? "算入済" : "未算入"}
   </Badge>
 );

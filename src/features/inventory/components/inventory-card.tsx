@@ -15,7 +15,8 @@ const pressable =
   "rounded-lg outline-none hover:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50 transition-colors";
 
 export function StatusBadge({ status }: { status: StockStatus }) {
-  return <Badge variant={status === "negative" ? "destructive" : "outline"}>{STOCK_STATUS_LABEL[status]}</Badge>;
+  const variant = status === "negative" ? "destructive" : status === "normal" ? "done" : "warn";
+  return <Badge variant={variant}>{STOCK_STATUS_LABEL[status]}</Badge>;
 }
 
 /** 量の棒。下限の印は棒の上下にはみ出して、塗りの上でも見えるようにする */

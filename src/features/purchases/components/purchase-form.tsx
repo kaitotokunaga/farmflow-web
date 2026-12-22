@@ -504,10 +504,10 @@ function PurchaseFormBody({
         </div>
         <section aria-label="合計" className="ml-auto flex min-w-72 flex-col gap-2 rounded-xl border bg-card p-4">
           <div className="flex gap-2">
-            <Badge variant={doc?.settlementUnitNumber ? "default" : "secondary"}>
+            <Badge variant={doc?.settlementUnitNumber ? "done" : "outline"}>
               {doc?.settlementUnitNumber ? "算入済" : "未算入"}
             </Badge>
-            {weight === "unconfirmed" && <Badge variant="outline">清算重量未確定</Badge>}
+            {weight === "unconfirmed" && <Badge variant="warn">清算重量未確定</Badge>}
           </div>
           <div className="flex justify-between gap-8 text-sm">
             <span>支払番号</span>

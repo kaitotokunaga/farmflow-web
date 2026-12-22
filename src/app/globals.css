@@ -44,6 +44,10 @@
   --color-notice: var(--notice);
   --color-notice-foreground: var(--notice-foreground);
   --color-notice-border: var(--notice-border);
+  --color-status-done: var(--status-done);
+  --color-status-done-foreground: var(--status-done-foreground);
+  --color-status-warn: var(--status-warn);
+  --color-status-warn-foreground: var(--status-warn-foreground);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -54,12 +58,17 @@
 }
 
 :root {
-  /* 金額の強調セル（SPEC-003 のブルー系）とお知らせの帯。画面の色は、図の系列の色（--flow-*）を除いてこの 2 つだけ */
+  /* 金額の強調セル（SPEC-003 のブルー系）とお知らせの帯 */
   --amount: oklch(0.955 0.025 245);
   --amount-foreground: oklch(0.32 0.09 255);
   --notice: oklch(0.97 0.018 245);
   --notice-foreground: oklch(0.3 0.06 255);
   --notice-border: oklch(0.88 0.05 245);
+  /* 状態のバッジ: 済み（緑）・途中／注意（琥珀）。要対応は --destructive、未着手は枠だけ（ADR 033） */
+  --status-done: oklch(0.95 0.05 150);
+  --status-done-foreground: oklch(0.4 0.11 150);
+  --status-warn: oklch(0.96 0.06 85);
+  --status-warn-foreground: oklch(0.45 0.1 60);
   /* ホームの「今月の流れ」の図の系列の色（線と点だけ。文字には使わない。F-064 の仮決定） */
   --flow-purchase: #257de0;
   --flow-sales: #f47230;
@@ -103,6 +112,10 @@
   --notice: oklch(0.24 0.045 255);
   --notice-foreground: oklch(0.9 0.04 245);
   --notice-border: oklch(0.38 0.07 255);
+  --status-done: oklch(0.3 0.06 150);
+  --status-done-foreground: oklch(0.88 0.12 150);
+  --status-warn: oklch(0.32 0.06 70);
+  --status-warn-foreground: oklch(0.9 0.12 85);
   --flow-purchase: #338ced;
   --flow-sales: #e76624;
   --background: oklch(0.145 0 0);

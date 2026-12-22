@@ -125,11 +125,8 @@ export function SalesLineCard({
           <Badge
             role="status"
             aria-label="在庫見込み"
-            variant="outline"
-            className={cn(
-              "h-auto whitespace-normal",
-              !stock.ok && "border-destructive/40 bg-destructive/10 text-destructive",
-            )}
+            variant={stock.ok ? "done" : "destructive"}
+            className="h-auto whitespace-normal"
           >
             {stock.ok ? <CircleCheckIcon aria-hidden /> : <CircleAlertIcon aria-hidden />}
             {stock.text}

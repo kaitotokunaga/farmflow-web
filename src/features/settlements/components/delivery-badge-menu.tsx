@@ -23,7 +23,7 @@ export type SetDelivery = (input: {
 
 const STATUSES = Object.keys(DELIVERY_LABEL) as DeliveryStatus[];
 const deliveryVariant = (s: DeliveryStatus) =>
-  s === "delivered" ? "secondary" : s === "needs_redelivery" ? "default" : "outline";
+  s === "delivered" ? "done" : s === "needs_redelivery" ? "warn" : "outline";
 
 export function DeliveryBadgeMenu({
   side,

@@ -465,7 +465,7 @@ function HarvestLineCard({
       <div className="flex items-center justify-between">
         <h3 className="flex items-center gap-2 text-sm font-semibold">
           {label}
-          {line.fixed && <Badge variant="outline">確定済み</Badge>}
+          {line.fixed && <Badge variant="done">確定済み</Badge>}
         </h3>
         <div className="flex items-center gap-1">
           {fixBlocked && (onFix || onUnfix) && (

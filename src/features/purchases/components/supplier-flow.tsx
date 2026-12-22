@@ -241,8 +241,8 @@ function Purchases({
                       {r.paid ? (
                         // 支払に入っていても清算重量は入れられる（支払を締め直す）。確定と振り分けは支払前だけ
                         <div className="flex gap-1">
-                          {r.fixed && <Badge variant="outline">確定済み</Badge>}
-                          <Badge variant="secondary">支払済み</Badge>
+                          {r.fixed && <Badge variant="done">確定済み</Badge>}
+                          <Badge variant="done">支払済み</Badge>
                           {!r.fixed && (
                             <Button
                               size="sm"
@@ -257,7 +257,7 @@ function Purchases({
                       ) : r.fixed ? (
                         // 縦に積んで列を狭くする（1280px で金額を隠さない）
                         <div className="flex flex-col items-start gap-1">
-                          <Badge variant="outline">確定済み</Badge>
+                          <Badge variant="done">確定済み</Badge>
                           <Button
                             size="sm"
                             variant="outline"

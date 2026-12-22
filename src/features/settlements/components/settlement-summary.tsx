@@ -50,11 +50,15 @@ export function SettlementSummary({
       {open && (
         <>
           <div className="flex flex-wrap gap-2">
-            <Badge variant={deliveryStatus === "delivered" ? "secondary" : "outline"}>
+            <Badge
+              variant={
+                deliveryStatus === "delivered" ? "done" : deliveryStatus === "needs_redelivery" ? "warn" : "outline"
+              }
+            >
               {DELIVERY_LABEL[deliveryStatus]}
             </Badge>
-            <Badge variant="outline">{detailCashLabel(cashProgress)}</Badge>
-            {side === "payable" && amountUnconfirmed && <Badge variant="outline">{WEIGHT_UNCONFIRMED}</Badge>}
+            <Badge variant={cashProgress === "paid" ? "done" : "outline"}>{detailCashLabel(cashProgress)}</Badge>
+            {side === "payable" && amountUnconfirmed && <Badge variant="warn">{WEIGHT_UNCONFIRMED}</Badge>}
           </div>
           <Row label={unitNumberLabel(side)} value={unitNumber ?? "-"} />
           <Row label="小計" value={lines.subtotal} />
