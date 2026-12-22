@@ -6,7 +6,7 @@
 - A4 入力はサーバー境界で必ず検証する。画面側の検証だけに頼らない。業務上の失敗は `ok: false` で返し、画面がその場に出す
 - A5 UI 部品は shadcn/ui を使う。WinUI 版の UI 共通規則（数値入力、検索付きコンボ、処理中オーバーレイ、削除・取消の確認ダイアログの約 3 秒無効化）は振る舞いとして引き継ぐ。約 3 秒の待ちは取り返しのつかない操作（削除・取消）だけ（ADR 015）（`../FarmFlow/docs/requirements/` の non-functional）
   - 選択の欄は `components/ui/native-select` の `NativeSelect`（素の select を Input と同じ見た目で。キーボードで速く、スマホでは OS の選択が開く）。素の `<select>` に class を書かない
-  - 色は `globals.css` のトークンだけを使う（`bg-blue-50` などの直書きをしない）。基本は白黒で、色は金額の強調（`bg-amount`）とお知らせの帯（`bg-notice`）だけ
+  - 色は `globals.css` のトークンだけを使う（`bg-blue-50` などの直書きをしない）。基本は白黒。色を使ってよいのは、金額の強調（`bg-amount`）・お知らせの帯（`bg-notice`）・図の系列の色（専用のトークン。`--flow-purchase`・`--flow-sales`。文字には使わない）・状態を見分ける色（どの状態にどの色かは F-071 で決める。決まるまで新しい色は足さない）。色だけに頼らず、文字かアイコンを添える（ADR 032）
 - A6 画面を変えたら Playwright で画面を動かして確かめ、主要フローの E2E を足す
   - 保存は「トースト・URL・画面の値」で待つ。`waitForResponse` で保存を待たない（同じ URL への在席の通知でも解ける。F-040）。同じ文言のトーストが前の保存から残っているときは、消えるのを待ってから押す（お手本: `e2e/item-categories.spec.ts` の `save`）
 - A7 `app/` は薄く保つ。その機能だけの画面部品は `features/<機能>/components/` に置く
