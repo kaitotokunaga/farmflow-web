@@ -78,8 +78,8 @@ export const SaveSalesInput = z.object({
   shortageConfirmed: z.boolean(),
   /** 受注から販売にするとき（新規だけ。まとめるのは 50 件まで）。保存と同じトランザクションで受注を全部済みにする */
   orderIds: z
-    // 小文字にそろえる: 重複を大文字・小文字の違いですり抜けさせず、保存のロックの順（文字列の順）を Postgres の uuid の順と合わせる
-    .array(Id.transform((id) => id.toLowerCase()))
+    // Id が小文字にそろえる: 重複を大文字・小文字の違いですり抜けさせず、保存のロックの順（文字列の順）を Postgres の uuid の順と合わせる
+    .array(Id)
     .max(ORDER_BUNDLE_MAX)
     .refine((ids) => new Set(ids).size === ids.length)
     .default([]),
