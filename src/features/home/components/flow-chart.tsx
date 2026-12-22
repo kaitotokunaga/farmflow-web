@@ -1,7 +1,7 @@
 "use client";
 // 責務: ホームの「今月の流れ」。仕入と販売の月初からの累計を、先月（灰の破線）と比べる小さな折れ線 2 つ。縦の目盛りは 2 つで共通。数字は今月の端の 1 つだけ、細かい値はツールチップと「数字で見る」の表
 import Link from "next/link";
-import { CartesianGrid, Line, LineChart, XAxis, YAxis, type TooltipContentProps } from "recharts";
+import { CartesianGrid, Line, LineChart, ReferenceLine, XAxis, YAxis, type TooltipContentProps } from "recharts";
 
 import { ChartContainer, ChartTooltip, type ChartConfig } from "@/components/ui/chart";
 import { formatYen } from "@/core/decimal";
@@ -85,7 +85,7 @@ function Chart({ label, color, series, flow }: { label: string; color: string; s
   const config = { current: { label: "今月", color }, previous: { label: "先月" } } satisfies ChartConfig;
   const last = series.points.length;
   const endIndex = flow.day - 1;
-  const yTicks = flowTicks(flow.yMax);
+  const yTicks = flowTicks(flow.yMax, flow.yMin);
   return (
     <div
       role="img"
@@ -104,13 +104,15 @@ function Chart({ label, color, series, flow }: { label: string; color: string; s
             tickMargin={6}
           />
           <YAxis
-            domain={[0, yTicks[yTicks.length - 1]]}
+            domain={[yTicks[0], yTicks[yTicks.length - 1]]}
             ticks={yTicks}
             tickFormatter={(v: number) => formatFlowAmount(v)}
             tickLine={false}
             axisLine={false}
             width={72}
           />
+          {/* 累計が負の月だけ 0 の線（既定の色は ChartContainer が grid と同じ border の色にそろえる） */}
+          {yTicks[0] < 0 && <ReferenceLine y={0} />}
           <ChartTooltip
             cursor={{ strokeWidth: 1 }}
             content={(p: TooltipContentProps) => <Tip {...p} month={flow.month} />}

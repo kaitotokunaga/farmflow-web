@@ -124,4 +124,34 @@ describe("flowTicks", () => {
     expect(flowTicks(1500000)).toEqual([0, 1000000, 2000000]);
     expect(flowTicks(7)).toEqual([0, 5, 10]);
   });
+
+  it("下端が 0（負が無い）なら今と同じ", () => {
+    expect(flowTicks(3120000, 0)).toEqual([0, 2000000, 4000000]);
+    expect(flowTicks(0, 0)).toEqual([0]);
+  });
+
+  it("最小が負なら負の側にも広げ、0 を含む（刻みは上端と下端の幅で 1・2・5）", () => {
+    expect(flowTicks(300000, -50000)).toEqual([-200000, 0, 200000, 400000]);
+  });
+
+  it("全部 0 以下なら上端は 0、下端が負", () => {
+    expect(flowTicks(0, -50000)).toEqual([-50000, 0]);
+    expect(flowTicks(0, -8500)).toEqual([-10000, -5000, 0]);
+  });
+});
+
+describe("buildFlow の yMin", () => {
+  it("負が無ければ 0", () => {
+    expect(buildFlow([p("2026-12-01", 100)], "2026-12-10").yMin).toBe(0);
+  });
+
+  it("取引のある図の、今月と先月の累計の最小（返品だけの月は負）", () => {
+    const f = buildFlow([s("2026-12-01", -500), p("2026-12-02", 100), p("2026-11-03", -900)], "2026-12-10");
+    expect(f.yMin).toBe(-900);
+    expect(f.yMax).toBe(100);
+  });
+
+  it("取引の無い図の先月は数えない", () => {
+    expect(buildFlow([s("2026-12-01", 300), p("2026-11-30", -1000)], "2026-12-10").yMin).toBe(0);
+  });
 });

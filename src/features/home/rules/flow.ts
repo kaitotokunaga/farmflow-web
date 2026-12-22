@@ -6,7 +6,8 @@ export type FlowRow = { bizDate: string; stream: FlowStream; amountTaxExcluded: 
 export type FlowPoint = { day: number; current: number | null; previous: number | null; ex: number; inc: number };
 export type FlowSeries = { points: FlowPoint[]; total: number; previousSameDay: number; hasCurrent: boolean };
 /** month・day: 今日の月と日（見出しの期間とツールチップの日付） */
-export type Flow = { purchase: FlowSeries; sales: FlowSeries; yMax: number; month: number; day: number };
+/** yMax・yMin: 2 つの図で共通の縦の上端・下端の元（yMin は 0 以下。累計が負の月だけ負） */
+export type Flow = { purchase: FlowSeries; sales: FlowSeries; yMax: number; yMin: number; month: number; day: number };
 
 const daysIn = (ym: string) => {
   const [y, m] = ym.split("-").map(Number);
@@ -59,23 +60,26 @@ export function buildFlow(rows: readonly FlowRow[], today: string): Flow {
     );
   const purchase = series("purchase");
   const sales = series("sales");
-  // 累計なので最大は今月の今日の値か先月の月末の値。「まだありません」の図は数えない
-  const yMax = Math.max(
-    0,
-    ...[purchase, sales]
-      .filter((x) => x.hasCurrent)
-      .flatMap((x) => x.points.flatMap((pt) => [pt.current ?? 0, pt.previous ?? 0])),
-  );
-  return { purchase, sales, yMax, month: Number(thisMonth.slice(5)), day };
+  // 最大・最小は今月と先月の累計から（返品で減る月があるので点ごとに見る）。0 は必ず含む。「まだありません」の図は数えない
+  const values = [purchase, sales]
+    .filter((x) => x.hasCurrent)
+    .flatMap((x) => x.points.flatMap((pt) => [pt.current ?? 0, pt.previous ?? 0]));
+  const yMax = Math.max(0, ...values);
+  const yMin = Math.min(0, ...values);
+  return { purchase, sales, yMax, yMin, month: Number(thisMonth.slice(5)), day };
 }
 
-/** 縦の目盛り（2 つの図で共通）: 0 から、最大の半分以上の 1・2・5 × 10^k の刻みで最大を覆うまで */
-export function flowTicks(max: number): number[] {
-  if (max <= 0) return [0];
-  const half = max / 2;
+/**
+ * 縦の目盛り（2 つの図で共通）: 幅（max - min）の半分以上の 1・2・5 × 10^k の刻みで、0 を通って min から max までを覆う。
+ * min は 0 以下（累計が負の月だけ負）
+ */
+export function flowTicks(max: number, min = 0): number[] {
+  const half = (max - min) / 2;
+  if (half <= 0) return [0];
   const mag = 10 ** Math.floor(Math.log10(half));
   const step = [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= half)!;
-  return Array.from({ length: Math.ceil(max / step) + 1 }, (_, i) => i * step);
+  const lo = Math.floor(min / step);
+  return Array.from({ length: Math.ceil(max / step) - lo + 1 }, (_, i) => (lo + i) * step);
 }
 
 /** 図の値: 絶対値が 1 万円以上は「312 万円」、未満は「8,500 円」。負は同じ書式に - を付ける */
