@@ -44,6 +44,14 @@ const reselect = (what: string) => `停止された${what}です。選び直し�
 export const canBundle = (orders: readonly { partnerId: string }[]) =>
   orders.length >= 1 && orders.length <= ORDER_BUNDLE_MAX && orders.every((o) => o.partnerId === orders[0].partnerId);
 
+/** 選んだ受注をまとめられない理由（得意先の混在を先に）。まとめられる・0 件なら null */
+export const bundleBlockReason = (orders: readonly { partnerId: string }[]): string | null =>
+  new Set(orders.map((o) => o.partnerId)).size > 1
+    ? "同じ得意先の受注だけまとめられます。"
+    : orders.length > ORDER_BUNDLE_MAX
+      ? `まとめられるのは ${ORDER_BUNDLE_MAX} 件までです。`
+      : null;
+
 /**
  * ?order= の受注（渡した順。無い id は null）から販売の新規を開けるか。見る順: 済み・無し → 区分の停止 → 得意先の混在・上限 → 2 件以上で得意先の停止。
  * 1 件なら得意先が停止でも開く（得意先を空にして選び直させる）。2 件以上は選び直すと保存の照合で止まるので開かない

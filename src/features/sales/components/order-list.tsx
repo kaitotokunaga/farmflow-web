@@ -9,8 +9,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { formatDateSlash } from "@/core/date-only";
 
-import { canBundle } from "../rules/order-prefill";
-import { ORDER_BUNDLE_MAX } from "../rules/sales-input";
+import { bundleBlockReason, canBundle } from "../rules/order-prefill";
 import type { OpenOrderRow } from "../server/sales-orders";
 
 /** listOpenOrders の行に、作った人の名前を足したもの（名前は app が引く） */
@@ -21,13 +20,7 @@ export function OrderList({ orders }: { orders: OrderListRow[] }) {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
   const selected = orders.filter((o) => selectedIds.has(o.id));
   const bundlable = canBundle(selected);
-  // まとめられない理由（得意先の混在を先に）
-  const reason =
-    new Set(selected.map((o) => o.partnerId)).size > 1
-      ? "同じ得意先の受注だけまとめられます。"
-      : selected.length > ORDER_BUNDLE_MAX
-        ? `まとめられるのは ${ORDER_BUNDLE_MAX} 件までです。`
-        : null;
+  const reason = bundleBlockReason(selected);
   const reasonId = useId();
 
   const toggle = (id: string, on: boolean) =>

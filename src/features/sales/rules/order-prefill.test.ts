@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { canBundle, dropUnselectableOrder, orderOpenState, orderPrefill, salesFromOrdersState } from "./order-prefill";
+import {
+  bundleBlockReason,
+  canBundle,
+  dropUnselectableOrder,
+  orderOpenState,
+  orderPrefill,
+  salesFromOrdersState,
+} from "./order-prefill";
 
 const order = {
   id: "o1",
@@ -110,6 +117,20 @@ describe("canBundle", () => {
     expect(canBundle([])).toBe(false);
     expect(canBundle(of("c1", "c2"))).toBe(false);
     expect(canBundle(of(...Array<string>(51).fill("c1")))).toBe(false);
+  });
+});
+
+describe("bundleBlockReason", () => {
+  const of = (...partnerIds: string[]) => partnerIds.map((partnerId) => ({ partnerId }));
+  it("まとめられるとき・0 件のときは理由なし", () => {
+    expect(bundleBlockReason([])).toBeNull();
+    expect(bundleBlockReason(of(...Array<string>(50).fill("c1")))).toBeNull();
+  });
+  it("51 件は上限の文言", () => {
+    expect(bundleBlockReason(of(...Array<string>(51).fill("c1")))).toBe("まとめられるのは 50 件までです。");
+  });
+  it("得意先の混在は上限より先に知らせる", () => {
+    expect(bundleBlockReason(of("c2", ...Array<string>(51).fill("c1")))).toBe("同じ得意先の受注だけまとめられます。");
   });
 });
 
